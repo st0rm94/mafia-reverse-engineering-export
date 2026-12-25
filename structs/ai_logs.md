@@ -1,6 +1,6 @@
 # `ai_logs` — the NPC's per-target attitude log
 
-**Created** 2026-07-16 21:10 +0200 · **Modified** 2026-11-03 23:17 +0100
+**Created** 2026-07-16 21:10 +0200 · **Modified** 2026-12-24 11:58 +0100
 
 Where `ai_sensors` (`structs/ai_sensors.md`) answers *"can I perceive X?"*, `ai_logs` answers
 **"how do I FEEL about X?"** — it keeps one `ai_character_log` per actor the NPC has an opinion about,
@@ -16,7 +16,7 @@ classes: the container `ai_logs`, embedded in `C_entity` at `+0xe88` (byte-prove
 | PC vtable | - |
 | PC base class | - |
 | PC instance size | `ai_logs` `0x34` (the next `C_entity` member, `ai_character`, starts at `C_entity+0xebc` = `0xe88 + 0x34`); `ai_character_log` `0x54` |
-| PC constructor | - |
+| PC constructor | - (`entity_ctor` builds the vector head in place) |
 | PC translation unit | `[0x00401000, 0x00402290)` (§5) |
 | PS2 class | `ai_logs` (tag `7ai_logs`), 14 methods, and `ai_character_log` (tag `16ai_character_log`), 7 methods: 20 CONFIRMED twins in §3, the inlined `operator=` in §6 |
 
@@ -61,8 +61,8 @@ typedef struct ai_character_log {           // 0x54 bytes; element of the ai_log
     /* +0x24 */ uint32_t last_seen;            // [H] ai_logs_tick, when ai_sensors_can_see fires
     /* +0x28 */ uint32_t last_heard;           // [H] ai_logs_tick, when ai_sensors_can_hear fires
     /* +0x2c */ uint32_t last_smelled;         // [H] ai_logs_tick, when ai_sensors_can_smell fires; no reader but the savegame
-    /* +0x30 */ uint32_t last_aimed;           // [H] visible AND the target aiming; 6250 ms weight
-    /* +0x34 */ uint32_t last_shot;            // [H] heard AND the target fired < 250 ms ago
+    /* +0x30 */ uint32_t last_aimed;           // [H] visible and holding a ranged weapon; 6250 ms weight
+    /* +0x34 */ uint32_t last_shot;            // [H] seen or heard while the target fired < 250 ms ago
     /* +0x38 */ uint32_t next_poll_ts;         // [H] sense re-poll gate, pushed +250 ms
     /* +0x3c */ float    attitude_bias;        // [H] input bias: the damage balance ai_logs_tick writes each tick (§2b)
     /* +0x40 */ float    attitude_ema;         // [H] smoothed attitude
@@ -79,6 +79,17 @@ index 8 (`event_ts`), which `ai_logs_event` stamps right after the find-or-creat
 `ai_logs` is doubly confirmed:** `ai_logs_init` empties the vector there, and `structs/entity.md`
 independently documents the list at `C_entity+0xeac` — `0xe88 + 0x24 = 0xeac`.
 
+### 1c. `ai_event_hit` — the hit payload of events 0, 1 and 2, `0x4` bytes
+
+```c
+typedef struct ai_event_hit {                // 4 bytes, built on the caller's stack
+    /* +0x00 */ float damage;               // [H] the hit's damage, added to own or enemy damage
+} ai_event_hit;
+```
+
+`ai_logs_event` hands it to `ai_character_log_event_hit` (event 0), `_friend_hit` (1) and
+`_enemy_hit` (2); the builders pass the address of one float.
+
 ## 2. Field evidence
 
 Measured by a census of every `this+N` access in the `ai_logs_*` and `ai_character_log_*` methods
@@ -91,7 +102,7 @@ log pointer.
 |---|---|---|---|---|---|
 | +0x00 | unread_00 | U | `ai_logs_init` (= 0), `entity_load_logs` | `entity_save_logs` | 8 dwords, saved and loaded as a block; no other reader (class census) |
 | +0x20 | _alloc | H | `entity_ctor` (the byte store) | - | the MSVC allocator member; its address is the vector object `ai_logs_event` and `entity_load_logs` pass to `vector_insert_stride_0x54` |
-| +0x24 | begin | H | `vector_insert_stride_0x54` (on reallocation) | every `ai_logs_*` scan, `entity_save_logs` | = `C_entity+0xeac`; elements are `ai_character_log` (§1b) |
+| +0x24 | begin | H | `vector_insert_stride_0x54` (on reallocation) | every `ai_logs_*` scan, `entity_save_logs`, `entity_beware_cross_fire` | = `C_entity+0xeac`; elements are `ai_character_log` (§1b) |
 | +0x28 | end | H | `vector_insert_stride_0x54`, `ai_logs_init` (= begin), `ai_logs_tick` (swap-pop), `ai_logs_destroy_log_for_actor`, `ai_logs_clear_all_logs` (= begin), `entity_load_logs` | every `ai_logs_*` scan, `entity_save_logs` | - |
 | +0x2c | cap | H | `vector_insert_stride_0x54` | `vector_insert_stride_0x54` | the capacity end, touched only by the insert helper |
 | +0x30 | owner | H | `ai_logs_init` | `ai_logs_event`, `ai_logs_compute_attitude`, `ai_logs_reset_stale_logs` | the owning `C_entity`; how the class reaches morale/aggression, the frame and `ai_fight_modes` |
@@ -108,27 +119,33 @@ count and the 0x20-byte header — plus `0x70` per log whose target is not save-
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x00 | target | H | `ai_character_log_new_contact` | the scans of `ai_logs_event`, `ai_logs_has_log`, `ai_logs_get_log_for_actor`, `ai_logs_destroy_log_for_actor`; `ai_logs_tick` (its alive byte), `ai_logs_reset_stale_logs` (its frame), `entity_save_logs` (its name), `entity_switch_ai_state`, `entity_ai`, `human_is_hit_allowed_between_types` | the vector's scan key |
-| +0x04 | event_count | H | `ai_character_log_new_contact` (= 0), the five events (+1 when they open a contact window), `ai_logs_event` (the death event, = `0x29a`), `ai_logs_tick` (`0x29a` on a dead target), `entity_load_logs` | the five events, the four `ai_logs_get_max_*` pickers, `ai_logs_tick`, `ai_vis_logs_tick`, `entity_save_logs` | `0x29a` marks a death-witnessed log; `ai_logs_get_max_death` takes only those and `ai_logs_get_max_threat_score` only the others, so the two partition the vector |
-| +0x08 | relation | H | `ai_character_log_new_contact` (the class `ai_logs_event` computes), `ai_character_log_event_hit`, `ai_character_log_event_friend_hit` (both promote to 1), `ai_logs_event` (event `0x14`, = 1) | `ai_character_log_event_hit`, `ai_character_log_event_friend_hit`, `ai_logs_compute_attitude`, `ai_logs_has_log` (its optional output), `ai_logs_event`, `entity_switch_ai_state`, `entity_cb_hit_info`, `entity_force_ai`, `entity_hit`, `ai_vis_logs_tick`, `entity_beware_cross_fire` | selects the row of `g_ai_logs_exposure_table` (§4c) |
-| +0x0c | enemy_damage | H | `ai_character_log_new_contact` (= 0), `ai_character_log_event_enemy_hit` (accumulates), the other four events (= 0 when they open a contact) | `ai_character_log_event_enemy_hit`, `ai_logs_tick` | with `own_damage`, the balance `ai_logs_tick` writes to `attitude_bias` |
-| +0x10 | own_damage | H | `ai_character_log_new_contact` (= 0), `ai_character_log_event_hit` (accumulates), the other four events (= 0 when they open a contact) | `ai_character_log_event_hit`, `ai_logs_tick` | with `enemy_damage`, the balance `ai_logs_tick` writes to `attitude_bias` |
-| +0x14 | friend_damage | H | `ai_character_log_new_contact` (= 0), `ai_character_log_event_friend_hit` (adds the reported damage), `ai_logs_event` (+5.0; event 7 +500 for a kind-`0x15` target), `ai_vis_logs_tick` (+50 for a corpse's killer seen less than 3 s or heard less than 2 s ago), `entity_ai` (+20), `ai_logs_tick` and `ai_logs_reset_stale_logs` (= 0) | `ai_character_log_event_friend_hit`, `ai_logs_event`, `ai_logs_compute_attitude` | folded into anger at 0.05 weight; its producer is the `ai_group` event bus (§4b) |
-| +0x18 | contact_ts | H | `ai_character_log_new_contact` (= 0), the five events (= mission clock on open), `ai_logs_event` (= `event_ts`), `ai_logs_tick` (= clock, or 0 on expiry), `ai_logs_reset_stale_logs` (= 0) | the five events (the open test), the four `ai_logs_get_max_*` pickers, `ai_logs_tick`, `entity_beware_cross_fire`, `entity_action_tick` (case `0x1c`) | 0 = no live contact; every picker requires it |
-| +0x1c | expire_ts | H | `ai_character_log_new_contact` (= 0), the five events, `ai_logs_tick`, `ai_logs_reset_stale_logs` (= 0) | `ai_character_log_event_visual_contact`, `ai_character_log_event_sound_contact`, `ai_logs_tick` | the window is 30 000 ms for the enemy-hit and friend-hit events, 20 000 ms for sight and 10 000 ms for sound |
-| +0x20 | event_ts | H | `ai_logs_event` (= mission clock) | `ai_logs_event` | copied into `contact_ts` by the arms that open a contact; the only field `ai_character_log_new_contact` does not write |
-| +0x24 | last_seen | H | `ai_character_log_new_contact` (= 0), `ai_logs_tick` | `ai_logs_reset_stale_logs`, `ai_vis_logs_tick`, `entity_ai`, `ai_fight_manager_tick`, `police_board_update_sighting`, `police_board_has_recent_sighting`, `entity_action_tick` (cases 6, `0x1c`, `0x1e`, `0x21`, `0x23`) | one of the staleness gates of `ai_logs_reset_stale_logs`: more than 15 000 ms ago |
-| +0x28 | last_heard | H | `ai_character_log_new_contact` (= 0), `ai_logs_tick` | `ai_logs_reset_stale_logs`, `ai_vis_logs_tick`, `entity_ai` | the gate of `ai_logs_reset_stale_logs`: more than 5000 ms ago |
-| +0x2c | last_smelled | H | `ai_character_log_new_contact` (= 0), `ai_logs_tick` | `entity_save_logs` | no reader but the savegame, over the class, the callers of the five log getters, the log cached in the type-`0x1c` action's payload and the seven log lookups of `entity_action_tick`; the smell gate of `ai_logs_reset_stale_logs` asks `ai_sensors_get_smelled_target_info` instead |
-| +0x30 | last_aimed | H | `ai_character_log_new_contact` (= 0), `ai_logs_tick` | `ai_logs_get_aiming_weight`, `entity_beware_cross_fire` | visible AND the target's aimed-stance flag `C_human+0x1e5` |
-| +0x34 | last_shot | H | `ai_character_log_new_contact` (= 0), `ai_logs_tick` | `ai_logs_get_shooting_weight`, `entity_beware_cross_fire`, `ai_fight_manager_tick`, `entity_action_tick` (case `0x21`) | heard AND the target fired less than 250 ms ago; in case `0x21`, a shot less than 2000 ms ago raises the gun escalation |
-| +0x38 | next_poll_ts | H | `ai_character_log_new_contact` (= mission clock), `ai_logs_tick` (= clock + 250) | `ai_logs_tick` | the 250 ms sense re-poll gate |
-| +0x3c | attitude_bias | H | `ai_character_log_new_contact` (= 0), `ai_character_log_event_visual_contact` and `ai_character_log_event_sound_contact` (= `attitude_ema` on open), `ai_logs_tick` (each tick of a live target: `(own_damage − enemy_damage) × 10 /` the ms since `contact_ts`, 10 when that is 0) | `ai_logs_compute_attitude`, `ai_logs_reset_stale_logs` | the sign picks the attitude-shaping branch; the copy from `attitude_ema` holds until the next tick |
-| +0x40 | attitude_ema | H | `ai_character_log_new_contact` (= 0), `ai_logs_reset_stale_logs` (= `(3*bias + ema) * 0.25`), `ai_logs_tick` (the same average at window expiry) | `ai_character_log_event_visual_contact`, `ai_character_log_event_sound_contact`, `ai_logs_reset_stale_logs`, `ai_logs_tick` | - |
-| +0x44 | attitude | H | `ai_character_log_new_contact` (= 0), `ai_logs_compute_attitude`, `ai_logs_tick` and `ai_logs_reset_stale_logs` (= 0) | `ai_logs_compute_attitude`, `ai_character_log_event_hit` | a hit on a class-0 log creates a grudge only above 1.25 / 1.125 (§4d) |
-| +0x48 | threat | H | `ai_character_log_new_contact` (= 0), `ai_logs_compute_attitude`, `ai_logs_event` (the death event: 2 / 0 / 1), `ai_logs_tick` and `ai_logs_reset_stale_logs` (= 0) | `ai_logs_get_max_death`, `ai_logs_get_max_threat_score`, `entity_ai`, `ai_logs_compute_attitude`, `entity_switch_ai_state`, `ai_action_new_hostile_coverage`, `entity_action_tick` (case `0x24`: the target's weight in `ai_space_coverage_prefer_dir`) | what both threat pickers rank; the third scoring input of `ai_fight_modes_tick` |
-| +0x4c | anger | H | `ai_character_log_new_contact` (= 0), `ai_logs_compute_attitude`, `ai_logs_tick` and `ai_logs_reset_stale_logs` (= 0) | `ai_logs_get_max_angry`, `entity_ai`, `entity_switch_ai_state`, `entity_action_tick` (case `0x1c`) | `(aggression + 0.5) * (friend_damage * 0.05 + threat)`, scaled by `C_entity+0xf1c` |
-| +0x50 | fear | H | `ai_character_log_new_contact` (= 0), `ai_logs_compute_attitude`, `ai_logs_tick` and `ai_logs_reset_stale_logs` (= 0) | `ai_logs_get_max_fear`, `entity_ai`, `entity_switch_ai_state`, `entity_action_tick` (case `0x1c`) | `2 * (1 − morale) * ((1 − health fraction) * 0.5 + threat)`, scaled by `C_entity+0xf28` |
+| +0x00 | target | H | `ai_character_log_new_contact`, `entity_load_logs` | the scans of `ai_logs_event`, `ai_logs_has_log`, `ai_logs_get_log_for_actor`, `ai_logs_destroy_log_for_actor`; `ai_logs_tick` (its alive byte), `ai_logs_reset_stale_logs` (its frame), `entity_save_logs` (its name), `entity_switch_ai_state`, `entity_ai`, `human_is_hit_allowed_between_types`, `entity_get_logs_size`, `entity_beware_cross_fire` | the vector's scan key |
+| +0x04 | event_count | H | `ai_character_log_new_contact` (= 0), the five events (+1 when they open a contact window), `ai_logs_event` (the death event, = `0x29a`), `ai_logs_tick` (`0x29a` on a dead target), `entity_load_logs` | the five events, the four pickers `ai_logs_get_max_angry`, `ai_logs_get_max_fear`, `ai_logs_get_max_death`, `ai_logs_get_max_threat_score`, `ai_logs_tick`, `ai_vis_logs_tick`, `entity_save_logs` | `0x29a` marks a death-witnessed log; `ai_logs_get_max_death` takes only those and `ai_logs_get_max_threat_score` only the others, so the two partition the vector |
+| +0x08 | relation | H | `ai_character_log_new_contact` (the class `ai_logs_event` computes), `ai_character_log_event_hit`, `ai_character_log_event_friend_hit` (both promote to 1), `ai_logs_event` (event `0x14`, = 1), `entity_load_logs` | `ai_character_log_event_hit`, `ai_character_log_event_friend_hit`, `ai_logs_compute_attitude`, `ai_logs_has_log` (its optional output), `ai_logs_event`, `entity_switch_ai_state`, `entity_cb_hit_info`, `entity_force_ai`, `entity_hit`, `ai_vis_logs_tick`, `entity_beware_cross_fire` | selects the row of `g_ai_logs_exposure_table` (§4c) |
+| +0x0c | enemy_damage | H | `ai_character_log_new_contact` (= 0), `ai_character_log_event_enemy_hit` (accumulates), the other four events (= 0 when they open a contact), `entity_load_logs` | `ai_character_log_event_enemy_hit`, `ai_logs_tick` | with `own_damage`, the balance `ai_logs_tick` writes to `attitude_bias` |
+| +0x10 | own_damage | H | `ai_character_log_new_contact` (= 0), `ai_character_log_event_hit` (accumulates), the other four events (= 0 when they open a contact), `entity_load_logs` | `ai_character_log_event_hit`, `ai_logs_tick` | with `enemy_damage`, the balance `ai_logs_tick` writes to `attitude_bias` |
+| +0x14 | friend_damage | H | `ai_character_log_new_contact` (= 0), `ai_character_log_event_friend_hit` (adds the reported damage), `ai_logs_event` (+5.0; event 7 +500 for a kind-`0x15` target), `ai_vis_logs_tick` (+50 for a corpse's killer seen less than 3 s or heard less than 2 s ago), `entity_ai` (+20), `ai_logs_tick` and `ai_logs_reset_stale_logs` (= 0), `entity_load_logs` | `ai_character_log_event_friend_hit`, `ai_logs_event`, `ai_logs_compute_attitude` | folded into anger at 0.05 weight; its producer is the `ai_group` event bus (§4b) |
+| +0x18 | contact_ts | H | `ai_character_log_new_contact` (= 0), the five events (= mission clock on open), `ai_logs_event` (= `event_ts`), `ai_logs_tick` (= clock, or 0 on expiry), `ai_logs_reset_stale_logs` (= 0), `entity_load_logs` | the five events (the open test), the four pickers `ai_logs_get_max_angry`, `ai_logs_get_max_fear`, `ai_logs_get_max_death`, `ai_logs_get_max_threat_score`, `ai_logs_tick`, `entity_beware_cross_fire`, `entity_action_tick` (case `0x1c`) | 0 = no live contact; every picker requires it |
+| +0x1c | expire_ts | H | `ai_character_log_new_contact` (= 0), the five events, `ai_logs_tick`, `ai_logs_reset_stale_logs` (= 0), `entity_load_logs` | `ai_character_log_event_visual_contact`, `ai_character_log_event_sound_contact`, `ai_logs_tick` | the window is 30 000 ms for the enemy-hit and friend-hit events, 20 000 ms for sight and 10 000 ms for sound |
+| +0x20 | event_ts | H | `ai_logs_event` (= mission clock), `entity_load_logs` | `ai_logs_event` | copied into `contact_ts` by the arms that open a contact; the only field `ai_character_log_new_contact` does not write |
+| +0x24 | last_seen | H | `ai_character_log_new_contact` (= 0), `ai_logs_tick`, `entity_load_logs` | `ai_logs_reset_stale_logs`, `ai_vis_logs_tick`, `entity_ai`, `ai_fight_manager_tick`, `police_board_update_sighting`, `police_board_has_recent_sighting`, `entity_action_tick` (cases 6, `0x1c`, `0x1e`, `0x21`, `0x23`) | one of the staleness gates of `ai_logs_reset_stale_logs`: more than 15 000 ms ago |
+| +0x28 | last_heard | H | `ai_character_log_new_contact` (= 0), `ai_logs_tick`, `entity_load_logs` | `ai_logs_reset_stale_logs`, `ai_vis_logs_tick`, `entity_ai` | the gate of `ai_logs_reset_stale_logs`: more than 5000 ms ago |
+| +0x2c | last_smelled | H | `ai_character_log_new_contact` (= 0), `ai_logs_tick`, `entity_load_logs` | `entity_save_logs` | no reader but the savegame, over the class, the callers of the five log getters, the log cached in the type-`0x1c` action's payload and the seven log lookups of `entity_action_tick`; the smell gate of `ai_logs_reset_stale_logs` asks `ai_sensors_get_smelled_target_info` instead |
+| +0x30 | last_aimed | H | `ai_character_log_new_contact` (= 0), `ai_logs_tick`, `entity_load_logs` | `ai_logs_get_aiming_weight`, `entity_beware_cross_fire` | visible and holding a ranged weapon; from a vehicle also the aimed-stance flag `C_human+0x1e5` |
+| +0x34 | last_shot | H | `ai_character_log_new_contact` (= 0), `ai_logs_tick`, `entity_load_logs` | `ai_logs_get_shooting_weight`, `entity_beware_cross_fire`, `ai_fight_manager_tick`, `entity_action_tick` (case `0x21`) | seen or heard while the target fired less than 250 ms ago; in case `0x21`, a shot less than 2000 ms ago raises the gun escalation |
+| +0x38 | next_poll_ts | H | `ai_character_log_new_contact` (= mission clock), `ai_logs_tick` (= clock + 250), `entity_load_logs` | `ai_logs_tick` | the 250 ms sense re-poll gate |
+| +0x3c | attitude_bias | H | `ai_character_log_new_contact` (= 0), `ai_character_log_event_visual_contact` and `ai_character_log_event_sound_contact` (= `attitude_ema` on open), `ai_logs_tick` (each tick of a live target: `(own_damage − enemy_damage) × 10 /` the ms since `contact_ts`, 10 when that is 0), `entity_load_logs` | `ai_logs_compute_attitude`, `ai_logs_reset_stale_logs` | the sign picks the attitude-shaping branch; the copy from `attitude_ema` holds until the next tick |
+| +0x40 | attitude_ema | H | `ai_character_log_new_contact` (= 0), `ai_logs_reset_stale_logs` (= `(3*bias + ema) * 0.25`), `ai_logs_tick` (the same average at window expiry), `entity_load_logs` | `ai_character_log_event_visual_contact`, `ai_character_log_event_sound_contact`, `ai_logs_reset_stale_logs`, `ai_logs_tick` | - |
+| +0x44 | attitude | H | `ai_character_log_new_contact` (= 0), `ai_logs_compute_attitude`, `ai_logs_tick` and `ai_logs_reset_stale_logs` (= 0), `entity_load_logs` | `ai_logs_compute_attitude`, `ai_character_log_event_hit` | a hit on a class-0 log creates a grudge only above 1.25 / 1.125 (§4d) |
+| +0x48 | threat | H | `ai_character_log_new_contact` (= 0), `ai_logs_compute_attitude`, `ai_logs_event` (the death event: 2 / 0 / 1), `ai_logs_tick` and `ai_logs_reset_stale_logs` (= 0), `entity_load_logs` | `ai_logs_get_max_death`, `ai_logs_get_max_threat_score`, `entity_ai`, `ai_logs_compute_attitude`, `entity_switch_ai_state`, `ai_action_new_hostile_coverage`, `entity_action_tick` (case `0x24`: the target's weight in `ai_space_coverage_prefer_dir`) | what both threat pickers rank; the third scoring input of `ai_fight_modes_tick` |
+| +0x4c | anger | H | `ai_character_log_new_contact` (= 0), `ai_logs_compute_attitude`, `ai_logs_tick` and `ai_logs_reset_stale_logs` (= 0), `entity_load_logs` | `ai_logs_get_max_angry`, `entity_ai`, `entity_switch_ai_state`, `entity_action_tick` (case `0x1c`) | `(aggression + 0.5) * (friend_damage * 0.05 + threat)`, scaled by `C_entity+0xf1c` |
+| +0x50 | fear | H | `ai_character_log_new_contact` (= 0), `ai_logs_compute_attitude`, `ai_logs_tick` and `ai_logs_reset_stale_logs` (= 0), `entity_load_logs` | `ai_logs_get_max_fear`, `entity_ai`, `entity_switch_ai_state`, `entity_action_tick` (case `0x1c`) | `2 * (1 − morale) * ((1 − health fraction) * 0.5 + threat)`, scaled by `C_entity+0xf28` |
+
+### 2c. `ai_event_hit`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | damage | H | `entity_cb_hit_info`, `ai_logs_event` (event `0x15`: 25.0) | `ai_character_log_event_hit`, `ai_character_log_event_friend_hit`, `ai_character_log_event_enemy_hit` | `entity_cb_hit_info` passes `&damage` with event 2; the readers add it to `own_damage` or `enemy_damage` |
 
 ## 3. Method family
 
@@ -165,7 +182,7 @@ None.
 | 0x00401f10 | `ai_logs_get_max_death` | `GetMaxDeathCharacter__7ai_logsFv` | 0x0030db60 | CONFIRMED | worst by THREAT among **death-marked** logs (`+0x04 == 0x29a`); returns the RECORD |
 | 0x00401fa0 | `ai_logs_get_max_threat_score` | `GetMaxOhrozeni__7ai_logsFv` | 0x0030dc10 | CONFIRMED | worst by THREAT among **living** logs (`+0x04 != 0x29a`); returns the **SCORE** — the only picker that does |
 | 0x00402030 | `ai_logs_destroy_log_for_actor` | `Destroy__7ai_logsFP7C_actor` | 0x0030dcd0 | CONFIRMED | drop one actor's log |
-| 0x004020d0 | `ai_logs_reset_stale_logs` | `LooseDistant__7ai_logsFv` | 0x0030dd50 | CONFIRMED | wipe the contact window and the attitude of any log tripping ≥ 3 of 4 staleness gates — seen > 15 s, heard > 5 s, smelled > 10 s, farther than 200 units |
+| 0x004020d0 | `ai_logs_reset_stale_logs` | `LooseDistant__7ai_logsFv` | 0x0030dd50 | CONFIRMED | wipe a log's contact window and attitude once 3 staleness gates have fired over the logs walked so far (the count is not reset per log) — seen > 15 s, heard > 5 s, smelled > 10 s, farther than 200 units |
 | 0x005c8f70 | `ai_logs_clear_all_logs` | - | - | - | empties the log vector (`end = begin`) and leaves the header untouched. One caller: `GROUP_DISBAND` phase 2 (`program_process_command` case `0x17b`), for every member of the group, next to `ai_sensors_init` and `ai_vis_logs_init` ¹ |
 
 ¹ No PS2 method corresponds: the PS2 `GROUP_DISBAND` clears the vector directly (§6).
@@ -199,16 +216,16 @@ None.
    my friend), two contact channels (sight / sound), a friend-damage bump, a force-hostile flag, an
    escalation broadcast, and the death event.
 3. **Perception refresh.** `ai_logs_tick` re-polls the three senses at most every 250 ms and stamps
-   `last_seen` / `last_heard` / `last_smelled`, plus the two derived stamps `last_aimed` (visible AND
-   aiming) and `last_shot` (heard AND fired within 250 ms).
+   `last_seen` / `last_heard` / `last_smelled`, plus the two derived stamps `last_aimed` (visible and
+   holding a ranged weapon) and `last_shot` (seen or heard and fired within 250 ms).
 4. **Scoring.** `ai_logs_compute_attitude` runs on every live log every tick and produces four
    numbers: `attitude` (morale-shaped), `threat` (the exposure blend), `anger` (aggression-driven)
    and `fear` (low morale and the owner's own wounds). **Anger and fear come from different
    personality stats** — an aggressive NPC escalates, a low-morale or wounded one panics.
 5. **Selection.** The four max-pickers hand the AI the current worst offender per axis;
    `entity_switch_ai_state` turns those into a fight state, and `ai_fight_modes` scores the tactic.
-6. **Decay.** `ai_logs_reset_stale_logs` wipes a log's accumulated state once three of four
-   staleness gates fire, but **keeps the log** — the NPC still recognises the actor, it just stops
+6. **Decay.** `ai_logs_reset_stale_logs` wipes a log's accumulated state once three staleness
+   gates have fired over the logs walked so far (the count is not reset per log), but **keeps the log** — the NPC still recognises the actor, it just stops
    holding a grudge. `ai_logs_tick` and `ai_logs_destroy_log_for_actor` do the actual removals.
 
 ### 4a. The stride-0x54 insert helper is shared
@@ -224,7 +241,7 @@ therefore stays mechanical; a name after `ai_character_log` would be false for t
 `ai_character_log_event_friend_hit` has no direct caller: it is reached only as
 `ai_logs_event`'s `case 1`, and the chain that gets there starts one subsystem away.
 
-1. `ai_group_push_event(caster, subject, damage)` appends an `ai_group_event` to the group's
+1. `ai_group_push_attack_event(caster, subject, damage)` appends an `ai_group_event` to the group's
    queue. The `float` third argument lands at `event+0x08`; `structs/ai_group.md` §1d has the
    record.
 2. `ai_group_process_events` drains the queue and, for each live entry, calls
@@ -326,7 +343,7 @@ classes sit elsewhere: `ai_character_log_copy_range` in the `C_entity` unit and
   cell of owner rows 0 and 3–6 agrees.
 - **The header is 0x20 bytes on both builds.** PS2 `Init` does `memset(this, 0, 0x20)`, keeps its
   vector at `+0x20` and `SaveLogs` writes the same 8 dwords at `ai_logs+0x00`.
-- **`last_aimed` reads the same aimed stance flag**, PS2 `C_human+0x391` (PC `+0x1e5`).
+- **`last_aimed` reads the same aimed stance flag** in its vehicle branch, PS2 `C_human+0x391` (PC `+0x1e5`).
 - **`ai_logs_clear_all_logs` has no PS2 counterpart method.** At the same point of `GROUP_DISBAND`
   the PS2 calls `clear__Q23std74__vector_deleter<>Fv` on `ai_logs+0x20` itself; the PC emits a
   one-line `ai_logs` function for it.

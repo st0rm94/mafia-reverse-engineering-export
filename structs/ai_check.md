@@ -1,6 +1,6 @@
 # `ai_check_builder` / `ai_check_desc` — the 8-direction space test and the descriptor unpackers
 
-**Created** 2026-07-30 13:41 +0200 · **Modified** 2026-11-15 23:54 +0100
+**Created** 2026-07-30 13:41 +0200 · **Modified** 2026-11-25 18:19 +0100
 
 Two small classes that serve the navigation searches, in the translation units immediately below the `ai_wayfind` /
 `ai_path` cluster. **`ai_check_builder`** asks how much open space there is around a point by probing 8 compass directions with
@@ -37,6 +37,11 @@ method for integers and one for scaled floats.
 
 ### 1a. `ai_check_builder`
 
+```c
+typedef struct ai_check_builder {    // 4 bytes, no field; the member at ai_manager+0x00
+} ai_check_builder;
+```
+
 No field. Its object is the empty member at `ai_manager+0x00` (`0x00655218`, `structs/ai_manager.md`): the six outside callsites
 load `mov ecx, 0x655218`, and no method reads `this` except to pass it on to `vec3_rotate_by_angle_in_place`.
 
@@ -62,7 +67,13 @@ typedef struct ai_check_desc {       // 0x20 bytes, a stack local of each caller
 
 ## 2. Field evidence
 
-`ai_check_builder` has no field. The readers below were located by disassembly at each of the two callsites. The record
+### 2a. `ai_check_builder`
+
+No fields.
+
+### 2b. `ai_check_desc`
+
+The readers below were located by disassembly at each of the two callsites. The record
 exists only in those two stack frames, so the two callers are the closed set of its readers: after the
 `ai_check_desc_unpack_data` call its one caller loads `+0x04` and `+0x08` only.
 

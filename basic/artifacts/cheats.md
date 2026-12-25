@@ -1,6 +1,6 @@
 # Cheat-code system — *Mafia: The City of Lost Heaven* (Game.exe, v1.0)
 
-**Created** 2026-06-12 19:40 +0200 · **Modified** 2026-10-12 19:38 +0200
+**Created** 2026-06-12 19:40 +0200 · **Modified** 2026-12-25 19:27 +0100
 
 The typed cheat-code subsystem. Entry point is `game_cheat_check` (VA `0x005e3a90`). All
 offsets/VAs are v1.0 (PE image base `0x00400000`).
@@ -158,7 +158,7 @@ nothing else. The typed buffer at `C_game+0x2ef4` is reset once it exceeds 30 ch
 ---
 
 ## 5. Cross-references
-- `game_cheat_check` docblock: in `ghidra/Game-ghidra.exe.annotated.c` (anchor: the
+- `game_cheat_check` docblock: in the decompiled source (anchor: the
   function `game_cheat_check`, VA `0x005e3a90`).
 - Main-loop call site: `basic/artifacts/game-loop.md` (`state_recheck` / `typed_char`).
 - `structs/bridge.md` — the `C_bridge` receiver of the PARNIK handler.

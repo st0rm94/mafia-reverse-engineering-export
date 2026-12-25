@@ -1,6 +1,6 @@
 # `C_Debris` — the debris and spark effect
 
-**Created** 2026-09-04 13:25 +0200 · **Modified** 2026-11-08 22:21 +0100
+**Created** 2026-09-04 13:25 +0200 · **Modified** 2026-12-18 00:03 +0100
 
 Two effects in one class, driven by one tick:
 
@@ -50,6 +50,72 @@ is the discriminator that separates the two `Init` functions, and it is a real g
 difference: glass shards always fall at the same rate, debris falls at whatever the caller asks
 for.
 
+### 1a. `S_DEBRIS` — one debris piece, 0x1c bytes
+
+```c
+typedef struct S_DEBRIS { // 0x1c bytes
+    /* +0x00 */ I3D_frame *frame;  // [H] the frame carrying the billboard
+    /* +0x04 */ S_vector velocity; // [H] gravity is accumulated into it
+    /* +0x10 */ float spin_angle;  // [H] wrapped into [0, 2 pi)
+    /* +0x14 */ float spin_rate;   // [H] radians per second
+    /* +0x18 */ uint8_t live;      // [H] cleared when velocity.y drops below -20
+} S_DEBRIS;
+```
+
+§4a gives the value ranges.
+
+### 1b. `S_FLASH` — one spark streak, 0x44 bytes
+
+```c
+typedef struct S_FLASH { // 0x44 bytes
+    /* +0x00 */ S_vector head_velocity; // [H] gravity is accumulated into it
+    /* +0x0c */ S_vector tail_velocity; // [H] integrated after the arm gate
+    /* +0x18 */ S_vector base_velocity; // [H] added to both ends, no gravity
+    /* +0x24 */ S_vector head_position; // [H] one end of the streak
+    /* +0x30 */ S_vector tail_position; // [H] the other end
+    /* +0x3c */ float age;              // [H] seconds
+    /* +0x40 */ float lifetime;         // [H] seconds
+} S_FLASH;
+```
+
+§4b gives the value ranges.
+
+### 1c. `S_FLASH_INIT` — the spawn descriptor, 0x28 bytes
+
+Built on the producer's stack and passed to `debris_generate_flash`; every producer zeroes all ten
+dwords first. §4c gives the units and §5a the values each producer stores.
+
+```c
+typedef struct S_FLASH_INIT { // 0x28 bytes
+    /* +0x00 */ int32_t count;           // [H] streaks to spawn, one record per iteration
+    /* +0x04 */ S_vector *origin;        // [H] world position of the tail; the head is jittered
+    /* +0x08 */ S_vector *base_velocity; // [H] copied into S_FLASH.base_velocity; null = zero
+    /* +0x0c */ S_vector *direction;     // [H] the axis of the orthogonal basis
+    /* +0x10 */ float direction_jitter;  // [H] basis units along the two perpendicular axes
+    /* +0x14 */ float origin_jitter;     // [H] metres, the same draw applied to the head
+    /* +0x18 */ float speed_min;         // [H] m/s, the speed every streak flies at (§5)
+    /* +0x1c */ float speed_max;         // [H] m/s, never reached (§5)
+    /* +0x20 */ float lifetime_min;      // [H] seconds, the lower bound of the lifetime draw
+    /* +0x24 */ float lifetime_max;      // [H] seconds, the upper bound of the lifetime draw
+} S_FLASH_INIT;
+```
+
+### 1d. `U_flash_init_or_name` — a stack slot `crash_obj_ai` shares, 64 bytes
+
+`crash_obj_ai` builds its flash descriptor in a 64-byte stack slot and, after the call, builds the
+model name of the crash actors in the same slot (an inlined `strcpy` of the object's model name
+and a `strcat` of the `"%i.i3d"` text) before it passes the name to
+`crash_obj_create_crash_actors`. Both temporaries start at the slot's base, so the slot is a union
+and the decompiler picks the member per access. The slot runs up to the return address and nothing
+else is placed in it, so the name buffer is the 64 bytes the frame reserves.
+
+```c
+typedef union U_flash_init_or_name {        // 64 bytes; a stack slot two temporaries share
+    /* +0x00 */ S_FLASH_INIT flash_init;    // [H] the flash descriptor (§1c)
+    /* +0x00 */ char name[64];              // [H] the crash actors' model name
+} U_flash_init_or_name;
+```
+
 ## 2. Field evidence
 
 Measured by a census of the decomp's `this+N` accesses inside the `debris_*` functions and of the
@@ -69,6 +135,50 @@ its address writes and reads that vector's pointers through it.
 | +0x20 | gravity_x | H | `debris_init` (= 0) | `debris_tick` | - |
 | +0x24 | gravity_y | H | `debris_init` (= −argument) | `debris_tick` | `game_init` passes the gravity |
 | +0x28 | gravity_z | H | `debris_init` (= 0) | `debris_tick` | - |
+
+### 2a. `S_DEBRIS`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | frame | H | `debris_generate` | `debris_done`, `debris_generate`, `debris_list_erase_at`, `debris_tick` | the frame carrying the billboard |
+| +0x04 | velocity | H | `debris_generate`, `debris_tick` | `debris_tick` | gravity is accumulated into it |
+| +0x10 | spin_angle | H | `debris_generate`, `debris_tick` | `debris_tick` | wrapped into [0, 2 pi) |
+| +0x14 | spin_rate | H | `debris_generate` | `debris_tick` | radians per second |
+| +0x18 | live | H | `debris_generate`, `debris_tick` | - | cleared when velocity.y drops below -20 |
+
+### 2b. `S_FLASH`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | head_velocity | H | `debris_generate_flash` | `debris_tick` | gravity is accumulated into it |
+| +0x0c | tail_velocity | H | `debris_generate_flash` | - | integrated after the arm gate |
+| +0x18 | base_velocity | H | `debris_generate_flash` | - | added to both ends, no gravity |
+| +0x24 | head_position | H | `debris_generate_flash` | - | one end of the streak |
+| +0x30 | tail_position | H | `debris_generate_flash` | - | the other end |
+| +0x3c | age | H | `debris_generate_flash` | `debris_tick` | seconds |
+| +0x40 | lifetime | H | `debris_generate_flash` | `debris_tick` | seconds |
+
+### 2c. `S_FLASH_INIT`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | count | H | `airplane_hit`, `car_on_collision_apply_damage`, `crash_obj_ai` | `debris_generate_flash` | the loop count |
+| +0x04 | origin | H | `airplane_hit`, `car_on_collision_apply_damage`, `crash_obj_ai` | `debris_generate_flash` | copied into the tail position |
+| +0x08 | base_velocity | H | `airplane_hit`, `car_on_collision_apply_damage`, `crash_obj_ai` (the zero fill) | `debris_generate_flash` | only `car_on_collision_apply_damage`'s second producer stores a vector |
+| +0x0c | direction | H | `airplane_hit`, `car_on_collision_apply_damage`, `crash_obj_ai` | `debris_generate_flash` | the basis axis |
+| +0x10 | direction_jitter | H | `airplane_hit`, `car_on_collision_apply_damage`, `crash_obj_ai` | `debris_generate_flash` | `(rand() % 200 - 100) × 0.01 ×` this |
+| +0x14 | origin_jitter | H | `airplane_hit`, `car_on_collision_apply_damage`, `crash_obj_ai` | `debris_generate_flash` | the same draw for the head position |
+| +0x18 | speed_min | H | `airplane_hit`, `car_on_collision_apply_damage`, `crash_obj_ai` | `debris_generate_flash` | the speed used (§5) |
+| +0x1c | speed_max | H | `airplane_hit`, `car_on_collision_apply_damage`, `crash_obj_ai` | `debris_generate_flash` | `max - min` is multiplied by an integer quotient that is always 0 (§5) |
+| +0x20 | lifetime_min | H | `airplane_hit`, `car_on_collision_apply_damage`, `crash_obj_ai` | `debris_generate_flash` | `min + (rand() % 100) × (max - min) × 0.01` |
+| +0x24 | lifetime_max | H | `airplane_hit`, `car_on_collision_apply_damage`, `crash_obj_ai` | `debris_generate_flash` | the upper bound of the lifetime draw |
+
+### 2d. `U_flash_init_or_name`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | flash_init | H | `crash_obj_ai` | `debris_generate_flash` (through the pointer) | its fields are §2c's |
+| +0x00 | name | H | `crash_obj_ai` (`strcpy` and `strcat` inlined) | `crash_obj_create_crash_actors` (through the pointer) | the model name of the crash actors |
 
 ## 3. Method family
 
@@ -142,7 +252,7 @@ Seventeen dwords:
 
 ### 4c. `S_FLASH_INIT` — the spawn descriptor (`0x28` bytes)
 
-Read field by field by `debris_generate_flash`; every producer zeroes all ten dwords first.
+Read field by field by `debris_generate_flash` (typedef §1c).
 
 | Offset | Field | Unit | Use |
 |---|---|---|---|

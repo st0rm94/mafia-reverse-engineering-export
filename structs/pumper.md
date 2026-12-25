@@ -1,6 +1,6 @@
 # `C_pumper` — the gas-station attendant (kind `0x19`)
 
-**Created** 2026-07-13 11:46 +0200 · **Modified** 2026-11-09 18:21 +0100
+**Created** 2026-07-13 11:46 +0200 · **Modified** 2026-12-25 19:42 +0100
 
 The NPC who stands at the fuel pump, walks out to a stopped car, refuels it, charges you for it, and
 smokes and fidgets in between.
@@ -8,7 +8,7 @@ smokes and fidgets in between.
 | | |
 |---|---|
 | PC prefix | `pumper_` |
-| PC kind (`+0x10`) | `0x19` (`structs/entity_kind.md` §1), re-tested by `pumper_script_can_pump` and `pumper_notify_callback` |
+| PC kind (`+0x10`) | `0x19` (`basic/artifacts/actor_kind.md` §1), re-tested by `pumper_script_can_pump` and `pumper_notify_callback` |
 | PC vtable | `g_pumper_vt` @ `0x0063ca58` (39 slots) |
 | PC base class | `C_actor` (`structs/actor.md`) |
 | PC instance size | `0x2ac` (`operator_new(0x2ac)` in `mission_create_actor`) |
@@ -25,7 +25,7 @@ uses the kind `+0x10`, the act state `+0x1c`, the position `+0x24`, the forward 
 frame `+0x68`.
 
 ```c
-typedef struct C_pumper {                     // 0x2ac bytes; C_actor base +0x00..+0x70
+typedef struct C_pumper {                     // : C_actor, 0x2ac bytes; base +0x00..+0x70
     /* +0x70 */ float walk_speed;                  // [H] units per second (ctor 2.0)
     /* +0x74 */ float second_speed;                // [U] ctor 0.5; no reader (.text scan)
     /* +0x78 */ uint32_t pump_node_id;             // [H] web node where he waits (designer; ctor 0x29a)
@@ -40,7 +40,7 @@ typedef struct C_pumper {                     // 0x2ac bytes; C_actor base +0x00
     /* +0xb0 */ uint32_t smoke_period;             // [H] 1000 after message 0x3e, 6500 after 0x41; ctor 200
     /* +0xb4 */ I3D_sound *sounds[6];              // [H] one per sound slot (§6)
     /* +0xcc */ uint32_t unread_cc;                // [U] ctor 0, savegame round-trip; no reader (.text scan)
-    /* +0xd0 */ int32_t action;                    // [H] the state of §2a
+    /* +0xd0 */ E_pumper_action action;            // [H] the state of §2a
     /* +0xd4 */ uint32_t anim_applied;             // [H] the clip pumper_set_anim last started
     /* +0xd8 */ uint32_t anim_pending;             // [H] the clip to start; >= 0xffff = a special clip
     /* +0xdc */ uint8_t anim_play_once;            // [H] anim_machine_set_anim's play-once flag
@@ -57,7 +57,7 @@ typedef struct C_pumper {                     // 0x2ac bytes; C_actor base +0x00
     /* +0x228 */ uint32_t resnap_timer;             // [H] ms to the next ground snap
     /* +0x22c */ uint32_t resnap_period;            // [H] `rand_range() + 100` ms; ctor 200
     /* +0x230 */ uint32_t speech_channel;           // [H] the channel of the running line
-    /* +0x234 */ I3D_frame *hose;                   // [H] `_pumpa_hadice_%i`, a model frame (type 9)
+    /* +0x234 */ I3D_model *hose;                   // [H] `_pumpa_hadice_%i`, a model frame (type 9)
     /* +0x238 */ I3D_frame *cigarette_hand;         // [H] `_pumpa_cigaro_%i`, right hand
     /* +0x23c */ I3D_frame *pack_hand;              // [H] `_pumpa_cigaro_box_%i`, right hand
     /* +0x240 */ I3D_frame *cigarette_mouth;        // [H] `_pumpa_xcigaro_%i`, on `neck`
@@ -142,28 +142,28 @@ hand-added cell was read in its body.
 ### 2a. `action` — the state machine
 
 Read from `pumper_ai` (what each action does per frame) and `pumper_choose_next_action` (where it goes
-next).
+next). The names are the constants of the 4-byte enum `E_pumper_action`, the type of the field.
 
-| Value | Per frame | Next | Evidence |
-|---|---|---|---|
-| 0 | `pumper_ai_walk` | post node → 10; pump node → 1, handing the car back; else the next node | both bodies |
-| 1 | the dwell timer, idle at the pump | 0xf (light up, `repeat_count` = 3 + random) or 0xc (`repeat_count` = 1 + random) | `pumper_game_init` enters it |
-| 2 | wait for the clip | 4 | entered with clip `0x10008` (`turn1`) after action 5 |
-| 3 | wait for the clip | - | `pumper_ai` has the case; no store of 3 in the class |
-| 4 | at once | 6, speaking `speech_line_id` on his own model | - |
-| 5 | steps the hose animation and, while `fuel_flowing`, adds `dt * fuel_per_ms` to the fuel; on clip end the next action | 2 | entered with clip id `0x153` (339) |
-| 6 | wait for the line | 9, speaking line 14940003 on the player's model | - |
-| 7 | wait for the line | 8, speaking line 9990501 on the player's model | set by `pumper_start_refuel` |
-| 8 | wait for the line | 0 | - |
-| 9 | wait for the line | 0, swapping `next_node` and `prev_node` | - |
-| 10 | at once | 5, computing `fuel_per_ms` and starting the hose animation | at the post node |
-| 0xb | wait for the clip | 0xc | a fidget clip |
-| 0xc | the dwell timer, clip `NudaStativ` | `repeat_count` = 0 → 1; else 0xb with one of `Nuda01` / `Nuda02` / `Nuda03` | - |
-| 0xd | the dwell timer (7500 ms), clip `KurakLoop` | `repeat_count` = 0 → 0x10 (`KurakZahozeni`); else 0xe (`KurakPotahnuti`) | - |
-| 0xe | wait for the clip | 0xd | a drag |
-| 0xf | wait for the clip | 0xd | `KurakZapaleni`, lighting up |
-| 0x10 | wait for the clip | 1 | throwing it away |
-| 0x11 | panic: the respawn watch of §5 | 1 on the respawn | `pumper_hit`, `pumper_on_collision`, `pumper_panic` |
+| Value | Name | Per frame | Next | Evidence |
+|---|---|---|---|---|
+| 0 | `PUMPER_WALK` | `pumper_ai_walk` | post node → 10; pump node → 1, handing the car back; else the next node | both bodies |
+| 1 | `PUMPER_IDLE` | the dwell timer, idle at the pump | 0xf (light up, `repeat_count` = 3 + random) or 0xc (`repeat_count` = 1 + random) | `pumper_game_init` enters it |
+| 2 | `PUMPER_TURN_AFTER_REFUEL` | wait for the clip | 4 | entered with clip `0x10008` (`turn1`) after action 5 |
+| 3 | `PUMPER_UNUSED_3` | wait for the clip | - | `pumper_ai` has the case; no store of 3 in the class |
+| 4 | `PUMPER_REFUEL_DONE` | at once | 6, speaking `speech_line_id` on his own model | - |
+| 5 | `PUMPER_REFUEL` | steps the hose animation and, while `fuel_flowing`, adds `dt * fuel_per_ms` to the fuel; on clip end the next action | 2 | entered with clip id `0x153` (339) |
+| 6 | `PUMPER_SAY_OWN_LINE` | wait for the line | 9, speaking line 9990501 on the player's model | - |
+| 7 | `PUMPER_SAY_GREETING` | wait for the line | 8, speaking line 14940003 on the player's model | set by `pumper_start_refuel` |
+| 8 | `PUMPER_PLAYER_REQUEST` | wait for the line | 0 | - |
+| 9 | `PUMPER_PLAYER_THANKS` | wait for the line | 0, swapping `next_node` and `prev_node` | - |
+| 10 | `PUMPER_AT_CAR` | at once | 5, computing `fuel_per_ms` and starting the hose animation | at the post node |
+| 0xb | `PUMPER_FIDGET` | wait for the clip | 0xc | a fidget clip |
+| 0xc | `PUMPER_FIDGET_PAUSE` | the dwell timer, clip `NudaStativ` | `repeat_count` = 0 → 1; else 0xb with one of `Nuda01` / `Nuda02` / `Nuda03` | - |
+| 0xd | `PUMPER_SMOKE` | the dwell timer (7500 ms), clip `KurakLoop` | `repeat_count` = 0 → 0x10 (`KurakZahozeni`); else 0xe (`KurakPotahnuti`) | - |
+| 0xe | `PUMPER_SMOKE_DRAG` | wait for the clip | 0xd | a drag |
+| 0xf | `PUMPER_SMOKE_LIGHT_UP` | wait for the clip | 0xd | `KurakZapaleni`, lighting up |
+| 0x10 | `PUMPER_SMOKE_THROW_AWAY` | wait for the clip | 1 | throwing it away |
+| 0x11 | `PUMPER_PANIC` | panic: the respawn watch of §5 | 1 on the respawn | `pumper_hit`, `pumper_on_collision`, `pumper_panic` |
 
 ## 3. Method family
 
@@ -210,7 +210,7 @@ MSVC emitted into this object: all its callsites erase from a cache item vector,
 | 0x004d13f0 | `pumper_choose_next_action` | `ChooseNextAction__8C_pumperFv` | 0x001d9680 | CONFIRMED | the transition table of §2a |
 | 0x004d1bb0 | `pumper_advance_to_next_node` | `NextNode__8C_pumperFv` | 0x001d9e30 | CONFIRMED | walks the node's connections down to the first flag-`2` node that is not `prev_node` |
 | 0x004d1c30 | `pumper_start_refuel` | `Start__8C_pumperFP5C_car` | 0x001d9ec0 | CONFIRMED | §5; sole caller `player_do_action_button_in_car` |
-| 0x004d2070 | `pumper_can_pump` | `CanPump__8C_pumperFP5C_car` | 0x001da1e0 | CONFIRMED | §5a; 0 = refused silently, 1 = can, 2 = refused or message shown |
+| 0x004d2070 | `pumper_can_pump` | `CanPump__8C_pumperFP5C_car` | 0x001da1e0 | CONFIRMED | §5a; returns an `E_pump_answer` |
 | 0x004d2840 | `pumper_start_pump_fuel` | `StartPumpFuel__8C_pumperFv` | 0x001da910 | CONFIRMED | clip event `0x2a`: `fuel_flowing` = 1, starts the pump loop (slot 3) |
 | 0x004d2870 | `pumper_end_pump_fuel` | `EndPumpFuel__8C_pumperFv` | 0x001da970 | CONFIRMED | clip event `0x2b`: `fuel_flowing` = 0, tank to capacity, score − 500, stops slot 3 |
 | 0x004d28c0 | `pumper_init_sounds` | `InitSounds__8C_pumperFv` | 0x001da9d0 | CONFIRMED | `pumper_init_sound` for slots 0..5 |
@@ -223,7 +223,7 @@ MSVC emitted into this object: all its callsites erase from a cache item vector,
 | 0x004d3210 | `pumper_play_sound` | `PlaySound__8C_pumperFUib` | 0x001db510 | CONFIRMED | slot's play / stop by the bool argument |
 | 0x004d3240 | `pumper_release_colls` | `ReleaseColls__8C_pumperFv` | 0x001db560 | CONFIRMED | `collision_dyn_erase` + free, for both coll objects |
 | 0x004d32b0 | `pumper_is_pumping` | `IsPumping__8C_pumperFv` | 0x001db5c0 | CONFIRMED | true for action `0` and `2..10`: *working*, not *fuel is flowing* |
-| 0x00574a40 | `stub_noop_cdecl_00574a40` | `Death__8C_pumperFv` | 0x001d8230 | base-stub | slot 29, the `C_actor` default; `pumper_panic` and `pumper_dtor` call it too |
+| 0x00574a40 | `stub_noop_args0_00574a40` | `Death__8C_pumperFv` | 0x001d8230 | base-stub | slot 29, the `C_actor` default; `pumper_panic` and `pumper_dtor` call it too |
 
 ### 3d. Free helpers
 
@@ -261,7 +261,7 @@ its notify frame.
   `Nuda01`, `Nuda02`, `Nuda03`, `NudaStativ` (boredom) and `KurakZapaleni`, `KurakPotahnuti`,
   `KurakLoop`, `KurakZahozeni` (the smoker: light up, drag, smoke, throw away), and `turn1`.
 * **The request.** `player_do_action_button_in_car`, the action button while sitting in a car at a
-  station, finds the kind-`0x19` actor and calls `pumper_can_pump`; on result 1 it calls
+  station, finds the kind-`0x19` actor and calls `pumper_can_pump`; on `PUMP_WILL_SERVE` it shows a menu and calls
   `pumper_start_refuel`. That function asks `pumper_can_pump` again and enters action 7: it speaks
   line 28940023 on his own model, hides the props and destroys the three particles, swings the car to
   the station's forward row, moves it so its FUEL dummy (`car+0x2078`) sits on `station_frame`,
@@ -291,15 +291,19 @@ its notify frame.
 
 ### 5a. `pumper_can_pump` — the checks in order
 
+The result is a 4-byte enum, `E_pump_answer`: `PUMP_NO` 0, `PUMP_WILL_SERVE` 1, `PUMP_REFUSED` 2. The names are
+this project's. `player_do_action_button_in_car` asks the next attendant after `PUMP_NO` and does nothing more
+after `PUMP_REFUSED`.
+
 | Check | On failure |
 |---|---|
-| `station_frame` set and `action != 0x11` | returns 0 |
-| the car's FUEL dummy within **6.0** of the station | returns 0 |
-| no owner under `police_manager_are_cops_after_player` | banner textdb 805 *"First I gotta lose the cops!"*, returns 2 |
-| `pursuit_event_is_car_chased` false | the same banner, returns 2 |
-| the car's position within **4.0** of the station, and its forward within π/4 of the station's | banner textdb 804 *"Move to the pump to refuel."*, returns 2 |
-| speed (`car+0x688`) below 0.1001 | returns 2, no banner |
-| all passed | returns 1 |
+| `station_frame` set and `action != 0x11` | `PUMP_NO` |
+| the car's FUEL dummy within **6.0** of the station | `PUMP_NO` |
+| no owner under `police_manager_are_cops_after_player` | banner textdb 805 *"First I gotta lose the cops!"*, `PUMP_REFUSED` |
+| `pursuit_event_is_car_chased` false | the same banner, `PUMP_REFUSED` |
+| the car's position within **4.0** of the station, and its forward within π/4 of the station's | banner textdb 804 *"Move to the pump to refuel."*, `PUMP_REFUSED` |
+| speed (`car+0x688`) below 0.1001 | `PUMP_REFUSED`, no banner |
+| all passed | `PUMP_WILL_SERVE` |
 
 `police_manager_are_cops_after_player` has this one caller. It is true if any live officer is assigned
 to the player, **or** if a pursuit record for him carries a committed police_state (`+0x3c`) or the
@@ -407,7 +411,7 @@ Other cross-build notes:
 
 ## 9. Related
 
-`structs/anim_machine.md` §4 (the machine embedded at `+0xe0`) · `structs/entity_kind.md` §1 (the kind
+`structs/anim_machine.md` §4 (the machine embedded at `+0xe0`) · `basic/artifacts/actor_kind.md` §1 (the kind
 map) · `structs/pedestrian.md` (the `C_don_ocas` proxy) · `structs/police_manager.md` (the pursuit
 record `police_manager_are_cops_after_player` reads) · `structs/sound_table.md` (the `sounds.dat` bank)
 · `structs/speech.md` (the speech channels) · `structs/car.md` §1 (the FUEL dummy).

@@ -1,6 +1,6 @@
 # `C_rmorf` — the random-morph tickable module
 
-**Created** 2026-08-31 15:07 +0200 · **Modified** 2026-11-04 09:27 +0100
+**Created** 2026-08-31 15:07 +0200 · **Modified** 2026-12-15 15:36 +0100
 
 A small engine-level module with a three-slot vtable that animates **vertex-morph channels on named
 scene models at random**. The per-mission file `Missions\<mission>\rmorf.bin` lists sets of frame
@@ -47,14 +47,14 @@ nothing else addresses it.
 ```c
 typedef struct RMRF_S_SETREF {              // 0x430 bytes
     /* +0x000 */ int32_t        frame_count;      // [H] N frames driven together
-    /* +0x004 */ I3D_frame    **frames;           // [H] array of N resolved scene frames
+    /* +0x004 */ I3D_visual   **frames;           // [H] array of N resolved scene visuals
     /* +0x008 */ RMRF_S_SETREF *next;             // [H] the singly-linked list
     /* +0x00c */ uint32_t       channel_count;    // [H] morph channels per row
     /* +0x010 */ uint32_t       row_count;        // [H] rows of channels
     /* +0x014 */ uint32_t       timer_ms;         // [H] the frame-delta accumulator
     /* +0x018 */ uint32_t       period_ms;        // [H] the current period; re-drawn each cycle
-    /* +0x01c */ float          weight[16][8];    // [H] the current channel weights
-    /* +0x21c */ float          delta[16][8];     // [H] the per-period increment towards the target
+    /* +0x01c */ float        weight[16][8];      // [H] the current channel weights
+    /* +0x21c */ float        delta[16][8];       // [H] the per-period increment towards the target
     /* +0x41c */ int32_t        mode;             // [H] low byte < 0 = cycle; 1 = eased draw; else linear draw (§5b)
     /* +0x420 */ int32_t        period_base_ms;   // [H] default 1000
     /* +0x424 */ int32_t        period_spread_ms; // [H] default 1; rand() % this is added
@@ -65,7 +65,7 @@ typedef struct RMRF_S_SETREF {              // 0x430 bytes
 
 **Why 16 × 8.** The record stores one weight and one delta per (row, channel) pair in static arrays of
 16 rows of 8 channels. `random_morph_set_load_raw` takes `channel_count` from the first frame's morph
-interface (`I3D_frame + 0x140`, vtable `+0x00`) and `row_count` as the largest value any frame's
+interface (`I3D_visual.void_interface` at `+0x140`, `num_levels`) and `row_count` as the largest value any frame's
 interface reports at vtable `+0x04`; it stores both without a clamp. `random_morph_tick` walks
 `row_count` rows of `channel_count` channels, keeps an 8-entry per-channel mark array and a 128-float
 (16 × 8) scratch copy on its stack, and pushes each weight through vtable `+0x08` as
@@ -89,7 +89,7 @@ Measured by body reads of every function of the unit.
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
 | +0x000 | frame_count | H | `random_morph_set_load_raw` (from the file); 0 on teardown by `random_morph_set_destroy`, `random_morph_mission_done`, `random_morph_dtor` | `random_morph_set_load_raw`, `random_morph_tick` | - |
-| +0x004 | frames | H | `random_morph_set_load_raw` (`operator_new(N * 4)`); freed by the three teardown paths | `random_morph_tick` | each entry found by name through `*(g_act_mission + 0x10)` vtable `+0x58` |
+| +0x004 | frames | H | `random_morph_set_load_raw` (`operator_new(N * 4)`); freed by the three teardown paths | `random_morph_tick` | each entry found by name through `*(g_act_mission + 0x10)` vtable `+0x58`; a visual, whose `void_interface` the set drives |
 | +0x008 | next | H | `random_morph_set_load_raw` (the old head); 0 on teardown | `random_morph_tick`, the teardown paths | - |
 | +0x00c | channel_count | H | `random_morph_set_load_raw` | `random_morph_tick` | the inner loop bound |
 | +0x010 | row_count | H | `random_morph_set_load_raw` | `random_morph_tick` | the outer loop bound |
@@ -228,7 +228,7 @@ of `mode`:
 
 Every frame, wrap or not, the tick computes `s = timer_ms / period_ms`, replaces it with
 `(1 − cos(π · s)) / 2` when the whole dword `mode == 1`, and pushes `weight + s · delta` into every
-frame's morph interface through `I3D_frame + 0x140`, vtable `+0x04` (that frame's row count) and
+frame's morph interface `I3D_visual.void_interface`, slot `+0x04` (that frame's row count) and
 `+0x08` (set row *i*, channel *j*). So mode 0 ramps linearly, mode 1 eases, and 128 and 129 cycle
 with a linear ramp. No string, symbol or script of either build names the modes, so what a designer
 called them is not recoverable.
@@ -251,14 +251,14 @@ called them is not recoverable.
   `std::basic_string<char>`; MSVC inlines the same three calls (default ctor, `vsprintf`, `assign`)
   into one function. Both use a **1000-byte** stack scratch buffer, the shared constant that made the
   match falsifiable.
-* **The morph interface offset:** the PC reaches the channel interface through `I3D_frame + 0x140`;
+* **The morph interface offset:** the PC reaches the channel interface at `I3D_visual + 0x140` (`void_interface`);
   the PS2 offset is not measured.
 
 ## 7. Related
 
 - `structs/game.md` — the owning `C_game` (`+0x2bc`) and its `game_init` / `game_tick` /
   `game_done`.
-- `structs/i3d_frame.md` — `I3D_frame`, whose `+0x140` interface carries the morph channels.
+- `structs/i3d_frame.md` — `I3D_visual`, whose `+0x140` `void_interface` carries the morph channels.
 - `structs/police_manager.md` — `C_shvestky`, the next unit.
 
 ## 8. Open items
@@ -267,4 +267,4 @@ called them is not recoverable.
    truck frames (§5a); the other ten files are not matched to their models. **In game:** load a
    mission with an `rmorf.bin` and look for a model that deforms on a ~1 s random cycle; a mode-128
    set should show its pattern stepping along rather than re-drawing.
-2. **The PS2 offset of the morph interface** (`I3D_frame + 0x140` on the PC) is not measured.
+2. **The PS2 offset of the morph interface** (`I3D_visual + 0x140` on the PC) is not measured.

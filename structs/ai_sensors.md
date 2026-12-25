@@ -1,6 +1,6 @@
 # `ai_sensors` — the three-sense contact system (sight / sound / smell)
 
-**Created** 2026-07-16 10:28 +0200 · **Modified** 2026-11-03 23:04 +0100
+**Created** 2026-07-16 10:28 +0200 · **Modified** 2026-12-25 19:42 +0100
 
 `ai_sensors` is a **sub-object EMBEDDED in `C_entity` at `+0xbb4`** (§4a). It is the NPC's *sensory
 short-term memory*: a set of **contact** records, one per perceived actor per sense, each with a
@@ -120,7 +120,7 @@ the contact-record rows come from the body-diffs of §3, which name each method'
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x000 | visual | H | per field, §2a | per field, §2a | 8 slots; `ai_sensors_init` / `ai_sensors_destroy` walk all eight |
+| +0x000 | visual | H | per field, §2a | per field, §2a, `police_action_tick` | 8 slots; `ai_sensors_init` / `ai_sensors_destroy` walk all eight |
 | +0x0c0 | sound | H | per field, §2b | per field, §2b | 8 slots; the `C_entity+0xc74` heard-event ring (§5) |
 | +0x1c0 | smell | H | per field, §2c | per field, §2c | 8 slots; base pinned by `(idx+0x10)*0x1c` in `ai_sensors_new_smell_contact` |
 | +0x2a0 | owner | H | `ai_sensors_init` | every `ai_sensors_can_*` / `_get_*` | the owning `C_entity`; the route to the `ai_character` stats at `C_entity+0xebc` |
@@ -134,7 +134,7 @@ the contact-record rows come from the body-diffs of §3, which name each method'
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
 | +0x00 | first_ms | H | `ai_sensors_new_visual_contact` (= `last_ms`), `ai_sensors_init`, `ai_sensors_destroy` (= 0), `entity_load_sensors` | `entity_save_sensors` | no reader but the savegame ¹ |
-| +0x04 | last_ms | H | `ai_vis_logs_tick` (builds the contact), `ai_sensors_update_visual_contact`, `ai_sensors_init`, `ai_sensors_destroy` (= 0), `entity_load_sensors` | `entity_save_sensors` | `ai_sensors_new_visual_contact` copies the incoming record's `last_ms` to `first_ms`, not the slot's |
+| +0x04 | last_ms | H | `ai_vis_logs_tick` (builds the contact), `ai_sensors_update_visual_contact`, `ai_sensors_init`, `ai_sensors_destroy` (= 0), `entity_load_sensors` | `entity_save_sensors`, `police_action_tick` | `ai_sensors_new_visual_contact` copies the incoming record's `last_ms` to `first_ms`, not the slot's |
 | +0x08 | state | H | `ai_sensors_new_visual_contact` (= 1), `ai_sensors_update_visual_contact` (= 2), `ai_sensors_cancel_visual_contact` (= 0), `ai_sensors_init`, `ai_sensors_destroy` (= 0), `entity_load_sensors` | `ai_sensors_find_visual_contact`, `entity_save_sensors` | the scan skips state 0 |
 | +0x0c | actor | H | `ai_vis_logs_tick`, `ai_sensors_init`, `ai_sensors_destroy` (= 0), `entity_load_sensors` | `ai_sensors_find_visual_contact` (the key), `ai_sensors_cancel_visual_contact` (its kind gate), `entity_save_sensors` | - |
 | +0x10 | strength | H | `ai_vis_logs_tick`, `ai_sensors_update_visual_contact`, `entity_load_sensors` | `ai_sensors_new_visual_contact` (the extrema gate), `ai_sensors_recompute_visual_extrema`, `ai_sensors_can_see`, `entity_save_sensors` | compared against `1.05 − sight` |
@@ -208,7 +208,7 @@ None.
 | 0x0040f7f0 | `ai_sensors_find_smell_contact` | `hasSmellCon__10ai_sensorsFP7C_actor` | 0x0030e820 | CONFIRMED | identical loop; `+0x8` = state, `+0x10` = actor, stride **0x1c**, 8 slots on both, same `−1` contract |
 | 0x0040f820 | `ai_sensors_new_visual_contact` | `NewVisualCon__10ai_sensorsFP17ai_visual_contact` | 0x0030e870 | CONFIRMED | event **3**; identical 3-statement prologue (`[2]=1; [0]=[1]; [5]=0`); extrema gate on `[4]`; tail `UpdateVIS(0, slot_count)` ¹ |
 | 0x0040f8b0 | `ai_sensors_update_visual_contact` | `UpdateVisualCon__10ai_sensorsFiP17ai_visual_contact` | 0x0030e940 | CONFIRMED | byte-identical EMA `(old*3.0 + (new−prev))*0.25` — **the filter all three senses use**; `state = 2`; tail `UpdateVIS(2, idx)` |
-| 0x0040f900 | `ai_sensors_cancel_visual_contact` | `CancelVisualCon__10ai_sensorsFP7C_actorb` | 0x0030e9c0 | CONFIRMED | event **4**; `state = 0`; `UpdateVIS(1, idx)`; then the kind gate `== 0x1b \|\| == 2` on the actor's kind field (`structs/entity_kind.md` §1) ² |
+| 0x0040f900 | `ai_sensors_cancel_visual_contact` | `CancelVisualCon__10ai_sensorsFP7C_actorb` | 0x0030e9c0 | CONFIRMED | event **4**; `state = 0`; `UpdateVIS(1, idx)`; then the kind gate `== 0x1b \|\| == 2` on the actor's kind field (`basic/artifacts/actor_kind.md` §1) ² |
 | 0x0040f9c0 | `ai_sensors_recompute_visual_extrema` | `UpdateVIS__10ai_sensorsFUiUi` | 0x0030eb40 | CONFIRMED | same 0/1/2 mode switch; four extrema scalars (§2d) |
 | 0x0040faf0 | `ai_sensors_new_sound_contact` | `NewSoundCon__10ai_sensorsFP16ai_sound_contact` | 0x0030ecb0 | CONFIRMED | **the `C_entity+0xc74` ring writer** (§5). Find-or-update; type 1 ⇒ event 6, type 2 ⇒ event 5; extrema early-out. Sole callsite `lea ecx,[ebp+0xbb4]` — the receiver proof for the class |
 | 0x0040fb80 | `ai_sensors_update_sound_contact` | `UpdateSoundCon__10ai_sensorsFiP16ai_sound_contact` | 0x0030edb0 | CONFIRMED | same EMA 3.0/0.25; same slot base 0xc0 on both builds; tail `UpdateSND(2, idx)` |
@@ -216,7 +216,7 @@ None.
 | 0x0040fc30 | `ai_sensors_recompute_sound_extrema` | `UpdateSND__10ai_sensorsFUiUi` | 0x0030ee90 | CONFIRMED | same 0/1/2 modes; scalars exactly visual+4 on both builds ⇒ per-sense parallel arrays (§2d) |
 | 0x0040fd70 | `ai_sensors_new_smell_contact` | `NewSmellCon__10ai_sensorsFP16ai_smell_contact` | 0x0030f000 | CONFIRMED | byte-identical: key at `contact[4]`, `*src = src[1]`, `src[6] = 0`, free the existing blob, copy 0x1c, `src[3] = 0`, `UpdateSMELL(0, slot_count)`. `(idx+0x10)*0x1c` **pins the smell base 0x1c0**; slot count `+0x2c4` = visual+8 ¹ |
 | 0x0040fe30 | `ai_sensors_update_smell_contact` | `UpdateSmellCon__10ai_sensorsFiP16ai_smell_contact` | 0x0030f0f0 | CONFIRMED | same EMA 3.0/0.25; identical **ai_blob ownership TRANSFER** (`dst = src->blob; src->blob = 0`); tail `UpdateSMELL(2, idx)` |
-| 0x0040feb0 | `ai_sensors_cancel_smell_contact` | `CancelSmellCon__10ai_sensorsFP7C_actor` | 0x0030f1c0 | CONFIRMED | find → `state = 0` → **free the ai_blob** (`operator_delete_wrapper`) → `UpdateSMELL(1, idx)` |
+| 0x0040feb0 | `ai_sensors_cancel_smell_contact` | `CancelSmellCon__10ai_sensorsFP7C_actor` | 0x0030f1c0 | CONFIRMED | find → `state = 0` → **free the ai_blob** (`operator_delete`) → `UpdateSMELL(1, idx)` |
 | 0x0040ff10 | `ai_sensors_recompute_smell_extrema` | `UpdateSMELL__10ai_sensorsFUiUi` | 0x0030f250 | CONFIRMED | same 0/1/2 modes and min/max structure, including mode 1 re-sweeping the max *only* when the cancelled slot **was** the max (§2d) |
 | 0x00410050 | `ai_sensors_init` | `Init__10ai_sensorsFPv` | 0x0030f3c0 | CONFIRMED | owner backpointer; the distinctive **three-cursors-in-one-loop** shape, 8 iterations; same trailing extrema clears. Proves 8 visual slots are allocated (§7) |
 | 0x004100f0 | `ai_sensors_destroy` | `Destroy__10ai_sensorsFv` | 0x0030f460 | CONFIRMED | **the strongest fingerprint in the class:** zeroes the **same twelve** scalars in the same four groups of three, same order (§2d). Same triple-stride loop; blob free |
@@ -362,7 +362,7 @@ target it cannot see.
 - **Signatures and codegen:** `CancelVisualCon` takes a 3rd `bool` parameter the PC lacks; its kind
   gate reads PC `+0x10` / PS2 `+0x50`. `AnalyzeBlob`: PC allocates and returns (1 parameter), PS2
   fills a caller record (3 parameters). `Hear`: PS2 `memcpy(...,0x10)` S_vector ↔ PC 3-dword vec3
-  copy. Blob frees: PS2 `__dl__7ai_blob` ↔ PC `operator_delete_wrapper`. `Sniff`: branch order
+  copy. Blob frees: PS2 `__dl__7ai_blob` ↔ PC `operator_delete`. `Sniff`: branch order
   inverted (normal codegen). The sight stat getter is PS2 `GetZrak`.
 - **Emission order.** All 23 members line up 1:1 across builds in emission order with zero gaps —
   an independent confirmation of the whole table. The `hasSmellCon` row was generated by that order

@@ -1,6 +1,6 @@
 # `C_car` — the car entity
 
-**Created** 2026-07-23 10:48 +0200 · **Modified** 2026-11-17 10:39 +0100
+**Created** 2026-07-23 10:48 +0200 · **Modified** 2026-12-25 19:42 +0100
 
 The car ENTITY: the seat / owner system, model-level (CARINIT) switching, collision, damage and
 deform, save and load, the per-frame AI and update. Its physics and drivetrain half is the embedded
@@ -12,7 +12,7 @@ method whatever its other offsets look like. `C_car` is not part of the `C_actor
 | | |
 |---|---|
 | PC prefix | `car_` (`car_extended_` and `car_database_` are other classes) |
-| PC kind (`+0x10`) | 4 (`structs/entity_kind.md` §1) |
+| PC kind (`+0x10`) | 4 (`basic/artifacts/actor_kind.md` §1) |
 | PC vtable | `0x0063bc08` (41 slots) and the `C_Vehicle` vtable at `+0x70`, `0x0063bcac` |
 | PC base class | `C_actor` (`structs/actor.md`), with `C_Vehicle` embedded at `+0x70` |
 | PC instance size | `0x21f4` (`operator_new(0x21f4)` in `mission_create_actor` `case 4`) |
@@ -84,7 +84,7 @@ typedef struct C_car {                      // 0x21f4 bytes; PC offsets
     /* +0x2071 */ uint8_t driverless_roll;           // [H] the driver is dead; the car rolls on
     /* +0x2074 */ float driverless_steer;            // [H] the steer value of that roll
     /* +0x2078 */ float fuel_dummy_pos[3];           // [H] the FUEL dummy, model space; zero without one
-    /* +0x2084 */ float tank_dummy_pos[3];           // [H] the TANK dummy, model space
+    /* +0x2084 */ S_vector tank_dummy_pos;           // [H] the TANK dummy, model space
     /* +0x2090 */ float tank_hit_radius;             // [H] |bbox extent| * 0.5 of the TANK frame
     /* +0x2094 */ int32_t tank_hit_count;            // [H] fuel-tank hits left
     /* +0x2098 */ int32_t tank_hit_max;              // [H] fuel-tank hit threshold
@@ -98,12 +98,12 @@ typedef struct C_car {                      // 0x21f4 bytes; PC offsets
     /* +0x20bd */ uint8_t is_traffic_car;            // [H] an ambient traffic car
     /* +0x20be */ uint8_t lane_cross_sphere_on;      // [H] the lane-cross sphere is set
     /* +0x20c0 */ float lane_cross_sphere_pos[3];    // [H] the chase driver's predicted lane-cross point
-    /* +0x20cc */ char model_name[0x20];             // [H] the uppercased model name
+    /* +0x20cc */ char model_name[32];               // [H] the uppercased model name
     /* +0x20ec */ int32_t model_level;               // [H] the current CARINIT level
     /* +0x20f0 */ uint8_t levels_alloc;              // [H] allocator byte of the level vector
-    /* +0x20f4 */ S_CARINIT *levels_begin;           // [H] the vehicles.bin levels, stride 0x113c
-    /* +0x20f8 */ S_CARINIT *levels_end; // [H] one past the last level; (end - begin) / 0x113c is the level count
-    /* +0x20fc */ S_CARINIT *levels_cap; // [H] end of the level storage; car_load_model_level_tables grows it when it equals the end
+    /* +0x20f4 */ S_car_level *levels_begin;         // [H] the vehicles.bin levels, stride 0x113c
+    /* +0x20f8 */ S_car_level *levels_end; // [H] one past the last level; (end - begin) / 0x113c is the level count
+    /* +0x20fc */ S_car_level *levels_cap; // [H] end of the level storage; car_load_model_level_tables grows it when it equals the end
     /* +0x2100 */ uint32_t claim_mask;               // [H] per-seat claimed bits
     /* +0x2104 */ uint32_t enable_mask;              // [H] per-seat enabled bits
     /* +0x2108 */ uint8_t seats_alloc;               // [H] allocator byte of the seat vector
@@ -116,10 +116,10 @@ typedef struct C_car {                      // 0x21f4 bytes; PC offsets
     /* +0x2124 */ uint32_t playback_wheel_contacts;  // [H] recorder key dword 10: one bit per wheel
     /* +0x2128 */ float playback_prev_pos[3];        // [H] the previous interpolated playback position
     /* +0x2134 */ uint8_t pending_dropouts_alloc;     // [H] allocator byte of the pending drop-out queue
-    /* +0x2138 */ void *pending_dropouts_begin;       // [H] 8-byte part drop-outs pending for the recorder
-    /* +0x213c */ void *pending_dropouts_end; // [H] one past the last pending drop-out; (end - begin) >> 3 is the count
-    /* +0x2140 */ void *pending_dropouts_cap; // [H] end of the queue's storage; car_drop_out_part grows it through the header +0x2134
-    /* +0x2144 */ uint8_t unread_2144;               // [U] copy of C_actor flag bit 1; no reader (.text scan)
+    /* +0x2138 */ S_pending_dropout *pending_dropouts_begin; // [H] the part drop-outs pending for the recorder
+    /* +0x213c */ S_pending_dropout *pending_dropouts_end; // [H] one past the last pending drop-out; (end - begin) >> 3 is the count
+    /* +0x2140 */ S_pending_dropout *pending_dropouts_cap; // [H] end of the queue's storage; car_drop_out_part grows it through the header +0x2134
+    /* +0x2144 */ uint8_t dropout_queue_enabled;     // [H] the pending queue takes parts only while it is set
     /* +0x2148 */ uint8_t horn_yield;                // [H] yield to a car sounding its horn behind
     /* +0x2149 */ uint8_t horn_yield_side;           // [H] the side of that swerve
     /* +0x214a */ uint8_t destroy_motor;             // [H] the engine cuts out repeatedly while driving
@@ -151,9 +151,9 @@ typedef struct C_car {                      // 0x21f4 bytes; PC offsets
     /* +0x21cc */ uint32_t net_msg_time;             // [H] the message timestamp
     /* +0x21d0 */ uint32_t net_window;               // [H] the extrapolation window
     /* +0x21d4 */ uint8_t damage_queue_alloc;        // [H] allocator byte of the collision-damage queue
-    /* +0x21d8 */ void **damage_queue_begin;         // [H] heap {impulse, position, u32} records (§8)
-    /* +0x21dc */ void **damage_queue_end; // [H] one past the last record pointer; (end - begin) >> 2 is the count
-    /* +0x21e0 */ void **damage_queue_cap; // [H] end of the queue's storage; car_queue_collision_damage_record grows it when it equals the end
+    /* +0x21d8 */ S_msg_car_collision_damage **damage_queue_begin; // [H] heap {impulse, position, u32} records (§8)
+    /* +0x21dc */ S_msg_car_collision_damage **damage_queue_end; // [H] one past the last record pointer; (end - begin) >> 2 is the count
+    /* +0x21e0 */ S_msg_car_collision_damage **damage_queue_cap; // [H] end of the queue's storage; car_queue_collision_damage_record grows it when it equals the end
     /* +0x21e4 */ float net_correction_velocity[3];  // [H] dead-reckoning: correction velocity
     /* +0x21f0 */ uint8_t net_broadcast_counter;     // [H] raises net_flags 0x100 on one call in three
 } C_car;
@@ -193,20 +193,142 @@ damage2_max`. `car_on_collision_apply_damage` touches the pool only above `damag
 
 **`model_name` and the vectors.** `model_name` is a 32-byte buffer (`car_get_model_name_ptr` returns
 its address) that `car_init` uppercases and matches against the four police models. The level
-vector holds one `S_CARINIT` per `vehicles.bin` boost level (`car_get_model_level_count` =
+vector holds one `S_car_level` (`structs/car_save_record.md` §1l) per `vehicles.bin` boost level (`car_get_model_level_count` =
 `(end − begin) / 0x113c`); the seat vector one `0xa0`-byte record per door (§6d); the `pending_dropouts` vector the 8-byte part drop-outs pending for the recorder, which `car_drop_out_part` appends
 through `g_car_current_dropout_record_queue` (`car_ai_tick` points it at `+0x2134`) and
 `car_track_record_key` (§6a) removes, the last one per call; the damage queue the records of §8.
 
-**The other array fields.** `prev_pos`, `fuel_dummy_pos`, `tank_dummy_pos`, `boarding_driver_pos`,
+**The other array fields.** `prev_pos`, `fuel_dummy_pos`, `boarding_driver_pos`,
 `lane_cross_sphere_pos`, `playback_prev_pos`, `net_pos`, `net_velocity`, `net_correction`,
-`net_previous_velocity`, `net_received_velocity` and `net_correction_velocity` are one 3D vector each, x, y, z.
+`net_previous_velocity`, `net_received_velocity` and `net_correction_velocity` are one 3D vector each, x, y, z; `tank_dummy_pos` is an `S_vector`.
 `net_quat[4]` is one quaternion, the body orientation. `net_velocity_change_rate[3]` has one entry per axis:
 `car_apply_net_event_msg` copies `net_velocity` into `net_previous_velocity` and stores the message's velocity, then
 sets each entry to `(net_previous_velocity - net_velocity)` divided by the seconds since the last message, times 0.12
 when the message raises contact flag `0x20` on any entry of `car+0xd24` and times 0.8 otherwise (all three are 0 when
 no time has passed). While the time since that message is under `net_window`, `car_net_apply_remote_state` subtracts
 `dt * rate * 0.001` from `net_velocity` and from `net_previous_velocity`, which carries the measured change on.
+
+### 1a. `C_car_vtbl` — the car's virtual table
+
+The car's table `0x0063bc08` is the 39-slot `C_actor` table plus two slots of its own; `C_car_ex`'s
+`0x0063bd68` repeats both (§7). The struct is flattened: slots 0-38 carry the `C_actor` names, so a
+call through a `C_car_vtbl *` reads as the same slot on any actor. The DB lays it on both tables.
+
+```c
+typedef struct C_car_vtbl {                 // 41 slots, table `0x0063bc08`
+    /* +0x00 */ C_actor_vt_track_record_key *track_record_key;                   // [H] slot 0, the C_actor slot
+    /* +0x04 */ C_actor_vt_track_apply_key_anim *track_apply_key_anim;           // [H] slot 1, the C_actor slot
+    /* +0x08 */ C_actor_vt_track_apply_pose_at_clock *track_apply_pose_at_clock; // [H] slot 2, the C_actor slot
+    /* +0x0c */ C_actor_vt_track_apply_pose_at_time *track_apply_pose_at_time;   // [H] slot 3, the C_actor slot
+    /* +0x10 */ C_actor_vt_track_get_pos_at_time *track_get_pos_at_time;         // [H] slot 4, the C_actor slot
+    /* +0x14 */ C_actor_vt_track_get_rot_at_time *track_get_rot_at_time;         // [H] slot 5, the C_actor slot
+    /* +0x18 */ C_actor_vt_track_set_recording *track_set_recording;             // [H] slot 6, the C_actor slot
+    /* +0x1c */ C_actor_vt_track_set_playback *track_set_playback;               // [H] slot 7, the C_actor slot
+    /* +0x20 */ C_actor_vt_track_apply_mode_changes *track_apply_mode_changes;   // [H] slot 8, the C_actor slot
+    /* +0x24 */ C_actor_vt_track_create *track_create;                           // [H] slot 9, the C_actor slot
+    /* +0x28 */ C_actor_vt_track_key_stream_size *track_key_stream_size;         // [H] slot 10, the C_actor slot
+    /* +0x2c */ C_actor_vt_track_key_offset_of *track_key_offset_of;             // [H] slot 11, the C_actor slot
+    /* +0x30 */ C_actor_vt_track_dump_keys *track_dump_keys;                     // [H] slot 12, the C_actor slot
+    /* +0x34 */ C_actor_vt_ai *ai;                                               // [H] slot 13, the C_actor slot
+    /* +0x38 */ C_actor_vt_update *update;                                       // [H] slot 14, the C_actor slot
+    /* +0x3c */ C_actor_vt_net_direct *net_direct;                               // [H] slot 15, the C_actor slot
+    /* +0x40 */ C_actor_vt_scalar_deleting_dtor *scalar_deleting_dtor;           // [H] slot 16, the C_actor slot
+    /* +0x44 */ C_actor_vt_release *release;                                     // [H] slot 17, the C_actor slot
+    /* +0x48 */ C_actor_vt_init *init;                                           // [H] slot 18, the C_actor slot
+    /* +0x4c */ C_actor_vt_save_data *save_data;                                 // [H] slot 19, the C_actor slot
+    /* +0x50 */ C_actor_vt_load_data *load_data;                                 // [H] slot 20, the C_actor slot
+    /* +0x54 */ C_actor_vt_duplicate_from *duplicate_from;                       // [H] slot 21, the C_actor slot
+    /* +0x58 */ C_actor_vt_save_game_get_size *save_game_get_size;               // [H] slot 22, the C_actor slot
+    /* +0x5c */ C_actor_vt_save_game_save *save_game_save;                       // [H] slot 23, the C_actor slot
+    /* +0x60 */ C_actor_vt_save_game_load *save_game_load;                       // [H] slot 24, the C_actor slot
+    /* +0x64 */ C_actor_vt_game_init *game_init;                                 // [H] slot 25, the C_actor slot
+    /* +0x68 */ C_actor_vt_game_done *game_done;                                 // [H] slot 26, the C_actor slot
+    /* +0x6c */ C_actor_vt_change_state *change_state;                           // [H] slot 27, the C_actor slot
+    /* +0x70 */ C_actor_vt_get_actor_speed *get_actor_speed;                     // [H] slot 28, the C_actor slot
+    /* +0x74 */ C_actor_vt_death *death;                                         // [H] slot 29, the C_actor slot
+    /* +0x78 */ C_actor_vt_collision *collision;                                 // [H] slot 30, the C_actor slot
+    /* +0x7c */ C_actor_vt_hit *hit;                                             // [H] slot 31, the C_actor slot
+    /* +0x80 */ C_actor_vt_get_material_id *get_material_id;                     // [H] slot 32, the C_actor slot
+    /* +0x84 */ C_actor_vt_is_possible_coll *is_possible_coll;                   // [H] slot 33, the C_actor slot
+    /* +0x88 */ C_actor_vt_get_bound_points_2d *get_bound_points_2d;             // [H] slot 34, the C_actor slot
+    /* +0x8c */ C_actor_vt_get_program *get_program;                             // [H] slot 35, the C_actor slot
+    /* +0x90 */ C_actor_vt_coll_tester *coll_tester;                             // [H] slot 36, the C_actor slot
+    /* +0x94 */ C_actor_vt_sounds_change *sounds_change;                         // [H] slot 37, the C_actor slot
+    /* +0x98 */ C_actor_vt_slot_38 *slot_38;                                     // [H] slot 38, the C_actor slot
+    /* +0x9c */ C_car_vt_net_snapshot_state *net_snapshot_state;                 // [H] slot 39, `car_net_snapshot_state`
+    /* +0xa0 */ C_car_vt_clear_collision_damage_records *clear_collision_damage_records; // [H] slot 40, `thunk_car_clear_collision_damage_records`
+} C_car_vtbl;
+```
+
+Slot 39 is `car_net_snapshot_state` (§8), which `car_game_init` calls; slot 40 is a thunk to
+`car_clear_collision_damage_records`, which `car_game_done` calls during a network game.
+
+### 1b. `S_car_seat` — one seat, 0xa0 bytes
+
+```c
+typedef struct S_car_seat { // 0xa0 bytes
+    /* +0x00 */ S_vector position;    // [H] the seat position in the car's space
+    /* +0x0c */ uint8_t present;      // [H] 0 = no such seat; every seat function tests it
+    /* +0x0d */ uint8_t unk_0d;       // [U] car_get_seat_property returns its negation
+    /* +0x10 */ C_actor *occupant;    // [H] car_get_owner returns it
+    /* +0x14 */ S_using_object use;   // [H] the seat's door action record
+    /* +0x4c */ S_using_object use_2; // [H] the second action record
+    /* +0x84 */ S_vector attach_a;    // [H] car_seat_get_attach_positions, the first vector
+    /* +0x90 */ S_vector attach_b;    // [H] car_seat_get_attach_positions, the second vector
+    /* +0x9c */ float pending_damage; // [H] the occupant damage car_update hands out
+} S_car_seat;
+```
+
+`use` and `use_2` are complete `S_using_object` records: the door action code the seat functions write (`0x7d3`, `0x7d4`, `0x7d9`) is `use.action_code`.
+
+### 1c. `S_pending_dropout` — one detached part waiting for the recorder, 8 bytes
+
+```c
+typedef struct S_pending_dropout { // 0x8 bytes
+    /* +0x00 */ C_DropOut *part;    // [H] the dropped part
+    /* +0x04 */ uint32_t part_word; // [H] kind in the low byte, the encoded part position above
+} S_pending_dropout;
+```
+
+### 1d. `S_dropout_queue` — the queue as `g_car_current_dropout_record_queue` sees it, 0x14 bytes
+
+```c
+typedef struct S_dropout_queue { // 0x14 bytes
+    /* +0x00 */ uint8_t alloc;            // [H] allocator byte
+    /* +0x04 */ S_pending_dropout *begin; // [H] the pending parts
+    /* +0x08 */ S_pending_dropout *end;   // [H] one past the last
+    /* +0x0c */ S_pending_dropout *cap;   // [H] end of the storage
+    /* +0x10 */ uint8_t enabled;          // [H] car_drop_out_part queues only while it is set
+} S_dropout_queue;
+```
+
+The five fields are `C_car` `+0x2134`..`+0x2144`: `car_ai_tick` points the global at `pending_dropouts_alloc`, and `car_drop_out_part` reads the whole band through it.
+
+### 1e. `U_vector_or_vector_traffic_element_ptr` — a stack slot `car_update` shares, `0x10` bytes
+
+`car_update` takes the contact point of a ground test in this slot and, in a later block, copies the
+traffic registry into the same slot to find cruising cars in its way. Both temporaries start at the
+slot's base, so the slot is a union and the decompiler picks the member per access.
+
+```c
+typedef union U_vector_or_vector_traffic_element_ptr { // 0x10 bytes; a stack slot two temporaries share
+    /* +0x00 */ S_vector position;                // [H] the contact point of the ground test
+    /* +0x00 */ std::vector<S_ELEMENT *> elements; // [H] a copy of the traffic registry
+} U_vector_or_vector_traffic_element_ptr;
+```
+
+### 1f. `U_axle_or_vector` — a stack slot `car_prepare_showroom_model` shares, `0x18` bytes
+
+`car_prepare_showroom_model` builds each axle record in this slot before it inserts the record into one of
+its two axle vectors, and, in a later block, takes the result of a matrix product in the same slot. Both
+temporaries start at the slot's base, so the slot is a union.
+
+```c
+typedef union U_axle_or_vector {             // 0x18 bytes; a stack slot two temporaries share
+    /* +0x00 */ S_AXLE   axle;               // [H] the axle record being built (structs/vehicle.md)
+    /* +0x00 */ S_vector position;           // [H] a frame position in vehicle space
+} U_axle_or_vector;
+```
 
 ## 2. Field evidence
 
@@ -216,8 +338,8 @@ the field's address. The band is reached only by `car_*` code and the named exte
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x0000 | actor | H | `car_ctor` (`actor_ctor`) | - | the base; `structs/actor.md` |
-| +0x0070 | vehicle | H | `car_ctor` (the `C_Vehicle` ctor) | - | the embedded sub-object; `structs/vehicle.md` and §4a |
+| +0x0000 | actor | H | `car_ctor` (`actor_ctor`) | `box_ai_tick`, `box_solve_impulse_vs_car`, `game_car_gun_tick`, `event_msg_car_damage_serialize`, `ai_fight_manager_tick`, `ai_follow_manager_load`, `camera_begin_mode`, `camera_end_mode`, `camera_tick`, `garage_destroy_car`, `hud_render_all`, `net_session_handle_event_msg`, `net_session_partition_peers_by_relevance`, `opponent_do_recover`, `opponent_end_overtake`, `opponent_game_init`, `opponent_overtake`, `opponent_recover`, `opponent_test_node_vs_cars`, `opponent_tick`, `opponent_tick_overtake`, `pumper_choose_next_action`, `pumper_save_game_load`, `pumper_save_game_save`, `racing_do_gates`, `racing_game_init`, `racing_remove_opponent_at`, `racing_tick`, `vehicle_game_init`; `police_manager_acquire_from_pool_by_name`; `police_manager_deploy_vehicle_from_pool`; `police_manager_free_temp_car`; `police_manager_game_done`; `police_manager_register_actor`; `police_manager_vehicle_pool_pop_random`; `traffic_car_ai`, `police_manager_tick`, `police_manager_try_dispatch_pursuit_for_target` (address), `police_manager_spawn_patrol_car_reinforcements_at_radius` (address), `entity_dispatch_event`, `police_board_release_all_group_vehicles`, `pursuit_event_dispatch_pursuit_vehicle`, `pursuit_event_save_game_save`, `racing_predict_car_collision`, `traffic_car_game_done`, `traffic_car_hit`, `traffic_car_is_possible_coll`, `traffic_car_registry_set_hidden`, `entity_action_tick`, `game_scratch_add`, `wagon_ai`, `car_react_to_collision`, `game_tick_car_sound_manager`, `ai_action_new_kick_driver`, `entity_save_action_man`, `pedestrian_manager_try_send_pedestrian_to_parked_car`, `entity_ai`, `human_find_blocking_drawbridge`, `player_ai`, `player_update_controls`, `player_do_action_button_in_car`, `player_start_car_break_in`, `program_process_command` | the base; `structs/actor.md` |
+| +0x0070 | vehicle | H | `car_ctor` (the `C_Vehicle` ctor), `player_do_action_button_in_car` | `box_solve_impulse_vs_car`, `game_car_gun_tick`, `event_msg_car_damage_deserialize`, `ai_fight_followship_must_car_hunt`, `event_msg_car_damage_serialize`, `opponent_tick_overtake`, `player_do_action_button_in_car`, `ai_fight_manager_tick`, `camera_apply_desired_pos_car`, `camera_begin_mode`, `camera_tick`, `human_death`, `opponent_do_recover`, `opponent_game_init`, `opponent_overtake`, `opponent_test_node_vs_cars`, `opponent_tick`, `opponent_tick_recover`, `pumper_ai`, `pumper_choose_next_action`, `pumper_end_pump_fuel`, `racing_tick`; `traffic_car_ai`, `police_manager_acquire_from_pool_by_name`, `police_manager_tick`, `police_manager_try_dispatch_pursuit_for_target`, `police_manager_spawn_patrol_car_reinforcements_at_radius`, `ai_groups_tick` (by address), `game_init` (by address), `mission_active_actor_take` (by address), `player_update_controls` (by address), `wagon_ai` (by address), `ai_path_find_spec_node_from_coll_list`, `ai_path_find_spec_node_from_plane`, `ai_path_find_spec_node_from_positions` (a car blocker's `vehicle.dyn_coll_record.radius`), `opponent_create_driver_path`, `racing_get_segment_bank_for_car`, `engine_new_mission`, `traffic_car_registry_set_hidden`, `traffic_car_seat_pedestrian_as_driver`, `game_scratch_add`, `game_tick`, `game_tick_car_sound_manager`, `human_save_game_load`, `player_ai`, `player_ai_drive`, `player_start_car_break_in`, `program_process_command` | the embedded sub-object; `structs/vehicle.md` and §4a |
 | +0x1fb8 | occupant_damage_sum | H | `car_update` | `car_extended_update`, `car_update` | zeroed each frame, then the sum of the pending occupant damage (seat `+0x9c`) `car_update` hands to the occupants (vtable `+0x7c`, hit type 5); `car_extended_update` passes it on, above 0.1, to every passenger in `+0x2248` (`structs/car_extended.md`) |
 | +0x1fbc | shadow_on | H | `car_game_init`, `car_set_shadow_enabled` | `car_set_shadow_enabled` | - |
 | +0x1fc0 | ai_probe_local | H | `car_init` | `car_get_ai_probe_point` (address), `car_get_navigation_corners`, `car_is_possible_collision` (address), `opponent_game_init`, `traffic_car_activate_elements` | §1 ¹ |
@@ -251,7 +373,7 @@ the field's address. The band is reached only by `car_*` code and the named exte
 | +0x2038 | effect_request_mask | H | `car_game_init`, `car_save_game_load`, `car_set_effect_mask`, `pursuit_event_dispatch_escape_vehicle`, `pursuit_event_dispatch_move_to_vehicle`, `pursuit_event_dispatch_pursuit_vehicle`, `pursuit_event_remove_vehicle`, `traffic_car_ai` | `car_save_game_save`, `car_update` | - |
 | +0x203c | damage_inhibit_mask | H | `car_game_init`, `car_save_game_load`, `car_set_damage_inhibit_mask`, `opponent_game_init`, `traffic_car_activate_elements` | `car_save_game_save`, `car_update` | - |
 | +0x2040 | physics_substep_cap_s | H | `car_game_init`, `car_save_game_load`, `pursuit_event_remove_vehicle` | `car_save_game_save`, `car_update` | `car_update` caps `C_Vehicle+0xca0` `physics_substep_s` (car `+0xd10`: 0.0421, or 0.028 with a player driver) from above by it; 1000.0 from `car_game_init`, 1.0 from `pursuit_event_remove_vehicle`, both above every sub-step, so no known writer makes the cap bite |
-| +0x2044 | is_police_car | H | `car_game_init`, `car_save_game_load`, `police_action_tick`, `police_manager_spawn_patrol_car_reinforcements_at_radius`, `police_manager_try_dispatch_pursuit_for_target`, `traffic_car_adopt_car_with_new_driver`, `traffic_car_game_init` | `car_save_game_save`, `car_update`, `player_do_action_button_on_foot`, `player_try_use_car`, `police_manager_npc_list_erase`, `police_manager_npc_list_tick` | ⁷ |
+| +0x2044 | is_police_car | H | `car_game_init`, `car_save_game_load`, `police_action_tick`, `police_manager_spawn_patrol_car_reinforcements_at_radius`, `police_manager_try_dispatch_pursuit_for_target`, `traffic_car_adopt_car_with_new_driver`, `traffic_car_game_init` | `car_save_game_save`, `car_update`, `player_do_action_button_on_foot`, `player_start_car_break_in`, `police_manager_npc_list_erase`, `police_manager_npc_list_tick` | ⁷ |
 | +0x2045 | is_gang_car | H | `car_game_init`, `car_save_game_load`, `traffic_car_game_init` | `car_game_init` (address), `car_hit`, `car_save_game_load` (address), `car_save_game_save`, `car_update`, `player_do_action_button_on_foot` | `traffic_car_game_init` stores 1 for an element with `is_gang` (`structs/traffic_car.md`); `car_hit` case 0 then calls `traffic_car_on_collision_try_register_assault_on_gang_car` instead of `traffic_car_kill_occupant_on_hit`, `car_update` does not make it yield, and the on-foot hijack (`0x7d9`) refuses it |
 | +0x2046 | replaced_by_wreck | H | `car_explosion`, `car_game_init`, `car_reset`, `car_save_game_load` | `car_explosion` (address), `car_game_init` (address), `car_save_game_load` (address), `car_save_game_save`, `car_update` | `car_explosion` sets it on a non-traffic car; `car_update` then holds act state 2 every frame while the wreck, a new `C_car`, takes its place |
 | +0x2048 | lock_timer_ms | H | `car_ai_tick`, `car_game_init`, `car_reset`, `car_save_game_load`, `human_intern_throw_self_from_car`, `human_use_actor` | `car_ai_tick`, `car_save_game_save` | while above 0 `car_ai_tick` lowers it by the step and locks the car once (`vehicle_lock(1)`); at 0 it unlocks it once |
@@ -282,7 +404,7 @@ the field's address. The band is reached only by `car_*` code and the named exte
 | +0x20bd | is_traffic_car | H | `car_ctor`, `car_save_game_load`, `car_set_is_traffic_car` | `ai_group_get_closest_usable_car`, `car_ai_tick`, `car_ctor` (address), `car_deactivate`, `car_explosion`, `car_game_init`, `car_hit`, `car_on_body_surface_contact`, `car_react_to_and_report_collision`, `car_reset_seats_and_routes`, `car_reset`, `car_save_game_load` (address), `car_save_game_save`, `car_update`, `player_do_action_button_on_foot` | ⁹ |
 | +0x20be | lane_cross_sphere_on | H | `car_ctor`, `car_game_init`, `driver_predictive_sphere_lane_cross`, `driver_reset` | `car_ctor` (address), `car_game_init` (address), `car_is_possible_collision` | gates the `lane_cross_sphere_pos` test of `car_is_possible_collision` |
 | +0x20c0 | lane_cross_sphere_pos | H | `driver_predictive_sphere_lane_cross` | `car_is_possible_collision` | stored through `add edx, 0x20c0`; `car_is_possible_collision` tests a radius-0.9 sphere there |
-| +0x20cc | model_name | H | - | `car_ctor` (address), `car_explosion` (address), `car_get_model_name_ptr` (address), `car_init` (address), `car_load_model_level_tables` (address), `car_set_shadow_enabled` (address), `garage_add_car_by_actor` (address), `human_use_actor` (address), `pedestrian_manager_player_in_taxi` (address), `player_try_use_car` (address) | every access takes its address; `car_get_model_name_ptr` returns it |
+| +0x20cc | model_name | H | - | `car_ctor` (address), `car_explosion` (address), `car_get_model_name_ptr` (address), `car_init` (address), `car_load_model_level_tables` (address), `car_set_shadow_enabled` (address), `garage_add_car_by_actor` (address), `human_use_actor` (address), `pedestrian_manager_player_in_taxi` (address), `player_start_car_break_in` (address), `police_manager_acquire_from_pool_by_name` (address), `traffic_car_activate_or_spawn_pursuit_vehicles`, `traffic_car_spawn_mafia_pursuit_car`, `traffic_car_take_over_cruising_car`, `pedestrian_manager_try_send_pedestrian_to_parked_car`, `player_do_action_button_on_foot` | every access takes its address; `car_get_model_name_ptr` returns it |
 | +0x20ec | model_level | H | `car_game_init`, `car_set_model_level` | `car_get_model_level`, `car_save_game_save` | `police-system/artifacts/boosting.md` |
 | +0x20f0 | levels_alloc | H | `car_ctor` | `car_load_model_level_tables` (address) | - |
 | +0x20f4 | levels_begin | H | `car_ctor`, `car_dtor`, `car_load_model_level_tables` | `car_dtor`, `car_game_done`, `car_get_model_level_count`, `car_load_model_level_tables`, `car_set_model_level` | - |
@@ -291,7 +413,7 @@ the field's address. The band is reached only by `car_*` code and the named exte
 | +0x2100 | claim_mask | H | `car_deactivate`, `car_game_done`, `car_game_init`, `car_on_act_state_changed`, `car_reset_seats_and_routes`, `car_reset`, `car_save_game_load`, `car_set_enter_protect`, `car_update` | `car_game_init`, `car_reset_seats_and_routes`, `car_reset`, `car_save_game_save`, `car_set_enter_protect`, `car_update` | §6d |
 | +0x2104 | enable_mask | H | `car_game_init`, `car_reset_seats_and_routes`, `car_reset`, `car_set_enter_protect1` | `car_reset`, `car_set_enter_protect1`, `car_set_enter_protect`, `car_set_owner`, `car_update` | §6d |
 | +0x2108 | seats_alloc | H | `car_ctor` | `car_init` (address) | - |
-| +0x210c | seats_begin | H | `car_ctor`, `car_dtor` | `car_deactivate`, `car_dtor`, `car_explosion`, `car_game_done`, `car_game_init`, `car_get_owner`, `car_get_seat_property`, `car_init`, `car_is_seat_left`, `car_on_act_state_changed`, `car_on_body_surface_contact`, `car_on_collision_apply_damage`, `car_refresh_player_is_driver_flag`, `car_reset_seats_and_routes`, `car_reset`, `car_save_game_load`, `car_seat_get_anim_placement`, `car_seat_get_attach_positions`, `car_seat_index_of_usable`, `car_set_enter_protect`, `car_set_owner`, `car_update`, `human_can_enter_car`, `human_can_exit_car_free_space`, `human_climb_out_of_car`, `human_do_climb_in_car_lr`, `human_do_throw_occupant_from_car`, `human_eject_out_of_car`, `human_intern_use_car`, `human_put_in_vehicle_at_seat`, `human_update`, `opponent_game_init`, `traffic_car_adopt_car_with_new_driver`, `traffic_car_game_init` | §6d |
+| +0x210c | seats_begin | H | `car_ctor`, `car_dtor` | `car_deactivate`, `car_dtor`, `car_explosion`, `car_game_done`, `car_game_init`, `car_get_owner`, `car_get_seat_property`, `car_init`, `car_is_seat_left`, `car_on_act_state_changed`, `car_on_body_surface_contact`, `car_on_collision_apply_damage`, `car_refresh_player_is_driver_flag`, `car_reset_seats_and_routes`, `car_reset`, `car_save_game_load`, `car_seat_get_anim_placement`, `car_seat_get_attach_positions`, `car_seat_index_of_usable`, `car_set_enter_protect`, `car_set_owner`, `car_update`, `human_can_enter_car`, `human_climb_to_neighbour_seat`, `human_do_throw_occupant_from_car`, `human_has_throw_out_space`, `human_intern_use_car`, `human_leave_car_at_front_or_rear`, `human_leave_overturned_car`, `human_put_in_car_at_seat`, `human_update`, `opponent_game_init`, `traffic_car_adopt_car_with_new_driver`, `traffic_car_game_init` | §6d |
 | +0x2110 | seats_end | H | `car_ctor`, `car_dtor` | `car_deactivate`, `car_explosion`, `car_game_done`, `car_game_init`, `car_get_owner`, `car_get_seat_property`, `car_init`, `car_is_seat_left`, `car_on_act_state_changed`, `car_refresh_player_is_driver_flag`, `car_reset_seats_and_routes`, `car_reset`, `car_save_game_load`, `car_seat_get_attach_positions`, `car_seat_index_of_usable`, `car_set_enter_protect`, `car_set_owner`, `car_update` | - |
 | +0x2114 | seats_cap | H | `car_ctor`, `car_dtor` | - | - |
 | +0x2118 | shadow_object | H | `car_game_done`, `car_game_init`, `car_init` | `car_game_done`, `car_game_init`, `car_set_shadow_enabled`, `car_update`, `traffic_car_activate_elements` | - |
@@ -303,7 +425,7 @@ the field's address. The band is reached only by `car_*` code and the named exte
 | +0x2138 | pending_dropouts_begin | H | `car_ctor`, `car_dtor` | `car_dtor`, `car_game_init`, `car_track_record_key` | - |
 | +0x213c | pending_dropouts_end | H | `car_ctor`, `car_dtor`, `car_game_init`, `car_track_record_key` | `car_game_init`, `car_track_record_key` | - |
 | +0x2140 | pending_dropouts_cap | H | `car_ctor`, `car_dtor` | - | - |
-| +0x2144 | unread_2144 | U | `car_ai_tick`, `car_game_init` | - | a byte copy of `C_actor` flag bit 1 (`actor+0x04 >> 1 & 1`); no reader (.text scan) |
+| +0x2144 | dropout_queue_enabled | H | `car_ai_tick`, `car_game_init` | `car_drop_out_part` (as `S_dropout_queue` `+0x10`) | a byte copy of `C_actor` flag bit 1 (`actor+0x04 >> 1 & 1`); while it is 0 a detached part is not queued for the recorder |
 | +0x2148 | horn_yield | H | `car_game_init`, `car_update` | `car_ai_tick`, `car_update` | set on a traffic car ahead by another car's `car_update`, which clears it on itself each frame; `car_ai_tick` then brakes above 0.2 speed and steers aside by 0.2 |
 | +0x2149 | horn_yield_side | H | `car_update` | `car_ai_tick` | 0 steers −0.2, else +0.2 |
 | +0x214a | destroy_motor | H | `car_game_init`, `car_save_game_load`, `car_set_destroy_motor` | `car_ai_tick`, `car_game_init` (address), `car_save_game_load` (address), `car_save_game_save` | script `car_setdestroymotor` (case `0x6a`); the effect is the brake latch `destroy_motor_brake`, the engine stays on |
@@ -316,7 +438,7 @@ the field's address. The band is reached only by `car_*` code and the named exte
 | +0x2157 | rear_hit | H | `car_ai_tick`, `car_game_init`, `car_on_collision_apply_damage` | `driver_tick` | §1 |
 | +0x2158 | reset_flag | H | `car_explosion`, `car_game_init`, `car_reset_seats_and_routes`, `car_reset`, `car_save_game_load`, `car_update`, `traffic_car_activate_or_spawn_pursuit_vehicles`, `traffic_car_spawn_mafia_pursuit_car`, `traffic_car_take_over_cruising_car` | `car_save_game_save`, `car_update` | - |
 | +0x2159 | in_water | H | `car_game_init`, `car_on_body_surface_contact`, `car_reset` | `car_game_init` (address), `car_on_body_surface_contact`, `program_process_command` | ¹⁰ |
-| +0x215a | collisions_off | H | `car_game_init`, `car_save_game_load`, `human_intern_use_car`, `human_put_in_vehicle_at_seat`, `opponent_do_recover`, `opponent_tick_recover`, `program_process_command`, `pursuit_event_remove_vehicle`, `pursuit_event_tick` | `car_game_init` (address), `car_on_body_surface_contact`, `car_save_game_load` (address), `car_save_game_save` | ¹⁰ |
+| +0x215a | collisions_off | H | `car_game_init`, `car_save_game_load`, `human_intern_use_car`, `human_put_in_car_at_seat`, `opponent_do_recover`, `opponent_tick_recover`, `program_process_command`, `pursuit_event_remove_vehicle`, `pursuit_event_tick` | `car_game_init` (address), `car_on_body_surface_contact`, `car_save_game_load` (address), `car_save_game_save` | ¹⁰ |
 | +0x215b | struck_actor | H | `car_game_init`, `car_on_collision_with_actor`, `car_reset_seats_and_routes`, `car_reset`, `car_update` | `car_game_init` (address), `car_on_body_surface_contact` | - |
 | +0x215c | net_broadcast_timer | H | `car_net_snapshot_state`, `car_update` | `car_update` | `car_update` adds `g_net_session+0x98` and, past the session setting `+0x14`, calls `car_broadcast_state_net_event_msg(0)` and resets it |
 | +0x2160 | unread_2160 | U | `car_net_snapshot_state` | - | one store of 0; no reader (.text scan) |
@@ -373,6 +495,95 @@ its ambient-traffic block on it; `car_deactivate` clears a traffic car's script 
 (case `0x129`) alongside `vehicle_set_dynamic_colls_off` and `car_set_enter_protect`: the three writes
 that together make a car non-solid, non-enterable and still visible.
 
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | track_record_key | H | the table at `0x0063bc08` | not attributed per slot | the `C_actor` slot 0 |
+| +0x04 | track_apply_key_anim | H | the table at `0x0063bc08` | not attributed per slot | the `C_actor` slot 1 |
+| +0x08 | track_apply_pose_at_clock | H | the table at `0x0063bc08` | not attributed per slot | the `C_actor` slot 2 |
+| +0x0c | track_apply_pose_at_time | H | the table at `0x0063bc08` | not attributed per slot | the `C_actor` slot 3 |
+| +0x10 | track_get_pos_at_time | H | the table at `0x0063bc08` | not attributed per slot | the `C_actor` slot 4 |
+| +0x14 | track_get_rot_at_time | H | the table at `0x0063bc08` | not attributed per slot | the `C_actor` slot 5 |
+| +0x18 | track_set_recording | H | the table at `0x0063bc08` | not attributed per slot | the `C_actor` slot 6 |
+| +0x1c | track_set_playback | H | the table at `0x0063bc08` | not attributed per slot | the `C_actor` slot 7 |
+| +0x20 | track_apply_mode_changes | H | the table at `0x0063bc08` | not attributed per slot | the `C_actor` slot 8 |
+| +0x24 | track_create | H | the table at `0x0063bc08` | not attributed per slot | the `C_actor` slot 9 |
+| +0x28 | track_key_stream_size | H | the table at `0x0063bc08` | not attributed per slot | the `C_actor` slot 10 |
+| +0x2c | track_key_offset_of | H | the table at `0x0063bc08` | not attributed per slot | the `C_actor` slot 11 |
+| +0x30 | track_dump_keys | H | the table at `0x0063bc08` | not attributed per slot | the `C_actor` slot 12 |
+| +0x34 | ai | H | the table at `0x0063bc08` | not attributed per slot | the `C_actor` slot 13 |
+| +0x38 | update | H | the table at `0x0063bc08` | not attributed per slot | the `C_actor` slot 14 |
+| +0x3c | net_direct | H | the table at `0x0063bc08` | not attributed per slot | the `C_actor` slot 15 |
+| +0x40 | scalar_deleting_dtor | H | the table at `0x0063bc08` | not attributed per slot | the `C_actor` slot 16 |
+| +0x44 | release | H | the table at `0x0063bc08` | not attributed per slot | the `C_actor` slot 17 |
+| +0x48 | init | H | the table at `0x0063bc08` | not attributed per slot | the `C_actor` slot 18 |
+| +0x4c | save_data | H | the table at `0x0063bc08` | not attributed per slot | the `C_actor` slot 19 |
+| +0x50 | load_data | H | the table at `0x0063bc08` | not attributed per slot | the `C_actor` slot 20 |
+| +0x54 | duplicate_from | H | the table at `0x0063bc08` | not attributed per slot | the `C_actor` slot 21 |
+| +0x58 | save_game_get_size | H | the table at `0x0063bc08` | not attributed per slot | the `C_actor` slot 22 |
+| +0x5c | save_game_save | H | the table at `0x0063bc08` | not attributed per slot | the `C_actor` slot 23 |
+| +0x60 | save_game_load | H | the table at `0x0063bc08` | not attributed per slot | the `C_actor` slot 24 |
+| +0x64 | game_init | H | the table at `0x0063bc08` | not attributed per slot | the `C_actor` slot 25 |
+| +0x68 | game_done | H | the table at `0x0063bc08` | not attributed per slot | the `C_actor` slot 26 |
+| +0x6c | change_state | H | the table at `0x0063bc08` | not attributed per slot | the `C_actor` slot 27 |
+| +0x70 | get_actor_speed | H | the table at `0x0063bc08` | not attributed per slot | the `C_actor` slot 28 |
+| +0x74 | death | H | the table at `0x0063bc08` | not attributed per slot | the `C_actor` slot 29 |
+| +0x78 | collision | H | the table at `0x0063bc08` | not attributed per slot | the `C_actor` slot 30 |
+| +0x7c | hit | H | the table at `0x0063bc08` | not attributed per slot | the `C_actor` slot 31 |
+| +0x80 | get_material_id | H | the table at `0x0063bc08` | not attributed per slot | the `C_actor` slot 32 |
+| +0x84 | is_possible_coll | H | the table at `0x0063bc08` | not attributed per slot | the `C_actor` slot 33 |
+| +0x88 | get_bound_points_2d | H | the table at `0x0063bc08` | not attributed per slot | the `C_actor` slot 34 |
+| +0x8c | get_program | H | the table at `0x0063bc08` | not attributed per slot | the `C_actor` slot 35 |
+| +0x90 | coll_tester | H | the table at `0x0063bc08` | not attributed per slot | the `C_actor` slot 36 |
+| +0x94 | sounds_change | H | the table at `0x0063bc08` | not attributed per slot | the `C_actor` slot 37 |
+| +0x98 | slot_38 | H | the table at `0x0063bc08` | not attributed per slot | the `C_actor` slot 38 |
+| +0x9c | net_snapshot_state | H | the table at `0x0063bc08` | `car_game_init` | `car_net_snapshot_state` |
+| +0xa0 | clear_collision_damage_records | H | the table at `0x0063bc08` | `car_game_done` | `thunk_car_clear_collision_damage_records` |
+
+### 2a. `S_car_seat`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | position | H | `car_init` | `car_is_seat_left`, `car_seat_get_anim_placement`, `human_can_enter_car`, `human_climb_to_neighbour_seat`, `human_do_throw_occupant_from_car`, `human_has_throw_out_space`, `human_intern_use_car`, `human_leave_car_at_front_or_rear`, `human_leave_overturned_car`, `human_put_in_car_at_seat`, `human_update`, `opponent_game_init`, `traffic_car_adopt_car_with_new_driver`, `traffic_car_game_init` | the seat position in the car's space |
+| +0x0c | present | H | `car_init` | `car_deactivate`, `car_game_done`, `car_game_init`, `car_get_owner`, `car_get_seat_property`, `car_on_act_state_changed`, `car_reset`, `car_reset_seats_and_routes`, `car_seat_get_anim_placement`, `car_seat_get_attach_positions`, `car_set_enter_protect`, `car_set_owner`, `car_update` | 0 = no such seat; every seat function tests it |
+| +0x0d | unk_0d | U | `car_init` | `car_get_seat_property` | car_get_seat_property returns its negation |
+| +0x10 | occupant | H | `car_init` | `car_get_owner`, `car_refresh_player_is_driver_flag`, `car_seat_get_attach_positions`, `car_set_owner`, `car_update`, `car_explosion`, `car_game_init` | car_get_owner returns it |
+| +0x14 | use | H | `car_init`, `car_game_init`, `car_reset`, `car_reset_seats_and_routes`, `car_set_enter_protect`, `car_set_owner`, `car_update` | `car_deactivate`, `car_explosion`, `car_game_done`, `car_game_init`, `car_on_act_state_changed`, `car_reset`, `car_reset_seats_and_routes`, `car_set_enter_protect`, `car_set_owner`, `car_update` | on `car_set_owner` vacating a seat its action code is `0x7d3` |
+| +0x4c | use_2 | H | `car_init`, `car_game_init` | `car_deactivate`, `car_game_done`, `car_game_init`, `car_on_act_state_changed`, `car_reset`, `car_reset_seats_and_routes`, `car_seat_index_of_usable`, `car_set_enter_protect`, `car_set_owner`, `car_update` | the second action record |
+| +0x84 | attach_a | H | `car_init` | `car_seat_get_attach_positions` | car_seat_get_attach_positions, the first vector |
+| +0x90 | attach_b | H | `car_init` | `car_seat_get_attach_positions` | car_seat_get_attach_positions, the second vector |
+| +0x9c | pending_damage | H | `car_init`, `car_game_init`, `car_update` | `car_update` | the occupant damage car_update hands out |
+
+### 2b. `S_pending_dropout`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | part | H | `car_drop_out_part` | `car_drop_out_part`, `car_track_record_key` | the dropped part |
+| +0x04 | part_word | H | `car_drop_out_part` | `car_track_record_key` | kind in the low byte, the encoded part position above |
+
+### 2c. `S_dropout_queue`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | alloc | H | - | - | allocator byte |
+| +0x04 | begin | H | - | `car_drop_out_part` | the pending parts |
+| +0x08 | end | H | - | `car_drop_out_part` | one past the last |
+| +0x0c | cap | H | - | `car_drop_out_part` | end of the storage |
+| +0x10 | enabled | H | - | `car_drop_out_part` | car_drop_out_part queues only while it is set |
+
+### 2d. `U_vector_or_vector_traffic_element_ptr`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | position | H | `car_update` (by address, the ground test) | `car_update` | - |
+| +0x00 | elements | H | `car_update` | `car_update` | copied from `g_traffic_car_registry` |
+
+### 2e. `U_axle_or_vector`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | axle | H | `car_prepare_showroom_model` | `car_prepare_showroom_model` | inserted into the axle vectors by `std_vector18_insert_at` |
+| +0x00 | position | H | `car_prepare_showroom_model` (by address, `S_vector::operator*`) | `car_prepare_showroom_model` | - |
+
 ## 3. Method family
 
 77 of the 89 PS2 `C_car` methods are twinned, 2 are inlined into a PC function and 10 have none
@@ -417,18 +628,18 @@ are PC-only.
 | 0x00463500 | `car_seat_get_anim_placement` | `GetPlacementFromTCK__5C_carFiiR8S_vectorR8S_vector` | 0x0012ac50 | CONFIRMED | Seat enter/exit placement from the `.tck` track. Byte-exact opening: seat index × `0xa0` (PS2 × `0xd0`), the `+0xc` present-flag early-out (PS2 `+0xc4`), then a 128-byte clip-name buffer. 304 vs 364 B |
 | 0x00463630 | `car_seat_get_attach_positions` | `GetPlacementFromTCK1__5C_carFiR8S_vectorR8S_vectorb` | 0x0012adc0 | CONFIRMED | 5-arg `(this, seat, vec*, vec*, bool)`; guard seat-flag byte + `int == 0`; two matrix-transformed seat placements; returns 1/0. Seat array `+0x210c` stride `0xa0` (PS2 `+0x2444` stride `0xd0`) |
 | 0x00463740 | `car_seat_index_of_usable` | `GetUSindex__5C_carFPCQ214C_using_object14S_using_object` | 0x0012af00 | CONFIRMED | Reverse lookup of a `C_using_object` to its seat index: backwards scan of `+0x210c` stride `0xa0` over the TWO usables each seat owns, `-1` sentinel. 96 vs 128 B. US = using-object |
-| 0x004637a0 | `car_load_materials` | `LoadMaterials__5C_carFv` | 0x0012af80 | CONFIRMED | Gated on `g_num_surface_materials == 0`; builds the default `S_TSRFC` record (grip 0.35, scale 1.0, four 100.0 limits) and grows the raw-material vector (stride `0x30`). Rank forced after `car_seat_index_of_usable`. 656 vs 788 B (0.83) |
+| 0x004637a0 | `car_load_materials` | `LoadMaterials__5C_carFv` | 0x0012af80 | CONFIRMED | Builds one `S_VEH_MATERIAL` per surface material (`structs/vehicle.md` §1o), or, when `g_num_surface_materials` is 0, the default record (body friction 0.35, impulse factor 1.0, four 100.0 bump limits), in a vector of stride `0x30` that it hands to `vehicle_set_materials`. Rank forced after `car_seat_index_of_usable`. 656 vs 788 B (0.83) |
 | 0x00463a30 | `car_load_particle_effects` | `LoadParticles__5C_carFv` | 0x0012b310 | STRUCTURAL | N→1: MSVC inlined `Load_Particle` into `LoadParticles`, so no single body agreement can be asserted. 336 + 2288 = 2624 against the PC's 2560 B is a ratio of 0.98, and the PC body carries the `s_Car_particle_0064b7cc` string the PS2 loop uses |
 | - | - | `Load_Particle__5C_carFR14S_VEH_PARTICLEi` | 0x0012b460 | inlined | folded into `car_load_particle_effects`: `336 + 2288 = 2624` B against its 2560, and it carries the `s_Car_particle_0064b7cc` string the PS2 loop uses |
-| 0x00464430 | `car_load_tyre_surfaces` | `LoadTyres__5C_carFv` | 0x0012c680 | CONFIRMED | STRING ANCHOR: `dtaOpen(tables\tyres.bin)` plus the same `version == 1` gate on both builds; per record it reads the raw floats, converts through `car_convert_tyre_surface` and appends with stride `0x5c`. 752 vs 824 B (0.91) |
-| 0x00464720 | `car_convert_tyre_surface` | `ConvertTyres__5C_carFP7S_TSRFCP6S_SRFC` | 0x0012ca40 | CONFIRMED | 2-parameter signature exact. 18 source floats copied out, two scaled by 1000.0, two by 0.01745328 (deg→rad), and three max−min span fields precomputed at `+0x1c` / `+0x28` / `+0x48`, in the same order on both builds. 160 vs 140 B (1.14) |
+| 0x00464430 | `car_load_tyre_surfaces` | `LoadTyres__5C_carFv` | 0x0012c680 | CONFIRMED | STRING ANCHOR: `dtaOpen(tables\tyres.bin)` plus the same `version == 1` gate on both builds; per surface entry it reads an `S_TYRE_SURFACE_FILE`, converts it through `car_convert_tyre_surface` and appends the `S_TYRE_SURFACE` with stride `0x5c` (`structs/vehicle.md` §1l-§1n). 752 vs 824 B (0.91) |
+| 0x00464720 | `car_convert_tyre_surface` | `ConvertTyres__5C_carFP7S_TSRFCP6S_SRFC` | 0x0012ca40 | CONFIRMED | 2-parameter signature exact: `S_TYRE_SURFACE_FILE` in ECX, `S_TYRE_SURFACE` out in EDX (`structs/vehicle.md` §1m, §1n). 18 source floats copied out, two scaled by 1000.0, two by 0.01745328 (deg→rad), and three max−min span fields precomputed at `+0x1c` / `+0x28` / `+0x48`, in the same order on both builds. 160 vs 140 B (1.14) |
 | 0x004647c0 | `car_set_owner` | `SetOwner__5C_carFP7C_actorif` | 0x0012cad0 | CONFIRMED | Assign or vacate a seat occupant; seat array `+0x210c` stride `0xa0` |
 | 0x00464c50 | `car_get_seat_property` | `GetSeatProperty__5C_carFiRbRbRbRb` | 0x0012d060 | CONFIRMED | 4-flag seat query; returns 1/0 |
 | 0x00464ee0 | `car_get_owner` | `GetOwner__5C_carFi` | 0x0012d230 | CONFIRMED | The occupant of a seat |
 | 0x00464f50 | `car_copy_carinit_from_actor` | `DuplicateFrom__5C_carFP7C_actor` | 0x0012d2d0 | CONFIRMED | `kind == 4` gate, actor `DuplicateFrom` (folded onto `stub_noop_args4_00461180` on the PC), `GetInit__9C_Vehicle`, `InitCar__9C_Vehicle`. The PS2 body's 4672-byte local is why the PC body opens with `__chkstk` |
 | 0x00464fa0 | `car_save_data_chunk` | `SaveData__5C_carFP7C_chunk` | 0x0012d330 | CONFIRMED | `operator_new(0x111d)` (PS2 `0x124b`), `car_pack_save_record`, Compress, three guarded `dtaWrite` calls, free. Identical control flow |
 | 0x00465090 | `car_load_data_chunk` | `LoadData__5C_carFP7C_chunk` | 0x0012d450 | CONFIRMED | Mirror of `SaveData`; the version dword must be 1; calls `car_unpack_save_record` at the exact statement PS2 `LoadData` calls `ReadSaveStruct` |
-| 0x00465290 | `car_load_model_level_tables` | `LoadLevelTables__5C_carFv` | 0x0012d610 | CONFIRMED | Empties the level vector (`+0x20f8 = +0x20f4`), `dtaOpen`, uppercases each record name, matches it against the car model name at `+0x20cc` and appends `S_CARINIT` levels of stride `0x113c`. Ratio 0.10 — the PS2 inlined the field parser; the role is anchored on the level-vector pair `car_get_model_level_count` divides |
+| 0x00465290 | `car_load_model_level_tables` | `LoadLevelTables__5C_carFv` | 0x0012d610 | CONFIRMED | Empties the level vector (`+0x20f8 = +0x20f4`), `dtaOpen`, uppercases each record name, matches it against the car model name at `+0x20cc` and appends `S_car_level` levels of stride `0x113c`. Ratio 0.10 — the PS2 inlined the field parser; the role is anchored on the level-vector pair `car_get_model_level_count` divides |
 | 0x00465760 | `car_repair_position_on_ground` | `_RepairPosition__5C_carFb` | 0x0012ff50 | CONFIRMED | Downward collision probe at −200 then a −2000 retry, then cross-product re-orthonormalisation of the body axes `+0x30`/`+0x34`/`+0x38` with a 1e-08 tolerance. 800 vs 780 B (1.03) |
 | 0x00465a90 | `car_get_model_level_count` | `GetLevelsCount__5C_carFv` | 0x00130270 | CONFIRMED | Returns the CARINIT model-level count `(+0x20f8 − +0x20f4)/0x113c` (PS2 caches it at `car+0x2434`). These are the `vehicles.bin` boosting levels |
 | 0x00465ad0 | `car_set_model_level` | `SetActualLevel__5C_carFi` | 0x00130290 | CONFIRMED | Switches CARINIT model level: bound check, `InitCar` on the `C_Vehicle`, copy 6 fields, set `car+0x20ec`, recompute the ratio. Byte-structural match |
@@ -448,7 +659,7 @@ are PC-only.
 | 0x0046a230 | `car_pack_light_state` | - | - | - | Folds `car+0x20c` bits `0x1` / `0x2` / `0x100` / `0x1000` / `0x10000` / `0x80` into a 6-bit byte. Bit map in `structs/vehicle.md` §2a; the exact inverse of `car_unpack_light_state`, which is what makes the mapping checkable |
 | 0x0046a270 | `car_unpack_light_state` | - | - | - | The inverse, applied one bit at a time: each lamp is only touched when its override bit is clear (`0x8` guards the indicators, `0x800` the brake/reverse pair), and every applied change fires `car+0x3f8` = `C_Vehicle+0x388` — the evidence behind `structs/vehicle.md` §10a, that the slot is the WAKE-UP hook used here as a change notification rather than owned by the light field |
 | 0x0046a3b0 | `car_set_shadow_receiver_frames` | `SetShadowsToMe__5C_carFb` | 0x00136790 | CONFIRMED | Frame enumeration by name match off the model at `+0x438` (PS2 `+0x710`), one vtable call with 0 per hit, temporary vector freed. 160 vs 196 B |
-| 0x0046a450 | `car_set_transparency` | `SetTransparency__5C_carFf` | 0x00136860 | CONFIRMED | Enumerates the model frames, SKIPS glass panes (`+0x308`) and wheels whose contact carries flag `0x40` at `+0x123`, then filters on the frame magic `'OBJ_'` (`0x5f4a424f`) / `'SNGM'` (`0x4d474e53`) and calls the material vtable slot `+0x84` with the alpha. The same enumerate-then-per-frame idiom as `car_set_shadow_receiver_frames`. 352 vs 600 B (0.59) |
+| 0x0046a450 | `car_set_transparency` | `SetTransparency__5C_carFf` | 0x00136860 | CONFIRMED | Enumerates the model frames, SKIPS glass panes (`+0x308`) and wheels whose contact carries flag `0x40` at `+0x123`, then filters on the classes `I3D_VISUAL_OBJECT` / `I3D_VISUAL_SINGLEMESH` and calls the material vtable slot `+0x84` with the alpha. The same enumerate-then-per-frame idiom as `car_set_shadow_receiver_frames`. 352 vs 600 B (0.59) |
 | 0x0046a5b0 | `car_get_surface_material_id` | `GetMaterialID__5C_carFP9I3D_frame` | 0x00136ac0 | CONFIRMED | BYTE-EXACT: the `-1` guard at `+0x1ff0`, the glass array `+0x308` stride `0x34` (type 3 → `0x18`, type 9 → `0x12`), the wheel array `+0xd24` → `0x13`, else `0x14`. True size 192 B (§3c) |
 | 0x0046a670 | `car_hit` | `Hit__5C_carF10E_hit_typeRC8S_vectorRC8S_vectorRC8S_vectorfP7C_actorUiP9I3D_frame` | 0x00136ba0 | CONFIRMED | The class's damage entry point. The 8-argument signature matches; the switch is on the `E_hit_type` parameter exactly as the PS2 symbol declares, and `actor_post_hit_event` is handed `param_2` plus `param_5..param_8` — the same forwarding the PS2 body performs. Damage arms walk `+0x308`, raise `+0x1e8 \| 2`, clamp negative part health and compute the impact point off `+0x484` with the body axes at `+0x510`. True size 4656 B against 5424 (0.86) |
 | 0x0046b8a0 | `car_detect_wheel` | `DetectWheel__5C_carFiRC8S_vectorb` | 0x001380d0 | CONFIRMED | Wheel-contact distance classifier: mode 0 = 3D distance ref→contact, else matrix-transform 2D distance; identical 1e-08 / SQRT / 1.0 normalise; contact array `car+0xd24` = PS2 `+0xf8c` |
@@ -530,9 +741,9 @@ the shared container helpers of the unit that the class's methods call (§5b).
 | 0x00474220 | `vec_count_stride_0x4` | - | - | - | a shared container helper of the unit (§5b) |
 | 0x00474240 | `vec_count_stride_0x18` | - | - | - | a shared container helper of the unit (§5b) |
 | 0x00474270 | `vector_erase_range_dwords` | - | - | - | a shared container helper of the unit (§5b) |
-| 0x004742a0 | `car_material_vector_insert_n` | - | - | - | `std::vector<S_TSRFC>::insert`, stride `0x30`. Family-specific rather than generic, measured: 3 callsites, 2 in `car_load_materials` plus one `C_Vehicle` function — both owners in this family and sharing the record type. The type name comes from the PS2 signature `ConvertTyres__5C_carFP7S_TSRFCP6S_SRFC` |
+| 0x004742a0 | `car_material_vector_insert_n` | - | - | - | `std::vector<S_VEH_MATERIAL>::insert`, stride `0x30` (`structs/vehicle.md` §1o). Family-specific rather than generic, measured: 3 callsites, 2 in `car_load_materials` plus `vehicle_set_materials`, both owners in this family and sharing the record type. The type name comes from the PS2 signature of `SetVehicleMaterials`, whose parameter is that vector |
 | 0x00474590 | `car_seat_vector_insert_n` | - | - | - | `std::vector<seat>::insert`, stride `0xa0`. ONE callsite, `car_init`, receiver `lea ecx,[ebp+0x2108]` — the header of the seat vector whose records live at `car+0x210c` |
-| 0x004748a0 | `car_tyre_surface_vector_insert_n` | - | - | - | `std::vector<S_SRFC>::insert`, stride `0x5c`. ONE callsite, `car_load_tyre_surfaces`; the stride is corroborated independently by `car_convert_tyre_surface` writing that record out to `+0x58` |
+| 0x004748a0 | `car_tyre_surface_vector_insert_n` | - | - | - | `std::vector<S_TYRE_SURFACE>::insert`, stride `0x5c` (`structs/vehicle.md` §1m). ONE callsite, `car_load_tyre_surfaces`; the stride is corroborated independently by `car_convert_tyre_surface` writing that record out to `+0x58` |
 | 0x00474bd0 | `stl_uninit_copy_stride_0x1c` | - | - | - | a shared container helper of the unit (§5b) |
 | 0x00474c10 | `stl_copy_back_stride_0x18` | - | - | - | a shared container helper of the unit (§5b) |
 | 0x00474c40 | `car_carinit_vector_copy` | - | - | - | CARINIT level-vector helper, one owner, class-specific stride |
@@ -548,7 +759,7 @@ among it, reads these as `car + N`. Each is a field of the base or of the embedd
 
 | `C_car` offset | Base field | Field | Conf | Evidence |
 |---|---|---|---|---|
-| +0x10 | `C_actor+0x10` | entity kind, 4 | H | `structs/entity_kind.md` §1 |
+| +0x10 | `C_actor+0x10` | entity kind, 4 | H | `basic/artifacts/actor_kind.md` §1 |
 | +0x30..+0x38 | `C_actor+0x30` | `cached_forward` (`structs/actor.md` §1) | H | `driver_fill_start_values` copies it into `car_forward` (`structs/driver.md` `+0xa0`): the brake-onset pitch, the next-node-behind test and the direction of the mode-2 sweep |
 | +0x70 | `C_Vehicle` | the embedded sub-object | H | `lea ecx,[car+0x70]` at the `vehicle_set_engine_on` / `vehicle_get_engine_rpm` callsites |
 | +0xa0..+0xa8 | `C_Vehicle+0x30` | the AI look-at target | H | `driver_turn` writes it, and the valid flag `+0xac` = 1 |
@@ -648,7 +859,7 @@ literally `1` at every one, disassembled rather than inferred. The chase AI read
   =  77 twin-mapped bodies
   +   2 CRT static-init / atexit stubs
   +  12 PC-only members
-  +   3 S_TSRFC / seat / S_SRFC vector helpers   (family-specific, census-graded)
+  +   3 material / seat / tyre-surface vector helpers   (family-specific, census-graded)
   +   8 foreign or genuinely-generic helpers
   +   4 thunks
   +   2 named C_car members outside the twin set
@@ -800,9 +1011,9 @@ with the door / window object at record `+0x20`; `structs/vehicle.md` §9). Reco
 from the seat functions: occupancy byte `+0x0c`, occupant `+0x10`, door action code `+0x40`
 (`0x7d3` when `car_set_owner` vacates the seat), and two placement vec3s `+0x84` / `+0x90`
 (`car_seat_get_attach_positions`). `car_init` builds one record per element and passes whether
-element 0 has a door object to `human_get_anim_id_for_use_car`, which picks the enter-car animation
-variant. Three consumers feed a seat index straight into `car_get_owner`:
-`ai_fight_followship_count_free_seats`, `ai_follow_manager_get_car_seat_for_follower` and
+element 0 has no door object to `human_get_anim_id_for_use_car`, which picks the clip for getting into or
+out of the seat. Three consumers feed a seat index straight into `car_get_owner`:
+`ai_fight_followship_get_usable_seat_count`, `ai_follow_manager_get_car_seat_for_follower` and
 `ai_follow_manager_group_fits_leader_vehicle`. `claim_mask` / `enable_mask` hold one bit per seat:
 `car_set_enter_protect` and `car_set_enter_protect1` toggle the per-seat using-object nodes
 (`using_object_add_object` / `_del_object`) and the masks, with the door action codes `0x7d3` /
@@ -820,7 +1031,7 @@ single-inheritance subclass, and the vtables say so precisely:
   `LoadData`, `DuplicateFrom`, `GameInit`, `GameDone`;
 * it keeps `kind +0x10 = 4`, so every "is this a car" test in the engine still passes. The
   discriminator is the `C_actor`-level flavour field **`+0x14`**: `C_actor` = 1, `C_human` = 2,
-  **`C_car_ex` = 3** (`structs/entity_kind.md` §3a). `human_game_done` gates on `kind == 4 && +0x14
+  **`C_car_ex` = 3** (`basic/artifacts/actor_kind.md` §3a). `human_game_done` gates on `kind == 4 && +0x14
   == 3`.
 
 `sizeof(C_car_ex)` is `0x2254` against `C_car`'s `0x21f4`; the extra `0x60` is four vector triples
@@ -884,8 +1095,8 @@ from the part flags `0x10` / `0x20` over `car+0xd24`, the gear index `car+0x648`
 the velocity `car+0x1f7c` in both messages and, in the full snapshot, `angular_velocity` `car+0x50c`.
 `net_velocity_scale` is 1.0, or 83 / step when `car_ai_tick` clamps the step to 83 ms, so the peers
 receive real-time velocities.
-The type is chosen bit-wise from `net_flags`: `0x1f` on the one call in three that also feeds the far
-peers, `0x1e` otherwise. Full write-up of the message layer: `structs/net_event_msg.md`.
+The type is chosen bit-wise from `net_flags`: `0x1e` on the one call in three that also feeds the far
+peers, `0x1f` otherwise. Full write-up of the message layer: `structs/net_event_msg.md`.
 
 ## 9. PC vs PS2
 
@@ -924,7 +1135,7 @@ This is the one section carrying PS2 offsets and cross-build reasoning.
   Seat guard fields: PC seat `+0xc` byte / `+0x10` int → PS2 seat `+0xc4` byte / `+0x30` int;
   placement sources PC seat `+0x84` / `+0x90` → PS2 seat `+0x10` / `+0x20`. The parallel door array
   is PC `car+0xd90` / `+0xd94` stride `0x24` → PS2 `car+0xfd0` / `+0xfd4` stride `0x30`;
-  `ai_fight_followship_count_free_seats` body-diffs against that pair.
+  `ai_fight_followship_get_usable_seat_count` body-diffs against that pair.
 * **Cheap accessor offsets:** `SetDriver` / `GetDriver` byte PC `car+0x3b0` = PS2 `car+0x2299`;
   `SetTrafficCar` byte PC `car+0x20bd` = PS2 `car+0x2460`; `GetActorSpeed` vec3 PC `car+0x1f7c` =
   PS2 `car+0x460`; `SetTimeParking` writes PC `car+0x2010` = PS2 `car+0x23a8` (the PS2 from
@@ -965,7 +1176,7 @@ This is the one section carrying PS2 offsets and cross-build reasoning.
 - `police-system/artifacts/boosting.md` — the CARINIT model-level swap (`car_get_model_level` /
   `car_set_model_level`) IS the boost mechanism; `def-files-docs/vehicles-bin.md` — the level records.
 - `structs/driver.md` — the chase `C_driver` AI that reads the §4a readouts.
-- `structs/actor.md`, `structs/entity_kind.md` — the base and the kind field.
+- `structs/actor.md`, `basic/artifacts/actor_kind.md` — the base and the kind field.
 - `structs/car_extended.md` — the one subclass (§7).
 - `structs/actor_track.md` — the recorder interface (§6a); `structs/dropout.md` — `C_DropOut`.
 - `structs/glass_shatter.md` — `car_break_glass` and the window list.

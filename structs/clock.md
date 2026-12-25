@@ -1,6 +1,6 @@
 # `C_clock` — the working clock actor
 
-**Created** 2026-08-12 20:08 +0200 · **Modified** 2026-10-28 16:49 +0100
+**Created** 2026-08-12 20:08 +0200 · **Modified** 2026-12-25 19:42 +0100
 
 An actor whose model is a clock: it resolves three named child frames as clock hands, seeds them
 from the **machine's real wall clock** when the scene starts, and rotates them forward once per
@@ -87,7 +87,7 @@ The class has no accessor of its own.
 | 0x00477540 | `thunk_actor_game_done` | `GameDone__7C_clockFv` | 0x00147bb0 | CONFIRMED | slot 26; a 5-byte `jmp` to `actor_game_done`, as the 8-byte PS2 body is a tail-jump to the `C_actor` `GameDone` ¹ |
 | 0x00477550 | `clock_ai_tick` | `AI__7C_clockFUi` | 0x00147bc0 | CONFIRMED | slot 13; accumulates the frame delta, steps the minute (and on a wrap the hour) once per 60000 ms, poses the hands (§5) |
 | 0x004776f0 | `stub_noop_args4_004776f0` | `Update__7C_clockFUi` | 0x00147dd0 | base-stub | slots 14, 15, 36, 37; the shared one-argument no-op of the `C_actor` family (§6a) |
-| 0x00477700 | `stub_ret0_cdecl_00477700` | `SaveGameGetSize__7C_clockFv` | 0x00147de0 | base-stub | slots 22, 35; returns 0, so the savegame stores nothing for the clock (§6a) |
+| 0x00477700 | `stub_ret0_args0_00477700` | `SaveGameGetSize__7C_clockFv` | 0x00147de0 | base-stub | slots 22, 35; returns 0, so the savegame stores nothing for the clock (§6a) |
 | 0x00477710 | `stub_rettrue_args4_00477710` | `SaveGameSave__7C_clockFPPv` | 0x00147df0 | base-stub | slots 19, 20, 23, 24; returns true (§6a) |
 | 0x00477710 | `stub_rettrue_args4_00477710` | `SaveGameLoad__7C_clockFPPv` | 0x00147e00 | base-stub | the same function as the row above, slot 24 (§6a) |
 
@@ -216,7 +216,7 @@ family shares:
 | `Update__7C_clockFUi` | 14 | `stub_noop_args4_004776f0` (225 datarefs) |
 | *(no PS2 `NetDirect` for this class)* | 15 | `stub_noop_args4_004776f0` |
 | `DuplicateFrom__7C_clockFP7C_actor` | 21 | `thunk_stub_noop_args4_00461180` |
-| `SaveGameGetSize__7C_clockFv` | 22 | `stub_ret0_cdecl_00477700` |
+| `SaveGameGetSize__7C_clockFv` | 22 | `stub_ret0_args0_00477700` |
 | `SaveGameSave__7C_clockFPPv` | 23 | `stub_rettrue_args4_00477710` |
 | `SaveGameLoad__7C_clockFPPv` | 24 | `stub_rettrue_args4_00477710` |
 | `GameDone__7C_clockFv` | 26 | `thunk_actor_game_done` |
@@ -295,7 +295,7 @@ statement-for-statement with its PS2 twin (§6c).
 ## 7. Related
 
 - `structs/actor.md` — `C_actor`, the base class, and the shared slot stubs.
-- `structs/entity_kind.md` — kind `0x22`.
+- `basic/artifacts/actor_kind.md` — kind `0x22`.
 - `structs/bottle.md` — the other class whose slot 21 is `thunk_stub_noop_args4_00461180`.
 - `structs/cartridge.md`, `structs/crash_obj.md` — the neighbouring classes in vtable and link
   order.

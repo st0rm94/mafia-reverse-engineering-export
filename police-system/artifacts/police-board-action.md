@@ -1,6 +1,6 @@
 # police_board_tick / police_action_tick — the pursuit-squad tick
 
-**Created** 2026-07-10 22:15 +0200 · **Modified** 2026-11-08 22:21 +0100
+**Created** 2026-07-10 22:15 +0200 · **Modified** 2026-11-17 23:00 +0100
 
 Companion to `police-system/artifacts/police-manager.md` (the player-side `police_manager` engine);
 this doc covers the **squad-side** per-frame engine: how the tick propagates method to method, and
@@ -48,7 +48,7 @@ Gate (all must hold):
   `entity+0x10`; full kind enum in `structs/entity.md`.)
 
 ⇒ **`police_board_raise_handcuffs_escalation(target)`** — monotonically raises the committed
-`police_state` (`pursuit_record+0x3c`) **fine (1) → handcuffs (2)** (see
+`police_state` (`S_pursuit_record+0x3c`) **fine (1) → handcuffs (2)** (see
 `police-system/artifacts/police-manager.md` §1; never de-escalates), and moves every squad targeting
 him that is not in the gun tier (0/1) or a roadblock squad (6) to the handcuffs tier (4 in car,
 5 on foot).

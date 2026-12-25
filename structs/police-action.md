@@ -1,12 +1,12 @@
-# `police_action` — the pursuit squad (0x6C bytes)
+# `ai_police_action` — the pursuit squad (0x6C bytes)
 
-**Created** 2026-07-08 22:08 +0200 · **Modified** 2026-11-08 17:23 +0100
+**Created** 2026-07-08 22:08 +0200 · **Modified** 2026-12-25 19:27 +0100
 
 One `police_action` is one officer squad chasing one suspect. The `police_board` singleton
 (`structs/police-board.md`, VA `0x006552a8`) owns them in a stride-`0x6c` `std::vector` whose object
 begins at `board+0x10`; `police_board_create_and_engage` adds one per new chase and stamps it with a
 session id from the board's `+0x20` counter, and `police_board_tick` runs `police_action_tick` once
-per squad per frame. Reconstructed from `Game.exe` disassembly and the annotated decomp; no field
+per squad per frame. Reconstructed from `Game.exe` disassembly and the decomp; no field
 has been watched in game (Open item 1).
 
 It is not a `police_manager` field: `police_manager` is one instance embedded in the `C_game`
@@ -30,12 +30,12 @@ ecx,[eax+0x2da0]`. The two structs meet in the police call chain and are unrelat
 ## 1. Base field layout
 
 ```c
-typedef struct police_action {                    // 0x6c bytes
-    /* +0x00 */ std::vector<C_entity*> officers;  // [H] {alloc, begin, end, cap}: the squad roster
-    /* +0x10 */ float    anchor_pos[3];           // [H] last-sighting world position
-    /* +0x1c */ float    anchor_dir[3];           // [H] last-sighting direction (normalised)
+typedef struct ai_police_action {                    // 0x6c bytes
+    /* +0x00 */ std::vector<C_entity *> officers; // [H] {alloc, begin, end, cap}: the squad roster
+    /* +0x10 */ S_vector anchor_pos;              // [H] last-sighting world position
+    /* +0x1c */ S_vector anchor_dir;              // [H] last-sighting direction (normalised)
     /* +0x28 */ uint32_t last_sighting_ts_ms;     // [H] 0 = never sighted
-    /* +0x2c */ uint32_t tier;                    // [H] the response tier (§4)
+    /* +0x2c */ E_police_tier tier;               // [H] the response tier (§2b, §4)
     /* +0x30 */ uint32_t session_id;              // [H] from police_board +0x20
     /* +0x34 */ uint32_t on_foot_phase;           // [H] 0 vehicle phase, 1 on-foot phase; the disband stash (§4a)
     /* +0x38 */ uint32_t arrest_grace_deadline;   // [H] creation + 60000 + rand
@@ -48,10 +48,10 @@ typedef struct police_action {                    // 0x6c bytes
     /* +0x54 */ uint32_t backup_rerequest_deadline; // [H] game time when flags 0x20 | 0x40 are next set
     /* +0x58 */ uint32_t unread_58;               // [U] 0 at creation, copied; no reader (.text scan)
     /* +0x5c */ C_car   *group_vehicle;           // [H] the squad's chase car, 0 on foot / lost
-    /* +0x60 */ C_actor *target;                  // [H] the suspect, the key of every *_target op
+    /* +0x60 */ C_human *target;                  // [H] the suspect, the key of every *_target op
     /* +0x64 */ C_car   *tracked_target_vehicle;  // [H] the car the suspect was last seen in
     /* +0x68 */ uint8_t  target_on_foot;          // [H] latch: the squad keeps the suspect on foot
-} police_action;
+} ai_police_action;
 ```
 
 * **`officers`.** An MSVC `std::vector` of non-owning officer pointers (stride 4). Its allocator
@@ -74,12 +74,12 @@ of the `police_board_*` functions that write a squad. The four element helpers o
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x00 | officers | H | `police_board_create_and_engage` (binds the roster), `police_action_tick` (pops a dead officer ¹), `police_board_invalidate_actor` (removes a dead NPC), `police_action_disband` (`end = begin`) | `police_action_tick`, `police_action_disband`, `police_action_broadcast_event`, `police_action_find_officer_index`, `police_action_dispatch_officer_commands`, `police_action_tick_sighting_timers`, `police_board_is_actor_in_pursuit` | §1 |
-| +0x10 | anchor_pos | H | `police_board_create_and_engage` ((0, 0, 0)), `police_board_update_sighting` | `police_action_tick` (the offset of the "go to point" pursuit event in tiers 1 / 3); `entity_action_tick` cases `0x1e` / `0x21` (copied into the task's cached target position when the officer's vehicle state differs from the squad's) | - |
-| +0x1c | anchor_dir | H | `police_board_create_and_engage` ((1, 0, 0)), `police_board_update_sighting` | `entity_action_tick` cases `0x1e` / `0x21` (the task's cached forward vector, same gate) | `police_action_tick` does not read it |
+| +0x00 | officers | H | `police_board_create_and_engage` (binds the roster), `police_action_tick` (pops a dead officer ¹), `police_board_invalidate_actor` (removes a dead NPC), `police_action_disband` (`end = begin`), `police_action_assign`, `police_action_copy_assign_range`, `police_action_copy_ctor`, `police_board_dtor` | `police_action_tick`, `police_action_disband`, `police_action_broadcast_event`, `police_action_find_officer_index`, `police_action_dispatch_officer_commands`, `police_action_tick_sighting_timers`, `police_board_is_actor_in_pursuit`, `entity_dispatch_event` | §1 |
+| +0x10 | anchor_pos | H | `police_board_create_and_engage` ((0, 0, 0)), `police_board_update_sighting`, `police_action_assign`, `police_action_copy_assign_range`, `police_action_copy_ctor` | `police_action_tick` (the offset of the "go to point" pursuit event in tiers 1 / 3); `entity_action_tick` cases `0x1e` / `0x21` (copied into the task's cached target position when the officer's vehicle state differs from the squad's) | `S_vector`: `police_board_update_sighting` writes it whole, three floats from one source, either the suspect's frame world position (frame `+0x40..+0x48`) or an officer's `ai_sensors_get_smelled_target_info` report |
+| +0x1c | anchor_dir | H | `police_board_create_and_engage` ((1, 0, 0)), `police_board_update_sighting`, `police_action_assign`, `police_action_copy_assign_range`, `police_action_copy_ctor` | `entity_action_tick` cases `0x1e` / `0x21` (the task's cached forward vector, same gate) | `police_action_tick` does not read it. `S_vector`: `police_board_update_sighting` writes it whole, three floats from one source, either the suspect's normalised forward vector or an officer's report |
 | +0x28 | last_sighting_ts_ms | H | `police_board_create_and_engage` (0), `police_board_update_sighting` | `police_action_tick` (0 = never sighted: disband when the suspect leaves the tracked car before the on-foot phase); `entity_action_tick` cases `0x1e` / `0x21` (task slot `[0xb]`, the slot `ai_sensors_get_smelled_target_info` fills; non-zero gates the position copy) | - |
 | +0x2c | tier | H | `police_board_create_and_engage` (from its mode argument), `police_board_raise_gun_escalation` (0 / 1), `police_board_raise_handcuffs_escalation` (4 / 5), `police_board_promote_gun_escalation` (0 / 1), `police_board_promote_handcuffs_escalation` (4 / 5), `police_action_tick` and `police_action_on_vehicle_lost` (even → odd), `police_action_disband` (7), `police_action_dispatch_officer_commands` (restores the stash), `police_board_invalidate_actor` | `police_action_tick` (both switches), `police_action_disband`, `police_action_tick_sighting_timers`, `police_action_dispatch_officer_commands`, `police_action_on_vehicle_lost`, `police_board_update_sighting`, `police_board_raise_gun_escalation`, `police_board_raise_handcuffs_escalation`, `police_board_promote_gun_escalation`, `police_board_promote_handcuffs_escalation`, `police_board_invalidate_actor` | §4 |
-| +0x30 | session_id | H | `police_board_create_and_engage` (`police_board_increment_counter`) | `police_board_find_group_by_session_id`, `police_board_create_and_engage` (passes it to `entity_spawn_police_response`, which stamps each officer's `+0xf54`) | unique per chase |
+| +0x30 | session_id | H | `police_board_create_and_engage` (`police_board_increment_counter`) | `police_board_find_group_by_session_id`, `police_board_create_and_engage` (passes it to `entity_spawn_police_response`, which stamps each officer's `+0xf54`), `entity_ai` | unique per chase |
 | +0x34 | on_foot_phase | H | `police_board_create_and_engage` (1 on foot, 0 in a car), `police_board_invalidate_actor` (1 when the car died), `police_action_tick` (1 on entering the exit-vehicle / arrest phase, 0 when re-issuing the vehicle order), `police_action_on_vehicle_lost` (1), `police_action_dispatch_officer_commands` (1), `police_action_disband` (the with-car path stashes the tier here, §4a) | `police_action_tick`, `police_action_tick_sighting_timers` (0 = the in-car fast path), `police_action_dispatch_officer_commands` (tier 7 reads the stash), `police_board_update_sighting`, `police_board_raise_gun_escalation`, `police_board_raise_handcuffs_escalation` | - |
 | +0x38 | arrest_grace_deadline | H | `police_board_create_and_engage`, once: game time + 60000 + `rand_range` | `police_action_tick` (the second switch: past it, `police_manager_enable_roadblock_flag_for_target` and the per-officer `ai_logs_get_log_for_actor` loop ²) | - |
 | +0x3c | created_ts_ms | H | `police_board_create_and_engage`, once | `police_action_tick` (tier 1: older than 30000 ms escalates the wanted substate) | never re-armed: the gate means "this squad is older than 30 s" |
@@ -87,13 +87,13 @@ of the `police_board_*` functions that write a squad. The four element helpers o
 | +0x44 | sighting_accum_ms | H | `police_board_create_and_engage` (0), `police_board_promote_gun_escalation`, `police_board_promote_handcuffs_escalation` (0), `police_action_tick_sighting_timers` (adds the frame time while perceivable, same condition) | `police_action_tick` (above 40000 / 15000, `police_manager_record_begin_wanted_substate`), `police_action_tick_sighting_timers` | - |
 | +0x48 | search_rearm_deadline | H | `police_board_create_and_engage` (0), `police_action_tick` (game time + 3000; + 10000 after a dispatch) | `police_action_tick` (the gate before sending officers to a callable device with event `0x12`) | - |
 | +0x4c | stuck_vehicle_ms | H | `police_board_create_and_engage` (0), `police_action_tick` (adds the frame time while `car_is_usable(2)` is false, 0 when true, 20000 when channel 1 is false) | `police_action_tick` (above 10000: cancel the vehicle order and advance the tier) | - |
-| +0x50 | flags | H | `police_board_create_and_engage` (0), `police_action_tick`, `police_action_on_vehicle_lost` | `police_action_tick`, `police_action_on_vehicle_lost`, `police_board_has_active_group_for_target` (bit 0), `police_board_target_matches` | §2a |
+| +0x50 | flags | H | `police_board_create_and_engage` (0), `police_action_tick`, `police_action_on_vehicle_lost`, `entity_dispatch_event` | `police_action_tick`, `police_action_on_vehicle_lost`, `police_board_has_active_group_for_target` (bit 0), `police_board_target_matches`, `entity_dispatch_event` | §2a |
 | +0x54 | backup_rerequest_deadline | H | `police_board_create_and_engage` (0), `police_action_tick` (game time + 3000 when it passes) | `police_action_tick` (when passed, sets flags `0x20 \| 0x40`) | - |
 | +0x58 | unread_58 | U | `police_board_create_and_engage` (0, once, `0x00446d25`) | - | copied by the element helpers and by the splice of `police_board_end_pursuit`; no other access (a `.text` scan: the other `+0x58` hits are `police_manager` fields) |
-| +0x5c | group_vehicle | H | `police_board_create_and_engage` (the suspect's type-4 vehicle, or 0), `police_action_tick` (0 on drop), `police_action_on_vehicle_lost` (0), `police_board_invalidate_actor` (0 when the vehicle is the dead actor) | `police_action_tick` (the chase-order logic), `police_action_disband` (non-zero: transfer ownership), `police_action_dispatch_officer_commands`, `police_action_tick_sighting_timers`, `police_board_release_all_group_vehicles`, `police_board_raise_gun_escalation`, `police_board_raise_handcuffs_escalation`, `police_board_promote_gun_escalation`, `police_board_promote_handcuffs_escalation`, `police_board_invalidate_actor` | - |
-| +0x60 | target | H | `police_board_create_and_engage` | `police_action_tick`, `police_action_disband`, `police_action_tick_sighting_timers`, `police_board_target_matches`, `police_board_is_actor_in_pursuit`, `police_board_invalidate_actor`, `police_board_has_active_group_for_target`, `police_board_broadcast_for_target`, `police_board_disband_by_target`, `police_board_end_pursuit`, `police_board_raise_gun_escalation`, `police_board_raise_handcuffs_escalation`, `police_board_promote_gun_escalation`, `police_board_promote_handcuffs_escalation`, `police_board_update_sighting`, `police_board_refresh_target_vehicle`, `police_board_has_recent_sighting`, `police_board_has_group_for_target`, `police_board_create_and_engage` (the ai-group reuse) | - |
-| +0x64 | tracked_target_vehicle | H | `police_board_create_and_engage` (the vehicle, or -1 when no squad covers the suspect yet), `police_board_refresh_target_vehicle` (the suspect's `+0x98`), `police_board_update_sighting` (the forced branch) | `police_action_tick` (equal to the suspect's `+0x98` keeps the chase live), `police_action_disband`, `police_action_tick_sighting_timers`, `police_board_target_matches`, `police_board_end_pursuit`, `police_board_update_sighting` | - |
-| +0x68 | target_on_foot | H | `police_board_create_and_engage` (1 on foot, else 0), `police_board_refresh_target_vehicle` (1 when the suspect has no vehicle), `police_board_update_sighting` (the forced branch stores 1 with the suspect in a car) | `police_action_tick`, `police_action_disband`, `police_action_tick_sighting_timers`, `police_board_target_matches`, `police_board_end_pursuit`, `police_board_update_sighting` | a latch, "the squad keeps the suspect on foot": `police_board_target_matches`, the tick's force byte and the sighting timers accept an on-foot suspect only while it is set |
+| +0x5c | group_vehicle | H | `police_board_create_and_engage` (the suspect's type-4 vehicle, or 0), `police_action_tick` (0 on drop), `police_action_on_vehicle_lost` (0), `police_board_invalidate_actor` (0 when the vehicle is the dead actor) | `police_action_tick` (the chase-order logic), `police_action_disband` (non-zero: transfer ownership), `police_action_dispatch_officer_commands`, `police_action_tick_sighting_timers`, `police_board_release_all_group_vehicles`, `police_board_raise_gun_escalation`, `police_board_raise_handcuffs_escalation`, `police_board_promote_gun_escalation`, `police_board_promote_handcuffs_escalation`, `police_board_invalidate_actor`, `entity_dispatch_event` | - |
+| +0x60 | target | H | `police_board_create_and_engage` | `police_action_tick`, `police_action_disband`, `police_action_tick_sighting_timers`, `police_board_target_matches`, `police_board_is_actor_in_pursuit`, `police_board_invalidate_actor`, `police_board_has_active_group_for_target`, `police_board_broadcast_for_target`, `police_board_disband_by_target`, `police_board_end_pursuit`, `police_board_raise_gun_escalation`, `police_board_raise_handcuffs_escalation`, `police_board_promote_gun_escalation`, `police_board_promote_handcuffs_escalation`, `police_board_update_sighting`, `police_board_refresh_target_vehicle`, `police_board_has_recent_sighting`, `police_board_has_group_for_target`, `police_board_create_and_engage` (the ai-group reuse), `entity_action_tick`, `entity_dispatch_event`, `entity_hit` | `C_human *`: `police_action_tick` reads the suspect's `+0x98`, the `C_human` vehicle link (`structs/human.md`), with no kind check |
+| +0x64 | tracked_target_vehicle | H | `police_board_create_and_engage` (the vehicle, or -1 when no squad covers the suspect yet), `police_board_refresh_target_vehicle` (the suspect's `+0x98`), `police_board_update_sighting` (the forced branch) | `police_action_tick` (equal to the suspect's `+0x98` keeps the chase live), `police_action_disband`, `police_action_tick_sighting_timers`, `police_board_target_matches`, `police_board_end_pursuit`, `police_board_update_sighting`, `entity_action_tick`, `entity_ai` | - |
+| +0x68 | target_on_foot | H | `police_board_create_and_engage` (1 on foot, else 0), `police_board_refresh_target_vehicle` (1 when the suspect has no vehicle), `police_board_update_sighting` (the forced branch stores 1 with the suspect in a car) | `police_action_tick`, `police_action_disband`, `police_action_tick_sighting_timers`, `police_board_target_matches`, `police_board_end_pursuit`, `police_board_update_sighting`, `entity_action_tick`, `entity_ai` | a latch, "the squad keeps the suspect on foot": `police_board_target_matches`, the tick's force byte and the sighting timers accept an on-foot suspect only while it is set |
 
 ¹ `stl_copy_dwords_fastcall` shifts the tail down, `stub_noop_args8_00575c00` (an empty `ret 8`)
 follows, then `end -= 4`.
@@ -108,7 +108,36 @@ observable effect.
 | `0x1` | the squad is active | recomputed each tick by `police_action_tick` from `ai_action_manager_has_action(0x23)`; read by `police_board_has_active_group_for_target` |
 | `0x2` | redispatch the orders | cleared by `police_action_tick` after the dispatch; it drives `police_action_dispatch_officer_commands`, whose tier-7 case revives a disbanded squad (§4a) |
 | `0x4` | the chase car was lost | set by `police_action_on_vehicle_lost` |
-| `0x20 \| 0x40` | backup re-request | set together by `police_action_tick` when `backup_rerequest_deadline` passes |
+| `0x8` | an odd seat boards by its neighbour | set by `entity_ai` when `human_can_enter_car` refuses an odd seat number; the officer then takes the seat number minus 1 |
+| `0x10` | an even seat boards by its neighbour | the same for an even seat number, plus 1. `entity_ai` clears `0x8` and `0x10` when the neighbour seat is refused too |
+| `0x20` | test the odd seat's door again | set together with `0x40` by `police_action_tick` when `backup_rerequest_deadline` passes; `entity_ai` clears it and tests the door |
+| `0x40` | test the even seat's door again | as `0x20`, for the even seat numbers |
+
+### 2b. `E_police_tier` — the values of `tier` (`+0x2c`)
+
+A 4-byte enum. The names are this project's. §4 has the behaviour of each tier.
+
+| Value | Name | Writer(s) | Meaning |
+|---|---|---|---|
+| 0 | `POLICE_TIER_GUN_CAR` | `police_board_create_and_engage`, `police_board_raise_gun_escalation` | gun tier, in the car |
+| 1 | `POLICE_TIER_GUN_FOOT` | `police_board_create_and_engage`, `police_board_raise_gun_escalation`, `police_action_tick`, `police_action_on_vehicle_lost` | gun tier, on foot |
+| 2 | `POLICE_TIER_FINE_CAR` | `police_board_create_and_engage` | fine tier, in the car |
+| 3 | `POLICE_TIER_FINE_FOOT` | `police_board_create_and_engage`, `police_action_tick`, `police_action_on_vehicle_lost` | fine tier, on foot |
+| 4 | `POLICE_TIER_HANDCUFFS_CAR` | `police_board_create_and_engage`, `police_board_raise_handcuffs_escalation` | handcuffs tier, in the car |
+| 5 | `POLICE_TIER_HANDCUFFS_FOOT` | `police_board_create_and_engage`, `police_board_raise_handcuffs_escalation`, `police_action_tick`, `police_action_on_vehicle_lost` | handcuffs tier, on foot |
+| 6 | `POLICE_TIER_ROADBLOCK` | `police_board_create_and_engage` | roadblock squad |
+| 7 | `POLICE_TIER_DISBANDED` | `police_action_disband`, `police_board_invalidate_actor` | disbanded |
+
+### 2c. `E_police_engage_mode` — the `mode` of `police_board_create_and_engage`
+
+A 4-byte enum. The names are this project's. The board turns the mode into the tier pair of §4.
+
+| Value | Name | Writer(s) | Meaning |
+|---|---|---|---|
+| 0 | `POLICE_ENGAGE_GUN` | `police_manager_try_dispatch_pursuit_for_target` | gun |
+| 2 | `POLICE_ENGAGE_FINE` | `police_manager_try_dispatch_pursuit_for_target` | fine |
+| 4 | `POLICE_ENGAGE_HANDCUFFS` | `police_manager_try_dispatch_pursuit_for_target`, `entity_process_command` (`ARREST_PLAYER`) | handcuffs |
+| 6 | `POLICE_ENGAGE_ROADBLOCK` | `police_manager_spawn_roadblock_in_neighbor_cells` | roadblock squad |
 
 ## 3. Method family
 
@@ -204,14 +233,16 @@ squared-metre gate (`400` = 20 m, `1600` = 40 m, `2500` = 50 m, `6400` = 80 m, `
 `game_load_telephones` builds (`structs/game.md`); the officer picks the first device within 40 m
 (§6).
 
-The chase car is driven by `pursuit_event_dispatch_pursuit_vehicle` with a tier-keyed event mask
-(`0x400` gun / `0x800` fine / `0x200` handcuffs) and a timeout. Every such dispatch first arms the
+The chase car is driven by `pursuit_event_dispatch_pursuit_vehicle`. **The tier picks the chase style:** fine =
+overtake and block (`0x800`), handcuffs = ram the rear (`0x200`), gun = ram the side (`0x400`), each with a
+timeout. How the car drives each style, and why several cars on one suspect change places among themselves, is in
+`structs/pursuit_event.md` §4c. Every such dispatch first arms the
 model-level boost (`pursuit_event_set_change_tables` with `ECX = 1`,
 `police-system/artifacts/boosting.md` §6); the only disarm in the family is the no-sighting teardown
 branch. The on-foot arrest is staged in the **second** switch (tiers 0 / 2 / 4): once the chase car
 stops, the squad broadcasts event `0xf` (exit the vehicle and converge), enters the on-foot phase
-and issues arrest orders (event `0x10`) to the officers whose kind `+0x10` is `0x1b`, `C_entity`,
-the scriptable-NPC class (`structs/entity.md`).
+and sends event `0x10`, which makes an officer board the squad's car, to the officers whose kind `+0x10`
+is `0x1b`, `C_entity`, the scriptable-NPC class (`structs/entity.md`).
 
 ### 4a. Tier 7 is not always terminal — the `+0x34` stash
 
@@ -297,6 +328,7 @@ templates: read `police_action_uninit_copy_range` as the `police_action` instant
 
 - `structs/police-board.md` — the owning board singleton and the unit's host.
 - `structs/police_manager.md` — the `police_manager` at `C_game+0x2da0`; a distinct struct.
+- `structs/pursuit_event.md` — the driving of the chase car; §4c the chase styles.
 - `structs/entity.md` — the officers (`C_entity`) and the type-`0x28` action.
 - `police-system/artifacts/police-system.md` — the squad life cycle.
 - `police-system/artifacts/boosting.md` — the chase-car boost.

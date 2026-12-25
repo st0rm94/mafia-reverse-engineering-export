@@ -1,6 +1,6 @@
 # `C_public_physics` — the `create_physicalobject` prop
 
-**Created** 2026-08-15 10:06 +0200 · **Modified** 2026-10-30 12:24 +0100
+**Created** 2026-08-15 10:06 +0200 · **Modified** 2026-12-25 19:42 +0100
 
 The general-purpose `C_PhThing` subclass: the one that turns an **existing scene frame** into a
 free-falling, rolling, colliding physics object. Its four siblings are each specialised to one kind
@@ -10,7 +10,7 @@ of debris (`C_DropOut` a car part, `C_crash_obj` a breakable prop, `C_drop_in_we
 | | |
 |---|---|
 | PC prefix | `public_physics_` ¹ |
-| PC kind (`+0x10`) | `0x20` (`structs/entity_kind.md` §1) |
+| PC kind (`+0x10`) | `0x20` (`basic/artifacts/actor_kind.md` §1) |
 | PC vtable | `g_public_physics_vt` @ `0x0063c9b8` (39 slots) |
 | PC base class | `C_PhThing` (`structs/physical_object.md`), derived from `C_actor` |
 | PC instance size | `0x3b0`, the operand of the `operator_new` before each of the five construction sites |
@@ -103,6 +103,9 @@ The identification comes from the Mafia Script Data Reference, whose entry for
 > destroy_physicalobject."*
 > `ww` = frame ID · `xx` = initial motion · `yy` = 0/1 · `zz` = weight in kg
 
+The reference has `xx` and `yy` the other way round: `program_decode_params` stores the second argument as
+the 0/1 flag and the third as the motion (§6).
+
 Two of those facts are checkable in the PC code and both check out:
 
 | The reference says | The code does |
@@ -145,7 +148,7 @@ the decomp with `//` banners above the case labels.
 
 | Case | Command | What it does |
 |---|---|---|
-| `0xcc` | `CREATE_PHYSICALOBJECT ww, xx, yy, zz` | `ww` the frame the prop wraps (the actor's `+0x68`) · `xx` the initial velocity, stored as `(0, -xx, 0)` at `+0x1e0`, so **>0 = down**; with `xx` = 0 the prop starts asleep (act state 1) until something hits it · `yy` non-zero: an impulse `(0, 0.01 × mass, 0)` at a random world point in `[-1, 1)³`, which wakes the prop · `zz` the mass in kg, at least 1.0, at `+0x190`; it also sets the inverse inertia `+0x194..+0x19c` and the size of the `yy` impulse |
+| `0xcc` | `CREATE_PHYSICALOBJECT ww, xx, yy, zz` | `ww` the frame the prop wraps (the actor's `+0x68`) · `xx` non-zero: an impulse `(0, 0.01 × mass, 0)` at a random world point in `[-1, 1)³`, which wakes the prop · `yy` the initial velocity, stored as `(0, -yy, 0)` at `+0x1e0`, so **>0 = down**; with `yy` = 0 the prop starts asleep (act state 1) until something hits it · `zz` the mass in kg, at least 1.0, at `+0x190`; it also sets the inverse inertia `+0x194..+0x19c` and the size of the `xx` impulse |
 | `0xcd` | `DESTROY_PHYSICALOBJECT xx` | scans the mission actor list for kind **`0x20`** with frame `xx` and retires it via `game_remove_temporary_actor` |
 
 The keyword table stores `CREATE_PHYSICALOBJECT = 0xcc` and `DESTROY_PHYSICALOBJECT = 0xcd`, and the
@@ -157,7 +160,7 @@ The create arm hands `physical_object_init_box` an `S_THING_BOX` built on its st
 | Block offset | Value from the arm | Stored by `physical_object_init_box` at |
 |---|---|---|
 | `+0x00` | the mass, `max(zz, 1.0)` | `+0x190` |
-| `+0x04` .. `+0x0c` | the initial velocity `(0, -xx, 0)` | `+0x1e0` .. `+0x1e8` |
+| `+0x04` .. `+0x0c` | the initial velocity `(0, -yy, 0)` | `+0x1e0` .. `+0x1e8` |
 | `+0x10` | the friction, `0.45` | `+0x1f8` |
 
 `physical_object_init_box` then sets act state 1 when the velocity's squared length is below
@@ -226,7 +229,7 @@ the scalar deleting destructor inserted, which makes the unit a forced alignment
 
 ## 9. Related
 
-`structs/physical_object.md` (the `C_PhThing` base and its five subclasses) · `structs/entity_kind.md`
+`structs/physical_object.md` (the `C_PhThing` base and its five subclasses) · `basic/artifacts/actor_kind.md`
 §1 (the kind map; `0x20` is this class) · `script-mapping/artifacts/opcodes-verified.md` (cases `0xcc`
 / `0xcd`).
 

@@ -1,6 +1,6 @@
 # The Win32 bootstrap translation unit — `winmain`, the host helpers and the CD check
 
-**Created** 2026-08-23 11:15 +0200 · **Modified** 2026-11-17 09:20 +0100
+**Created** 2026-08-23 11:15 +0200 · **Modified** 2026-12-22 08:41 +0100
 
 This file documents **translation units, not a class.** Every function of its own unit is a free function, with no `this`,
 no vtable and no receiver, so there is no `C_*` type to reconstruct and no vtable coverage table to keep. It is the PC's Win32
@@ -75,6 +75,27 @@ typedef struct S_ls3d_setup {
 #pragma pack()
 ```
 
+### 1b. `I_dta_archive_vtbl` — the archive object's table, as far as the game calls it
+
+```c
+typedef struct I_dta_archive_vtbl { // 0x10 bytes
+    /* +0x00 */ void *slot_00;                       // [U] the game does not call it
+    /* +0x04 */ void *slot_01;                       // [U] the game does not call it
+    /* +0x08 */ I_dta_archive_vt_release *release;   // [H] slot 2, called at shutdown
+    /* +0x0c */ I_dta_archive_vt_set_keys *set_keys; // [H] slot 3, the two archive keys
+} I_dta_archive_vtbl;
+```
+
+### 1c. `I_dta_archive` — one opened `.dta` archive
+
+```c
+typedef struct I_dta_archive { // 0x4 bytes
+    /* +0x00 */ I_dta_archive_vtbl *vtable; // [H] an rw_data.dll table
+} I_dta_archive;
+```
+
+`dtaCreate` returns it; `g_dta_archives` holds twelve. The object belongs to `rw_data.dll`.
+
 ## 2. Field evidence
 
 Every cell is the census of accesses to `[0x006f952c, 0x006f956b)` in `.text`. Besides these, `engine_main` writes every field by the
@@ -86,11 +107,11 @@ block copy at `0x005f9ab2` (15 dwords, a word and a byte), and `engine_main` (`0
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
 | +0x0 | `version_tag` | H | `ls3d_setup_static_init` | `engine_main` | the `0x14` test is on this global, not on the registry copy (§9) |
-| +0x1 | `adapter_index` | H | `ls3d_setup_static_init` | `engine_init` | passed as element [1] of the `GetIGraph()` init struct |
-| +0x2 | `width` | H | `ls3d_setup_static_init` | `engine_init` | the RIGHT member of two `SetRect` calls |
-| +0x6 | `height` | H | `ls3d_setup_static_init` | `engine_init` | the BOTTOM member of the same two |
-| +0xa | `bpp` | H | `ls3d_setup_static_init` | `engine_init` | copied into the `IGraph` init struct |
-| +0xe | `refresh_rate` | H | `ls3d_setup_static_init` | `engine_init` | the **refresh rate** list; a dword copied into the `IGraph` init struct beside `bpp` |
+| +0x1 | `adapter_index` | H | `ls3d_setup_static_init` | `engine_init` | copied into `IGRAPH_INIT_DESC.adapter_index` (`structs/ls3d_engine.md` §1g) |
+| +0x2 | `width` | H | `ls3d_setup_static_init` | `engine_init` | the RIGHT member of `IGRAPH_INIT_DESC.window_rect` and `child_window_rect` (`SetRect`) |
+| +0x6 | `height` | H | `ls3d_setup_static_init` | `engine_init` | the BOTTOM member of the same two rectangles |
+| +0xa | `bpp` | H | `ls3d_setup_static_init` | `engine_init` | its low byte goes to `IGRAPH_INIT_DESC.bits_per_pixel` |
+| +0xe | `refresh_rate` | H | `ls3d_setup_static_init` | `engine_init` | the **refresh rate** list; its low byte goes to `IGRAPH_INIT_DESC.refresh_rate`, beside `bits_per_pixel` |
 | +0x12 | `antialiasing` | H | `ls3d_setup_static_init` | `engine_init` | the **fullscene antialiasing** list; compared with 4 and 2 -> mode bits `0x2000` / `0x1000` ¹ |
 | +0x13 | `multipass_rendering` | H | `ls3d_setup_static_init` | `engine_init` | **Multipass rendering** ¹ |
 | +0x14 | `clip_always` | H | `ls3d_setup_static_init` | `engine_init` | **Clip always** ¹ |
@@ -116,13 +137,62 @@ block copy at `0x005f9ab2` (15 dwords, a word and a byte), and `engine_main` (`0
 | +0x37 | `shadow_quality_idx` | H | `engine_main`, `ls3d_setup_static_init` | `engine_main` | restored through `mission_settings_set_shadow_quality` |
 | +0x3b | `particles_quality` | H | `engine_main`, `ls3d_setup_static_init` | `engine_main` | restored through `mission_settings_set_particles_quality` |
 
-¹ The `IGraph` mode word `engine_init` assembles: `antialiasing` vs 4 and 2 -> `0x2000` / `0x1000`, `multipass_rendering` -> `0x4000`,
+¹ The mode word `IGRAPH_INIT_DESC.flags` that `engine_init` assembles: `antialiasing` vs 4 and 2 -> `0x2000` / `0x1000`, `multipass_rendering` -> `0x4000`,
 `clip_always` -> `0x8000`, `fullscreen` -> `2`, `hw_transform_lighting` -> `0x10`, `vsync` -> `0x100`, `triple_buffering` -> `4`,
 `suspend_when_inactive` -> `0x20`, plus the constant `0x10090`.
+With `multipass_rendering` 0, `ls3df.dll` logs `Using SINGLEPASS rendering.` and sets its own single-pass flag; the
+face-group draw of every mesh visual (`render_fgroup`, `structs/i3d_frame.md` §1l, in its object, lit-object and billboard
+bodies) branches on it, and in game the cars lose their reflections. With multipass and `hw_transform_lighting` both set,
+`ls3df.dll` prints `HARDWARE TRANSFORMATIONS and MULTIPASS cannot be set simultaneously !!! Forcing software
+transformations !` and drops hardware transform and lighting.
 ² `engine_igraph_error_callback` clears it before re-saving the blob on a video-memory overflow; the setup program likewise warns that
 truecolor textures are recommended only for cards with 64 MB of video memory or more.
 ³ Written 1 by both `ls3d_setup_static_init` and `ls3d_setup_set_defaults`; its only reader is `engine_set_wbuffer`, which ANDs a caller's
 request with it before setting I3D render state 4.
+
+### 2b. `I_dta_archive_vtbl`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | slot_00 | U | `rw_data.dll` | - | the game does not call it |
+| +0x04 | slot_01 | U | `rw_data.dll` | - | the game does not call it |
+| +0x08 | release | H | `rw_data.dll` | - | slot 2, called at shutdown |
+| +0x0c | set_keys | H | `rw_data.dll` | - | slot 3, the two archive keys |
+
+### 2c. `I_dta_archive`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | vtable | H | `rw_data.dll` | `engine_init`, `engine_shutdown` | an rw_data.dll table |
+
+### 2d. `LS3D_RESULT` — the engine's error codes
+
+A 4-byte enum, the first parameter of `engine_show_init_error`. The names follow the text the function shows for each code; the
+type name is the engine's own (§11).
+
+| Value | Name | Text shown |
+|---|---|---|
+| `0x80000001` | `LS3D_ERR_NO_FILE` | `No file` |
+| `0x80000002` | `LS3D_ERR_OUT_OF_MEMORY` | `Out of memory` |
+| `0x80000003` | `LS3D_ERR_BAD_TEXTURE_FORMAT` | `Bad texture format` |
+| `0x80000004` | `LS3D_ERR_BAD_TEXTURE` | `Bad texture` |
+| `0x80000005` | `LS3D_ERR_GENERIC` | `Generic` |
+| `0x80000006` | `LS3D_ERR_OBJECT_NOT_FOUND` | `Object not found` |
+| `0x80000007` | `LS3D_ERR_INVALID_PARAM` | `Invalid param` |
+| `0x80000008` | `LS3D_ERR_NOT_LOADED` | `Not loaded` |
+| `0x80000009` | `LS3D_ERR_NOT_INITIALIZED` | `Not initialized` |
+| `0x8000000a` | `LS3D_ERR_FILE_CORRUPTED` | `File corupted` |
+| `0x8000000b` | `LS3D_ERR_NO_FILE_1` | `No file 1` |
+| `0x8000000c` | `LS3D_ERR_CYCLIC_LINK` | `Cyclic link` |
+| `0x8000000d` | `LS3D_ERR_CANCELED` | `Canceled` |
+| `0x8000000e` | `LS3D_ERR_UNSUPPORTED` | `Unsupported` |
+| `0x8000000f` | `LS3D_ERR_NO_3D_HARDWARE` | `No 3D hardware` |
+| `0x80000010` | `LS3D_ERR_BUFFER_LOST` | `Buffer lost` |
+| `0x80000011` | `LS3D_ERR_USER_BREAK` | `User break` |
+| `0x80000012` | `LS3D_ERR_FILE_SYSTEM_ERROR` | `File system error` |
+| `0x80000013` | `LS3D_ERR_BAD_FILE_VERSION` | `Bad file version` |
+| `0x80000014` | `LS3D_ERR_BAD_FILE_TIME` | `Bad file time` |
+| `0x80000015` | `LS3D_ERR_OUT_OF_LIMIT` | `Out of limit` |
 
 ## 3. Method family
 
@@ -215,7 +285,7 @@ These units have no function with a receiver; `engine_init`'s two registers are 
 | 0x005f99b0 | `engine_main` | - | - | - | the real main; called by `winmain` (§9) |
 | 0x005fa2a0 | `ls3d_setup_set_defaults` | - | - | - | writes the defaults into the stack buffer the registry value then overwrites |
 | 0x005fa320 | `engine_init` | `InitSystem__FPvRb` | 0x00375780 | CONFIRMED | dta archives, IGraph, sound, I3D driver, mission, joysticks, the three cache directories, tables, language, network session, logos, load-save init (§10) |
-| 0x005fb330 | `engine_show_init_error` | `InitErrorMessageBox__F11LS3D_RESULTi` | 0x00375510 | CONFIRMED | the 21-arm `LS3D_RESULT` message box |
+| 0x005fb330 | `engine_show_init_error` | `InitErrorMessageBox__F11LS3D_RESULTi` | 0x00375510 | CONFIRMED | the 21-arm `LS3D_RESULT` message box (§2d) |
 | 0x005fb4f0 | `engine_shutdown` | `CloseSystem__Fv` | 0x00376df0 | CONFIRMED | the mirror of `engine_init` |
 | 0x00623e40 | `winmain` | - | - | - | `GetModuleFileNameA`, strips the file name, `crt_chdir`, `engine_main`; called by `crt_startup` |
 | 0x00623ed0 | `win_message_box` | - | - | - | modal message box with a mapped button code and a normalized result; 1 callsite (§6) |
@@ -476,6 +546,8 @@ slot is matched by its BODY, not by position:
 | `+0x14` | `GetChildHWND__6IGraphFv` | returns the second window handle |
 | `+0x18` | `SetAppName__6IGraphFPCc` | `strcmp` with `m_AppName`, `strncpy`, `SetWindowText(m_MainHWnd, …)` |
 | `+0x3c` | `Present__6IGraphFv` | `m_ShowFPS` counter against `timeGetTime` (1000 ms), device present with four null arguments, the `D3DERR_DEVICELOST` (`0x88760868`) sleep-250 / reset loop |
+
+**`LS3D_RESULT`** (§2d) is the type name in the mangled signature of `InitErrorMessageBox__F11LS3D_RESULTi`.
 
 ## 12. Related
 

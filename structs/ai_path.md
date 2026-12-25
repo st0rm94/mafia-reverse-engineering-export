@@ -1,6 +1,6 @@
 # `ai_path` — one computed route, handed to an NPC action
 
-**Created** 2026-07-27 13:56 +0200 · **Modified** 2026-11-17 20:15 +0100
+**Created** 2026-07-27 13:56 +0200 · **Modified** 2026-12-24 17:49 +0100
 
 An `ai_path` is a **route object**: the result `ai_wayfind` produces and the thing the movement
 `ai_action` factories carry. It sits one layer above the raw graph — `ai_path` consumes
@@ -52,12 +52,12 @@ typedef struct ai_path {                    // 0x9c bytes
     /* +0x6c */ uint32_t     spec_corner;        // [H] the blocker corner the last search chose; no reader (class census)
     /* +0x70 */ uint8_t      spec_inserted;      // [H] a search level inserted its spec waypoint
     /* +0x71 */ uint8_t      blocked_flag;       // [H] a blocker is standing in the way
-    /* +0x74 */ float        move_target[3];     // [H] the point the walker heads for (§7)
+    /* +0x74 */ S_vector     move_target;        // [H] the point the walker heads for (§7)
     /* +0x80 */ float        arrival_center[3];  // [H] the arrival test's centre; the walker does not steer to it (§7)
-    /* +0x8c */ uint32_t     state;              // [H] 0 none · 1 normal · 2 spec · 3 invalidated · 4 abandoned
+    /* +0x8c */ E_ai_path_state state;          // [H] the route state, 0..4 (§2e)
     /* +0x90 */ float        tolerance_sq;       // [H] arrival radius^2 for arrival_center
     /* +0x94 */ uint32_t     unused_94;          // [U] no access; no reader (class census)
-    /* +0x98 */ void        *cached_blocker;     // [H] the TYPE-1 special of the current segment
+    /* +0x98 */ ai_seg_door *cached_blocker;     // [H] the door record of the current segment
 } ai_path;
 ```
 
@@ -122,73 +122,96 @@ writers and readers named in each row. "The three searches" are the
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
 | +0x00 | _alloc_normal | H | - | - | the first byte of the NORMAL vector object |
-| +0x04 | normal_begin | H | `std_vector3c_insert_at`, `std_vector3c_insert_n` (from `ai_wayfind_build_optimal_path`), `ai_path_free_buffers` | the normal getters, `ai_path_is_last_normal_waypoint`, `ai_path_get_destination`, the corridor tests, `ai_path_is_pos_in_next_connection`, `ai_path_is_turning_at_normal_waypoint`, `ai_path_normal_waypoint_at`, the three searches, `ai_path_update_spec_waypoints`, `ai_path_destroy` | - |
-| +0x08 | normal_end | H | the two inserts, `ai_path_destroy` (= begin), the normal getters, `ai_path_free_buffers` | the same readers | the count is `(end - begin) / 0x3c` |
-| +0x0c | normal_cap | H | the two inserts, `ai_path_free_buffers` | the two inserts | - |
-| +0x10 | _alloc_spec | H | the three searches (by address, their inline insert), `ai_path_update_spec_waypoints` (by address, `std_vector18_erase_at`) | - | the first byte of the SPEC vector object; the byte itself is never stored: the fillers write `spec_begin` / `_end` / `_cap` through the header's address |
-| +0x14 | spec_begin | H | the three searches (their insert), `ai_path_free_buffers` | the three searches, `ai_path_update_spec_waypoints`, `ai_path_advance_to_next_spec_waypoint`, `ai_path_tick`, `ai_path_destroy` | - |
-| +0x18 | spec_end | H | the three searches, `ai_path_destroy` (= begin), `ai_path_advance_to_next_spec_waypoint`, `ai_path_free_buffers`; `std_vector18_erase_at` (from `ai_path_update_spec_waypoints`); `ai_action_invalidate_path_for_actor` (= begin, when a spec waypoint has a blocker) | the three searches, `ai_path_update_spec_waypoints`, `ai_path_advance_to_next_spec_waypoint` | - |
-| +0x1c | spec_cap | H | the three searches, `ai_path_free_buffers` | the three searches | - |
-| +0x20 | _alloc_side | H | the three searches (by address, `std_vector10_insert_n`) | - | the first byte of the PASS-SIDE vector object; the byte itself is never stored: the fillers write `side_begin` / `_end` / `_cap` through the header's address |
-| +0x24 | side_begin | H | `std_vector10_insert_n` (from the three searches), `ai_path_free_buffers` | the three searches, `ai_path_force_pass_side_right`, `ai_path_destroy`, `ai_action_invalidate_path_for_actor` | - |
-| +0x28 | side_end | H | `std_vector10_insert_n`, `ai_path_destroy` (= begin), `ai_path_free_buffers`, `ai_action_invalidate_path_for_actor` (its erase) | the three searches, `ai_path_force_pass_side_right` | - |
-| +0x2c | side_cap | H | `std_vector10_insert_n`, `ai_path_free_buffers` | `std_vector10_insert_n` | - |
-| +0x30 | blocked | H | per field, §2c | per field, §2c | an embedded `blocked_con` |
+| +0x04 | normal_begin | H | `std_vector3c_insert_at`, `std_vector3c_insert_n` (from `ai_wayfind_build_optimal_path`), `ai_path_free_buffers` | the normal getters, `ai_path_is_last_normal_waypoint`, `ai_path_get_destination`, the corridor tests, `ai_path_is_pos_in_next_connection`, `ai_path_is_turning_at_normal_waypoint`, `ai_path_normal_waypoint_at`, the three searches, `ai_path_update_spec_waypoints`, `ai_path_destroy`, `dog_replan_path` | - |
+| +0x08 | normal_end | H | the two inserts, `ai_path_destroy` (= begin), the normal getters, `ai_path_free_buffers`, `ai_wayfind_build_optimal_path` (NULL when it frees an empty route) | the same readers | the count is `(end - begin) / 0x3c` |
+| +0x0c | normal_cap | H | the two inserts, `ai_path_free_buffers`, `ai_wayfind_build_optimal_path` (NULL when it frees an empty route) | the two inserts | - |
+| +0x10 | _alloc_spec | H | the three searches (by address, their inline insert), `ai_path_update_spec_waypoints` (by address, `std_vector18_erase_at`), `ai_wayfind_build_optimal_path` (by address: builds and empties the vector) | `entity_action_tick` | the first byte of the SPEC vector object; the byte itself is never stored: the fillers write `spec_begin` / `_end` / `_cap` through the header's address |
+| +0x14 | spec_begin | H | the three searches (their insert), `ai_path_free_buffers`, `ai_wayfind_build_optimal_path` (NULL when it frees an empty route) | the three searches, `ai_path_update_spec_waypoints`, `ai_path_advance_to_next_spec_waypoint`, `ai_path_tick`, `ai_path_destroy`, `ai_action_invalidate_path_for_actor` | - |
+| +0x18 | spec_end | H | the three searches, `ai_path_destroy` (= begin), `ai_path_advance_to_next_spec_waypoint`, `ai_path_free_buffers`; `std_vector18_erase_at` (from `ai_path_update_spec_waypoints`); `ai_action_invalidate_path_for_actor` (= begin, when a spec waypoint has a blocker), `ai_wayfind_build_optimal_path` (NULL when it frees an empty route) | the three searches, `ai_path_update_spec_waypoints`, `ai_path_advance_to_next_spec_waypoint` | - |
+| +0x1c | spec_cap | H | the three searches, `ai_path_free_buffers`, `ai_wayfind_build_optimal_path` (NULL when it frees an empty route) | the three searches | - |
+| +0x20 | _alloc_side | H | the three searches (by address, `std_vector10_insert_n`), `ai_wayfind_build_optimal_path` (by address: builds and empties the vector) | - | the first byte of the PASS-SIDE vector object; the byte itself is never stored: the fillers write `side_begin` / `_end` / `_cap` through the header's address |
+| +0x24 | side_begin | H | `std_vector10_insert_n` (from the three searches), `ai_path_free_buffers`, `ai_wayfind_build_optimal_path` (NULL when it frees an empty route) | the three searches, `ai_path_force_pass_side_right`, `ai_path_destroy`, `ai_action_invalidate_path_for_actor` | - |
+| +0x28 | side_end | H | `std_vector10_insert_n`, `ai_path_destroy` (= begin), `ai_path_free_buffers`, `ai_action_invalidate_path_for_actor` (its erase), `ai_wayfind_build_optimal_path` (NULL when it frees an empty route) | the three searches, `ai_path_force_pass_side_right` | - |
+| +0x2c | side_cap | H | `std_vector10_insert_n`, `ai_path_free_buffers`, `ai_wayfind_build_optimal_path` (NULL when it frees an empty route) | `std_vector10_insert_n` | - |
+| +0x30 | blocked | H | per field, §2c; `ai_wayfind_build_optimal_path` (its `expiry_ms`) | per field, §2c, `entity_action_tick` | an embedded `blocked_con` |
 | +0x40 | last_actor_pos | H | `ai_path_revalidate_for_actor`, `ai_wayfind_build_optimal_path` (0) | `ai_path_revalidate_for_actor` | a move of more than 4.0 units² since the last call is a teleport ⇒ state 4 (§7); a zero vector means not yet set, and the teleport test is skipped |
 | +0x4c | blocker_pos | H | the three searches | - | the blocker's frame `+0x40..+0x48`; no reader (class census: every `ai_path_*` and `ai_wayfind_*` body, the holders and `dog_follow_path`; the `+0x4c` accesses in `entity_action_tick` and `entity_process_command` are action records) |
-| +0x58 | normal_cursor | H | `ai_path_destroy` (= -1), the normal getters, `ai_path_update_spec_waypoints` | the normal getters, `ai_path_is_last_normal_waypoint`, `ai_path_is_pos_in_next_connection`, `ai_path_is_turning_at_normal_waypoint`, the three searches, `ai_path_update_spec_waypoints` | `ai_path_destroy` writes `+0x5c` and then `+0x58` |
-| +0x5c | spec_cursor | H | `ai_path_destroy` (= -1), `ai_path_update_spec_waypoints`, `ai_path_advance_to_next_spec_waypoint`, `ai_action_invalidate_path_for_actor` (= -1) | `ai_path_advance_to_next_spec_waypoint`, `ai_path_tick` | - |
-| +0x60 | delay_until | H | `ai_path_arm_delay_timer` (= clock + 1000), `ai_path_update_spec_waypoints` (= clock + 200 after opening a door, and its other re-arms) | `ai_path_update_spec_waypoints` | - |
-| +0x64 | no_progress | H | `ai_path_revalidate_for_actor` | `ai_path_revalidate_for_actor`, `ai_path_tick`, the three searches | +3 below speed 0.1, +1 up to 0.5, −1 above, 0 above 0.9; gates at 4/10/15/25/50/100 (§7) |
+| +0x58 | normal_cursor | H | `ai_path_destroy` (= -1), the normal getters, `ai_path_update_spec_waypoints`, `ai_wayfind_build_optimal_path` (0 when the start lies on the route, else -1) | the normal getters, `ai_path_is_last_normal_waypoint`, `ai_path_is_pos_in_next_connection`, `ai_path_is_turning_at_normal_waypoint`, the three searches, `ai_path_update_spec_waypoints`, `dog_replan_path` | `ai_path_destroy` writes `+0x5c` and then `+0x58` |
+| +0x5c | spec_cursor | H | `ai_path_destroy` (= -1), `ai_path_update_spec_waypoints`, `ai_path_advance_to_next_spec_waypoint`, `ai_action_invalidate_path_for_actor` (= -1), `ai_wayfind_build_optimal_path` (= -1) | `ai_path_advance_to_next_spec_waypoint`, `ai_path_tick` | - |
+| +0x60 | delay_until | H | `ai_path_arm_delay_timer` (= clock + 1000), `ai_path_update_spec_waypoints` (= clock + 200 after opening a door, and its other re-arms), `ai_wayfind_build_optimal_path` (0) | `ai_path_update_spec_waypoints` | - |
+| +0x64 | no_progress | H | `ai_path_revalidate_for_actor`, `ai_wayfind_build_optimal_path` (0) | `ai_path_revalidate_for_actor`, `ai_path_tick`, the three searches, `entity_action_tick` | +3 below speed 0.1, +1 up to 0.5, −1 above, 0 above 0.9; gates at 4/10/15/25/50/100 (§7) |
 | +0x68 | last_blocker | H | the three searches (every detour blocker, of any kind, at their insertion tail; a closed door also earlier, within 3 / 1.5 units), `ai_path_update_spec_waypoints` (clears it), `ai_wayfind_build_optimal_path` (0), `ai_action_invalidate_path_for_actor` (nulls it when it is the departing actor) | the three searches (find the previous blocker's pass-side record), `ai_path_update_spec_waypoints` (opens it only when it is a door, kind 6, and the walker a kind-`0x1b` entity) | the door test is the reader's (§4) |
-| +0x6c | spec_corner | H | the three searches (the index of the chosen footprint corner; the coll-list search stores it through a float local) | - | no reader (class census, as `+0x4c`; the `+0x6c` of `ai_path_is_pos_in_next_connection` is the next waypoint's `width`) |
+| +0x6c | spec_corner | H | the three searches (the index of the chosen footprint corner) | - | no reader (class census, as `+0x4c`; the `+0x6c` of `ai_path_is_pos_in_next_connection` is the next waypoint's `width`) |
 | +0x70 | spec_inserted | H | the three searches (= 1), `ai_path_update_spec_waypoints` (clears it before each search) | the three searches | of the recursion's levels only the first to finish inserts |
-| +0x71 | blocked_flag | H | `ai_path_revalidate_for_actor` | `ai_path_tick`, `ai_path_revalidate_for_actor` | set while a blocker stands in the way, cleared when `no_progress` falls back to 0 |
-| +0x74 | move_target | H | the normal getters, `ai_path_advance_to_next_spec_waypoint` (the detour point) | `ai_path_tick` (both arms pass its address to `human_move_to` in EDX), `dog_follow_path` (steers the dog at `+0x74..+0x7c` in its states 1 and 2) | the movement target: the current waypoint's `pos`, or the detour point in state 2 (§7) |
+| +0x71 | blocked_flag | H | `ai_path_revalidate_for_actor`, `ai_wayfind_build_optimal_path` (0) | `ai_path_tick`, `ai_path_revalidate_for_actor` | set while a blocker stands in the way, cleared when `no_progress` falls back to 0 |
+| +0x74 | move_target | H | the normal getters, `ai_path_advance_to_next_spec_waypoint` (the detour point) | `ai_path_tick` (both arms pass its address to `human_move_to` in EDX), `dog_follow_path` (steers the dog at `+0x74..+0x7c` in its states 1 and 2) | an `S_vector`, passed whole: the current waypoint's `pos`, or the detour point in state 2 (§7) |
 | +0x80 | arrival_center | H | the normal getters | `ai_path_tick` (its arrival test only, against `tolerance_sq`) | the arrival-test centre: the gate midpoint (type 0) or the web node position (types 1/2); a detour leaves it unchanged (§7) |
-| +0x8c | state | H | the three searches (= 3), the normal getters and `ai_path_advance_to_next_spec_waypoint` (1 / 2), `ai_path_revalidate_for_actor` (= 4), `ai_action_invalidate_path_for_actor` (= 3) | `ai_path_update_spec_waypoints`, `ai_path_tick`, `ai_path_revalidate_for_actor`, `ai_path_is_invalidated`, `ai_path_is_abandoned`, `ai_path_get_state`, `dog_follow_path` | the value set 0..4 is closed by the 29 writes to `+0x8c` in the binary |
+| +0x8c | state | H | the three searches (= 3), the normal getters and `ai_path_advance_to_next_spec_waypoint` (1 / 2), `ai_path_revalidate_for_actor` (= 4), `ai_action_invalidate_path_for_actor` (= 3) | `ai_path_update_spec_waypoints`, `ai_path_tick`, `ai_path_revalidate_for_actor`, `ai_path_is_invalidated`, `ai_path_is_abandoned`, `ai_path_get_state`, `dog_follow_path` | `E_ai_path_state` (§2e); the value set 0..4 is closed by the 29 writes to `+0x8c` in the binary |
 | +0x90 | tolerance_sq | H | the normal getters | `ai_path_tick`, `dog_follow_path` (its arrival test against `move_target`) | the arrival radius² |
 | +0x94 | unused_94 | U | - | - | no access; no reader (class census: every `ai_path_*`, `ai_wayfind_*`, `ai_action_*` and `dog_*` function, and `entity_action_tick`) |
-| +0x98 | cached_blocker | H | `ai_path_find_segment_for_node`, `ai_path_advance_to_next_normal_waypoint` | `ai_path_find_segment_for_node`, `dog_follow_path` (writes the special's `+0x2c` through it) | a piece of geometry bound to a live scene frame (`structs/check_seg.md` §4c, §5) |
+| +0x98 | cached_blocker | H | `ai_path_find_segment_for_node`, `ai_path_advance_to_next_normal_waypoint`, `ai_wayfind_build_optimal_path` (NULL) | `ai_path_find_segment_for_node`, `dog_follow_path`, `entity_action_tick` (all three store the door in the record) | the door record of the waypoint's segment (`structs/check_seg.md` §1g, §4c) |
 
 ### 2a. `ai_path_node`
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x00 | gate_a | H | `ai_wayfind_build_path_node_from_nodes`, `ai_wayfind_build_path_node_from_positions`, `ai_wayfind_compute_node_left_right_gate` | the normal getters, `ai_path_is_pos_in_next_connection` | the node position minus the perpendicular times the width |
-| +0x0c | gate_b | H | the two builders, `ai_wayfind_compute_node_left_right_gate` | the normal getters, `ai_path_is_pos_in_next_connection` | the node position plus the perpendicular times the width |
-| +0x18 | dir | H | the two builders (normalised), `ai_wayfind_compute_node_left_right_gate` (the bisector at a sharp turn) | the same three, to derive the gate perpendicular | read only by its builders; no reader after the element is stored |
+| +0x00 | gate_a | H | `ai_wayfind_build_path_node_from_nodes`, `ai_wayfind_build_path_node_from_positions`, `ai_wayfind_compute_node_left_right_gate`, `ai_wayfind_build_optimal_path` (`end_pos` on the appended end waypoint) | the normal getters, `ai_path_is_pos_in_next_connection` | the node position minus the perpendicular times the width |
+| +0x0c | gate_b | H | the two builders, `ai_wayfind_compute_node_left_right_gate`, `ai_wayfind_build_optimal_path` (`end_pos` on the appended end waypoint) | the normal getters, `ai_path_is_pos_in_next_connection` | the node position plus the perpendicular times the width |
+| +0x18 | dir | H | the two builders (normalised), `ai_wayfind_compute_node_left_right_gate` (the bisector at a sharp turn), `ai_wayfind_build_optimal_path` (the appended end waypoint: the unit vector from the last waypoint, or (1,0,0)) | the same three, to derive the gate perpendicular | read only by its builders; no reader after the element is stored |
 | +0x24 | pos | H | the two builders, `ai_wayfind_build_optimal_path` (the last element), `ai_wayfind_compute_node_left_right_gate` (0.5 off the corner at a sharp turn, else `1.2 - dot` along the perpendicular) | `ai_path_get_destination` (the last element), the normal getters | the movement target while the waypoint is current (copied to `move_target`); the route destination is the last element's `pos` |
 | +0x30 | width | H | `ai_wayfind_build_optimal_path` (0.5 on the positional end node, the one with `web_node` -1) | `ai_path_is_pos_in_next_connection` | used when either end has no web node; otherwise the web node's `+0x10 & 0xffff` × `0.01` |
-| +0x34 | web_node | H | `ai_wayfind_build_optimal_path` (the route's node index before each insert; -1 on the positional end node) | the normal getters (types 1/2), `ai_path_update_spec_waypoints` (`!= -1`), `ai_path_is_pos_in_next_connection`, the three searches (the current and the previous waypoint's node), `entity_action_tick` (through `ai_path_normal_waypoint_at`) | resolved against `*(g_act_mission+0x2c)+4` at stride `0x1e` |
-| +0x38 | type | H | the two builders (= 0), `ai_wayfind_compute_node_left_right_gate` (1 or 2 at a turn sharper than 45 degrees, `dot <= 0.707`, by the sign of `vec2_signed_angle_diff`, when the two offset edges intersect; 0 otherwise) | the normal getters | 0 centres the arrival test on the A/B midpoint; 1 and 2 centre it on the web node and give the side the corner is on |
+| +0x34 | web_node | H | `ai_wayfind_build_optimal_path` (the route's node index before each insert; -1 on the positional end node) | the normal getters (types 1/2), `ai_path_update_spec_waypoints` (`!= -1`), `ai_path_is_pos_in_next_connection`, the three searches (the current and the previous waypoint's node), `entity_action_tick` (through `ai_path_normal_waypoint_at`), `dog_replan_path` | resolved against `*(g_act_mission+0x2c)+4` at stride `0x1e` |
+| +0x38 | type | H | the two builders (= 0), `ai_wayfind_build_optimal_path` (0 on the appended end waypoint), `ai_wayfind_compute_node_left_right_gate` (1 or 2 at a turn sharper than 45 degrees, `dot <= 0.707`, by the sign of `vec2_signed_angle_diff`, when the two offset edges intersect; 0 otherwise) | the normal getters | 0 centres the arrival test on the A/B midpoint; 1 and 2 centre it on the web node and give the side the corner is on |
 
 ### 2b. `ai_path_specnode`
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x00 | point | H | the three searches | `ai_path_advance_to_next_spec_waypoint` | the detour point |
-| +0x0c | unread_0c | U | the three searches (= 1) | - | copied only (`copy_elem_stride_0x18`, `std_vector18_erase_at`); no reader (class census: the class, `ai_path_tick`, `dog_follow_path`, `ai_action_invalidate_path_for_actor`) |
-| +0x10 | blocker | H | the three searches | `ai_path_tick`, `ai_action_invalidate_path_for_actor` | the owner of the collider below (`collider+0x44`); `ai_path_tick` ghosts it (§4) |
-| +0x14 | collider | H | the three searches | `ai_path_tick` (hands it to `ai_ghost_add_or_refresh`: a car blocker for 500 ms, a door for 800 ms) | as `ai_path_find_blocking_dyn_object` reports it |
+| +0x00 | point | H | the three searches | `ai_path_advance_to_next_spec_waypoint`, `ai_path_find_spec_node_from_coll_list`, `ai_path_find_spec_node_from_plane`, `ai_path_find_spec_node_from_positions` (the inlined insert's word copy) | the detour point |
+| +0x0c | unread_0c | U | `ai_path_find_spec_node_from_coll_list`, `ai_path_find_spec_node_from_plane`, `ai_path_find_spec_node_from_positions` (= 1) | - | copied only (`copy_elem_stride_0x18`, `std_vector18_erase_at`); no reader (class census: the class, `ai_path_tick`, `dog_follow_path`, `ai_action_invalidate_path_for_actor`) |
+| +0x10 | blocker | H | `ai_path_find_spec_node_from_coll_list`, `ai_path_find_spec_node_from_plane`, `ai_path_find_spec_node_from_positions` | `ai_path_tick`, `ai_action_invalidate_path_for_actor`, `ai_path_find_spec_node_from_coll_list`, `ai_path_find_spec_node_from_plane` (the inlined insert's word copy) | the owner of the collider below (`collider+0x44`); `ai_path_tick` ghosts it (§4) |
+| +0x14 | collider | H | `ai_path_find_spec_node_from_coll_list` (collider A whenever the first probe hit, also when collider B is the nearer blocker), `ai_path_find_spec_node_from_positions` (collider A whenever the first probe hit, stored into its local node before the copy, `0x0040b169`) | `ai_path_tick` (hands it to `ai_ghost_add_or_refresh`: a car blocker for 500 ms, a door for 800 ms), `ai_path_find_spec_node_from_plane` (the inlined insert's word copy) | the probe's collider (`collision_test_line_horizontal_dynamic`, or `ai_path_find_blocking_dyn_object` while `no_progress` is 21 or more); `ai_path_find_spec_node_from_plane` stores it into its local node only after the copy (`0x0040a081`), so the waypoint it appends carries an unset `collider` |
 
 ### 2c. `blocked_con`
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x00 | node_a | H | the three searches (six sites) | `entity_add_blocked_con` | the current waypoint's `web_node`; in the connection shape the previous waypoint's (§5) |
-| +0x04 | node_b | H | the three searches | `entity_add_blocked_con` | the current waypoint's `web_node`; equal to `node_a` in the node shape |
-| +0x08 | conn_index | H | the three searches: `0x29a` in the node shape, the index of the `node_a` -> `node_b` connection in the connection shape | `entity_add_blocked_con`, the `ai_wayfind_plan_*` strategies | `0x29a`, the project-wide 666 marker, blocks the whole node: `entity_add_blocked_con` **gates on `param_2[2] == 0x29a`**; any other value names one connection, whose byte `+3` bit `0x40` the planners set for the search and clear after (§5) |
-| +0x0c | expiry_ms | H | the three searches, `ai_wayfind_build_optimal_path` (= 0 on a fresh route) | `ai_path_has_blocked_con`, `entity_add_blocked_con` | `game_frame_time_ms` + 30000 (door arm), + 10000 (the coll-list search's blocker arm), + 10000 / + 15000 (the plane / positions searches' blocker arms); + 1000 instead when the blocker is a kind-`0x1b` entity (§5) |
+| +0x00 | node_a | H | the three searches (six sites), `dog_follow_path` | `entity_add_blocked_con`, `dog_is_segment_blocked`, `ai_wayfind_plan_shortest_route`, `ai_wayfind_plan_route_via_corner`, `ai_wayfind_plan_flee_route`, `ai_wayfind_plan_directed_route_v2`, `ai_wayfind_plan_search_route` (the node whose connection they mark; their erase copies the record), `entity_action_tick` | the current waypoint's `web_node`; in the connection shape the previous waypoint's (§5) |
+| +0x04 | node_b | H | the three searches, `dog_follow_path` | `entity_add_blocked_con`, `ai_wayfind_resolve_start_node` (the node it marks SELECTED), `ai_wayfind_plan_shortest_route`, `ai_wayfind_plan_route_via_corner`, `ai_wayfind_plan_flee_route`, `ai_wayfind_plan_directed_route_v2`, `ai_wayfind_plan_search_route` (their erase copies the record) | the current waypoint's `web_node`; equal to `node_a` in the node shape |
+| +0x08 | conn_index | H | the three searches: `0x29a` in the node shape, the index of the `node_a` -> `node_b` connection in the connection shape, `dog_follow_path` | `entity_add_blocked_con`, `ai_wayfind_plan_shortest_route`, `ai_wayfind_plan_route_via_corner`, `ai_wayfind_plan_flee_route`, `ai_wayfind_plan_directed_route_v2`, `ai_wayfind_plan_directed_route_v3`, `ai_wayfind_plan_search_route`, `entity_action_tick` | `0x29a`, the project-wide 666 marker, blocks the whole node: `entity_add_blocked_con` **gates on `param_2[2] == 0x29a`**; any other value names one connection, whose byte `+3` bit `0x40` the planners set for the search and clear after (§5) |
+| +0x0c | expiry_ms | H | the three searches, `ai_wayfind_build_optimal_path` (= 0 on a fresh route), `dog_follow_path` | `ai_path_has_blocked_con`, `entity_add_blocked_con`, `ai_wayfind_resolve_start_node`, `ai_wayfind_plan_shortest_route`, `ai_wayfind_plan_route_via_corner`, `ai_wayfind_plan_flee_route`, `ai_wayfind_plan_directed_route_v2`, `ai_wayfind_plan_search_route` (the expiry test that drops a record) | `game_frame_time_ms` + 30000 (door arm), + 10000 (the coll-list search's blocker arm), + 10000 / + 15000 (the plane / positions searches' blocker arms); + 1000 instead when the blocker is a kind-`0x1b` entity (§5) |
 
 ### 2d. `ai_actor_evading`
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x00 | made_ms | H | the three searches | the three searches | the same-frame test of §6 |
-| +0x04 | depth | H | the three searches | the three searches | - |
-| +0x08 | side | H | the three searches (1, and the 1 ↔ 2 flip), `ai_path_force_pass_side_right` (= 2) | the three searches | - |
+| +0x00 | made_ms | H | `ai_path_find_spec_node_from_coll_list`, `ai_path_find_spec_node_from_plane`, `ai_path_find_spec_node_from_positions`, `ai_action_invalidate_path_for_actor` | the three searches, `ai_action_invalidate_path_for_actor` | the same-frame test of §6 |
+| +0x04 | depth | H | `ai_path_find_spec_node_from_coll_list`, `ai_path_find_spec_node_from_plane`, `ai_path_find_spec_node_from_positions`, `ai_action_invalidate_path_for_actor` | the three searches, `ai_action_invalidate_path_for_actor` | - |
+| +0x08 | side | H | the three searches (1, and the 1 ↔ 2 flip), `ai_path_force_pass_side_right` (= 2), `ai_action_invalidate_path_for_actor` | the three searches, `ai_action_invalidate_path_for_actor` | - |
 | +0x0c | blocker | H | the three searches | the three searches, `ai_action_invalidate_path_for_actor` (erases the departing blocker's records) | - |
+
+### 2e. `E_ai_path_state` — the values of `state` (`+0x8c`)
+
+A 4-byte enum. The names are this project's; the values are closed by the writes to `+0x8c`.
+
+| Value | Name | Writer(s) | Meaning |
+|---|---|---|---|
+| 0 | `AI_PATH_STATE_NONE` | the normal getters, `ai_path_advance_to_next_spec_waypoint` | no current waypoint |
+| 1 | `AI_PATH_STATE_NORMAL` | the normal getters | following a NORMAL waypoint |
+| 2 | `AI_PATH_STATE_SPEC` | `ai_path_advance_to_next_spec_waypoint` | following a SPEC (detour) waypoint |
+| 3 | `AI_PATH_STATE_INVALIDATED` | the three searches, `ai_action_invalidate_path_for_actor` | the route must be planned again (§5) |
+| 4 | `AI_PATH_STATE_ABANDONED` | `ai_path_revalidate_for_actor` | the walker gave up or moved more than 2 m at once (§7) |
+
+### 2f. `E_spec_update_result` — the return of `ai_path_update_spec_waypoints`
+
+A 4-byte enum. The names are this project's.
+
+| Value | Name | Meaning |
+|---|---|---|
+| 0 | `SPEC_UPDATE_HELD` | the delay gate held |
+| 1 | `SPEC_UPDATE_NO_DETOUR` | no detour is needed: use the NORMAL waypoint |
+| 2 | `SPEC_UPDATE_ADDED` | a SPEC waypoint was added |
+| 3 | `SPEC_UPDATE_INVALIDATED` | the route was invalidated |
 
 ## 3. Method family
 
@@ -216,7 +239,7 @@ The CRT and static-init rows belong to the shared unit; this doc hosts them (§9
 
 | PC VA | PC name | PS2 twin | PS2 VA | Status | Role |
 |---|---|---|---|---|---|
-| 0x004256d0 | `ai_path_get_state` | - | - | - | raw `state` (`+0x8c`) read; 30 references. Inline on PS2 (§8) |
+| 0x004256d0 | `ai_path_get_state` | - | - | - | raw `state` (`+0x8c`) read, returned as `E_ai_path_state`; 30 references. Inline on PS2 (§8) |
 
 ### 3c. Behaviour
 
@@ -226,7 +249,7 @@ The CRT and static-init rows belong to the shared unit; this doc hosts them (§9
 | 0x004079b0 | `ai_path_find_spec_node_from_coll_list` | `GetSpecNodeA__7ai_pathFR8S_vectorR8S_vectorR7S_planeP7C_actorRQ23gif31vector<P18g_collision_header,8>UiP7C_actor` | 0x0035d9f0 | CONFIRMED | widest detour search — clip plane **and** a pre-gathered collision list; `isInConnection` ×2; constants `9.0`×2 + `0.01`×4; ratio 1.57 |
 | 0x00408e70 | `ai_path_find_spec_node_from_plane` | `GetSpecNodeB__7ai_pathFR8S_vectorR8S_vectorR7S_planeP7C_actorUiP7C_actor` | 0x0035fd00 | CONFIRMED | middle sibling — clip plane only, gathers its own collisions; neither containment call; constants `2.25`×1 + `0.75`×2; ratio 1.61 |
 | 0x0040a0c0 | `ai_path_find_spec_node_from_positions` | `GetSpecNodeC__7ai_pathFR8S_vectorR8S_vectorP7C_actorUiP7C_actor` | 0x00361a90 | CONFIRMED | narrowest — positions only; `isInCheckpoint` ×2; arity `this` + 6 floats + `C_actor*` + `uint` + `C_actor*`; ratio 1.63 |
-| 0x0040b390 | `ai_path_update_spec_waypoints` | `UpdateSpec__7ai_pathFR8S_vectorbP7C_actor` | 0x00363940 | CONFIRMED | rebuilds the spec container; callees: the three searches ×1 + `DynSetNextCollOwner` ×2 + `SetState` ×3; returns 0/1/2; ratio 1.18 |
+| 0x0040b390 | `ai_path_update_spec_waypoints` | `UpdateSpec__7ai_pathFR8S_vectorbP7C_actor` | 0x00363940 | CONFIRMED | rebuilds the spec container; callees: the three searches ×1 + `DynSetNextCollOwner` ×2 + `SetState` ×3; returns `E_spec_update_result` (§2f); ratio 1.18 |
 | 0x0040bca0 | `ai_path_advance_to_next_normal_waypoint` | `GetNextNormalWaypoint__7ai_pathFR8S_vectorb` | 0x003643f0 | CONFIRMED | advances the normal cursor then stages; `GetSegments` ×1 + `isInNextConn` ×1; arity 3↔3; ratio 1.43 |
 | 0x0040bf30 | `ai_path_load_normal_waypoint` | `GetNormalWaypoint__7ai_pathFR8S_vector` | 0x003647a0 | CONFIRMED | non-advancing sibling: tests `cursor < count`, not `count-1`, never calls `GetSegments`; ratio 1.32 |
 | 0x0040c1c0 | `ai_path_advance_to_next_spec_waypoint` | `GetNextSpecWaypoint__7ai_pathFR8S_vector` | 0x00364b00 | CONFIRMED | statement for statement; frees the container and resets the cursor at the end of the list; both builds ignore the declared out-parameter; ratio 1.25 |
@@ -243,7 +266,7 @@ The CRT and static-init rows belong to the shared unit; this doc hosts them (§9
 | 0x0040db30 | `ai_path_do_connections_overlap` | `areOverlaped__7ai_pathFR8S_vectorR8S_vectorR8S_vectorffff` | 0x00366d30 | CONFIRMED | `this = none` two vectors in ECX and EDX; shared `0.088` + `3.1415927` + `1e-08`×2; arity 7↔7; ×1 from `ai_wayfind_build_optimal_path` |
 | 0x0040ea20 | `ai_path_force_pass_side_right` | `ForceRight__7ai_pathFv` | 0x00367f80 | CONFIRMED | statement-identical loop writing `2` into `side` of every pass-side record |
 | 0x0040ea50 | `ai_path_is_pos_in_next_connection` | `isInNextConn__7ai_pathFR8S_vector` | 0x00367fd0 | CONFIRMED | three confirmed callers agree at ×1 each; arity 2↔2; the same two arms on both builds (§10) |
-| 0x0040ebb0 | `ai_path_find_blocking_dyn_object` | `TestDetailLines__7ai_pathFP8S_vectorP8S_vectorP8S_vectorPP18tDynamicCollObject` | 0x003682b0 | CONFIRMED | six horizontal dynamic-collision line probes; reports the blocker through a `tDynamicCollObject**`; forced 1↔1 by position, plus `collision_test_line_horizontal_dynamic` ×6; shared `0.4`×3 / `1.8` / `1.5` / `0.3` / `0.2`; arity 4↔4; ratio 1.23 |
+| 0x0040ebb0 | `ai_path_find_blocking_dyn_object` | `TestDetailLines__7ai_pathFP8S_vectorP8S_vectorP8S_vectorPP18tDynamicCollObject` | 0x003682b0 | CONFIRMED | twelve horizontal dynamic-collision line probes, two sides at six heights; reports the blocker through a `tDynamicCollObject**`; forced 1↔1 by position, plus `collision_test_line_horizontal_dynamic` ×6; shared `0.4`×3 / `1.8` / `1.5` / `0.3` / `0.2`; arity 4↔4; ratio 1.23 |
 | 0x0040ee50 | `ai_path_is_turning_at_normal_waypoint` | `isTurningNormalNode__7ai_pathFR8S_vector` | 0x003685f0 | CONFIRMED | including the `cursor < count-2` guard; true when two signed angles have a **negative** product (the route zig-zags); ratio 1.87 |
 | 0x004256a0 | `ai_path_is_invalidated` | - | - | - | `state == 3`; 46 references. Inline on PS2 (§8) |
 | 0x004256b0 | `ai_path_is_abandoned` | - | - | - | `state == 4`; 34 references. Inline on PS2 |
@@ -262,7 +285,7 @@ and belong to its doc (`structs/ai_wayfind.md`).
 | PC VA | PC name | PS2 twin | PS2 VA | Status | Role |
 |---|---|---|---|---|---|
 | 0x00402cd4 | `thunk_jmp_via_retaddr_plus_0x953b` | - | - | - | an indirect jump through the return address; no direct caller |
-| 0x0040efe0 | `stl_destroy_n_via_fnptr` | - | - | - | calls a destructor pointer `n` times; its 8 callers are all outside this unit |
+| 0x0040efe0 | `crt_vec_ctor` | - | - | - | the MSVC vector constructor iterator: runs a constructor on each of `n` elements; its callers are all outside this unit |
 | 0x0040f300 | `std_vector18_erase_at` | - | - | - | `std::vector::erase` for `0x18`-byte elements — the spec waypoints; called by `ai_path_update_spec_waypoints` ×2 and, outside the class, by `ai_wayfind_build_optimal_path` and the road loader |
 | 0x0040f6e0 | `copy_elem_stride_0x18` | - | - | - | null-guarded copy of one `0x18`-byte record, the spec-waypoint element; called ×3 by each of the three searches |
 
@@ -278,14 +301,17 @@ and belong to its doc (`structs/ai_wayfind.md`).
   movement collision ignores it for a short time (`structs/ai_ghost.md` §4).
   `ai_action_invalidate_path_for_actor` invalidates the route (state 3, `spec_cursor` -1,
   `spec_end = spec_begin`) whenever any spec waypoint carries a blocker.
-- **Doors on the route.** Each search stores every detour blocker, of any kind, at `+0x68`
+- **Doors on the route.** A door's collider is an obstacle only while the door rests open
+  (`door+0x70 == 0`): the three searches drop it in every other state. Each
+  search stores every detour blocker, of any kind, at `+0x68`
   (`last_blocker`) at its insertion tail, and a closed door (kind 6, `door+0x70 == 1`) within 3 /
-  1.5 units earlier; a locked door (`door+0x125` set) also gets the 30 s `blocked_con` of §5, and
+  1.5 units (1.5 for both probes in the positions search) earlier; a locked door (`door+0x125` set) also gets the 30 s `blocked_con` of §5, and
   for a `C_dog` walker every closed door does. When `+0x68` is a door,
   `ai_path_update_spec_waypoints` calls `door_set_state(2, walker, 1, 1)` for a `C_entity`
   walker, re-arms the delay `+0x60` to now + 200 ms and clears `+0x68`. `door_set_state` refuses a
   locked door (`structs/door.md` §7c), so only an unlocked one opens.
-- `ai_path_update_spec_waypoints` returns **0 / 1 / 2**, and that return value is the switch
+- `ai_path_update_spec_waypoints` returns **0 / 1 / 2 / 3** (0 the delay gate held, 1 no detour, 2 a SPEC waypoint
+  appended, 3 a search invalidated the path), and that return value is the switch
   between the two modes — both per-frame entry points use it to decide which getter to call next.
   `state` (`+0x8c`) records the answer as 1 or 2.
 
@@ -348,8 +374,8 @@ it the tick advances the cursor instead. For a normal waypoint the two points di
 `move_target` is the element's `pos`, `arrival_center` the gate midpoint (type 0) or the web node
 (types 1/2). During a detour (state 2) `ai_path_advance_to_next_spec_waypoint` replaces only
 `move_target` with the detour point, so the arrival centre stays on the normal waypoint.
-`ai_path_tick` returns a `char` in AL: the non-zero result of `human_move_to`, or the result of
-the advance call on the other paths.
+`ai_path_tick` returns nothing: none of its 20 calls in `entity_action_tick` reads EAX after
+the call.
 
 Observed in game (mission 07-02, Sarah walking home): the walker followed the line through the
 waypoints' `pos` points, 0.11 units off on average and 0.33 at most over about 80 samples, while
@@ -357,16 +383,26 @@ the gate points A and B lay 2 to 5 units apart across the pavement. Also observe
 NPC's `ai_path` is freed and allocated again every few seconds, and the new one often lands at
 the old address (same `0x9c` size), so a cached pointer can refer to a new route.
 
-`ai_path_revalidate_for_actor` — the guard ladder in front of its unconditional tail:
+`ai_path_revalidate_for_actor` — the guard ladder in front of its unconditional tail. Only a
+walker of kind `C_entity` runs steps 2-6; every other kind goes straight to the tail.
 
 1. Bail if `state` ∈ {3, 4}.
-2. Maintain `no_progress` (`+0x64`) from the actor's speed.
-3. `no_progress > 4` ⇒ swept-sphere probe (r = 0.2) ahead; cache the blocker.
-4. With a blocker, escalate **by blocker type**: `>10` force the pass side right · `>15` strafe
-   around · type 6 ⇒ `human_use_actor` (open the door) · types 2/`0x15` `>100` ⇒ event 7 · type
-   `0x1b` `>25` ⇒ event 8, `>100` ⇒ event 7 + reschedule · default `>50` ⇒ **state 4**.
-5. Moved `> 4.0` units² since `last_actor_pos` ⇒ teleport ⇒ **state 4**.
-6. Otherwise cache the position and fall through to the tail.
+2. Maintain `no_progress` (`+0x64`) from the walker's `progress_ratio`: at most 0.5 adds 1 (3
+   below 0.1), above 0.9 it restarts at 0, in between it drops by 1.
+3. `no_progress > 4` while the walker has a `last_contact` ⇒ a swept sphere (r = 0.2)
+   along its facing from 0.2 behind it, its own colliders excluded; the result replaces
+   `last_contact`.
+4. A static contact (byte 0 without `0x40`): `>15` ⇒ climb, or a strafe-round job when the climb
+   fails, and return.
+5. A dynamic contact with an owner: `>10` force the pass side right; then **by the owner's kind**:
+   player / dog `>100` ⇒ event 7 to the walker · car `>50` ⇒ ghost the car for 1 s · door ⇒
+   `human_use_actor` when it is closed · entity `>25` ⇒ event 8 to the entity; its `>100` arm
+   (event 7, ghosting for 1 s) never runs, because the `>25` arm resets the counter before it ·
+   any other kind: `>5` a successful climb resets the counter, `>50` ⇒ **state 4**.
+6. Moved `> 4.0` units² since `last_actor_pos` ⇒ teleport ⇒ **state 4**; otherwise cache the
+   position.
+
+The tail calls `ai_path_update_spec_waypoints` and loads (result 1) or advances (result 2).
 
 ## 8. The inline state accessors
 
@@ -446,7 +482,8 @@ unit, and `ai_path_normal_waypoint_at` at `0x0043ac60` near that unit's tail.
   node, web-node positions and widths otherwise — and calls `isInConnection` once in each; MSVC
   routes both arms into one shared call at `0x0040eb90`.
 - **No `state` enum symbol exists.** The PS2 export carries no game enum types (only ELF-loader
-  ones); the value set 0..4 is closed by the 29 writes to `+0x8c`.
+  ones); the value set 0..4 is closed by the 29 writes to `+0x8c`, and the names of
+  `E_ai_path_state` (§2e) are this project's.
 
 **The PS2-only methods.**
 

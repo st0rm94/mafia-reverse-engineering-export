@@ -1,6 +1,6 @@
 # `check_seg` / `check_seg_cluster` / `check_seg_clusters` — the map segment index
 
-**Created** 2026-05-27 09:13 +0200 · **Modified** 2026-11-09 15:07 +0100
+**Created** 2026-05-27 09:13 +0200 · **Modified** 2026-12-24 01:02 +0100
 
 A **`check_seg`** is one **map segment**: a spatial bucket that owns a sorted list of
 `C_web_node` array indices plus a handful of typed **"specials"** — navigation geometry (cover
@@ -54,7 +54,7 @@ typedef struct check_seg {                   // 0x2c bytes; 4 of them per check_
     /* +0x14 */ float     centre[3];         // [H] the segment's world-space centre, file data; no function reads it (§6a)
     /* +0x20 */ float     radius;            // [H] the segment's radius, 2.7..10.6 in the shipped files; no function reads it
     /* +0x24 */ void     *own_payload;       // [H] the segment's own typed record, 0x28 / 0x34 / 0x10 B for type 1 / 2 / 4; type 8 owns nothing
-    /* +0x28 */ void    **specials;          // [H] special payload pointers, stride 4, length = packed >> 0x1c
+    /* +0x28 */ U_check_seg_special *specials; // [H] special payload pointers, stride 4, length = packed >> 0x1c
 } check_seg;
 ```
 
@@ -99,9 +99,9 @@ typedef struct ai_seg_corner {               // 0x38 bytes
     /* +0x1c */ float    dir_c[2];           // [H] a 2D (x, z) direction; negated before its angle test
     /* +0x24 */ float    radius;             // [H] the float check_seg_is_pos_in_any_special reads as the type-2 sphere radius
     /* +0x28 */ float    angle_tolerance;    // [H] scaled x1.25 before every angle comparison
-    /* +0x2c */ uint32_t unread_2c;          // [U] file data; no reader (class census)
-    /* +0x30 */ uint32_t unread_30;          // [U] check_seg_clusters_load stores 0 after the read; no reader (class census)
-    /* +0x34 */ uint32_t unread_34;          // [U] check_seg_clusters_load stores 0 after the read; no reader (class census)
+    /* +0x2c */ uint32_t flags;              // [M] file data; bit 0 sets bit 0 of a corner fight's flags
+    /* +0x30 */ uint32_t taken_ms;           // [H] clock of the last tick in which an NPC used the corner
+    /* +0x34 */ C_entity *taken_by;          // [H] the NPC that used it last; another one is refused for 5000 ms
 } ai_seg_corner;
 ```
 
@@ -123,6 +123,31 @@ typedef struct ai_corner_hide_info {         // 0x24 bytes
 ```
 
 `hide_pos` and `hide_dir` are one vector each, x y z.
+
+### 1f. `U_check_seg_special` — a record two or more temporaries share
+
+The special of type 2 is a cover corner (§1d) and that of type 1 a door (§1g).
+
+```c
+typedef union U_check_seg_special {     // 0x4 bytes
+    /* +0x00 */ void *payload;                  // [H] the special, by its type
+    /* +0x00 */ ai_seg_corner *corner;          // [H] a cover corner
+} U_check_seg_special;
+```
+
+### 1g. `ai_seg_door` — the type-1 special payload
+
+A door that stands in the way of the segment's nodes. `check_seg_clusters_load` reads the whole record from the file.
+
+```c
+typedef struct ai_seg_door {                 // 0x38 bytes
+    /* +0x00 */ S_vector  pos;               // [H] the door's position; the centre of the sphere test
+    /* +0x0c */ char      door_name[32];     // [H] the door's scene name, looked up through mission_find_actor_by_name
+    /* +0x2c */ C_door   *door;              // [H] the door, stored on first use; 0 in the shipped files
+    /* +0x30 */ float     radius;            // [H] the sphere's radius
+    /* +0x34 */ uint32_t  unread_34;         // [U] 0 in the shipped files; no reader
+} ai_seg_door;
+```
 
 ## 2. Field evidence
 
@@ -146,7 +171,7 @@ Cells come from a census of the three classes' functions, read against the bodie
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x0 | seg | H | `check_seg_cluster_ctor`, `check_seg_cluster_dtor` | `check_seg_clusters_get_segment`, `check_seg_clusters_get_segment_count` | the writers construct and destroy the four segments |
+| +0x0 | seg | H | `check_seg_cluster_ctor`, `check_seg_cluster_dtor`, `check_seg_clusters_clear`, `check_seg_clusters_init` | `check_seg_clusters_get_segment`, `check_seg_clusters_get_segment_count` | the writers construct and destroy the four segments |
 
 ### 2c. `check_seg_clusters`
 
@@ -165,19 +190,50 @@ Cells come from a census of the three classes' functions, read against the bodie
 | +0x1c | dir_c | H | `check_seg_clusters_load` | `ai_wayfind_test_corner_hide_side` | - |
 | +0x24 | radius | H | `check_seg_clusters_load` | `check_seg_is_pos_in_any_special` | the corner test itself does not read it |
 | +0x28 | angle_tolerance | H | `check_seg_clusters_load` | `ai_wayfind_test_corner_hide_side` | - |
-| +0x2c | unread_2c | U | `check_seg_clusters_load` | - | file data; no reader (class census, Open item 2) |
-| +0x30 | unread_30 | U | `check_seg_clusters_load` | - | the zero store is in the loader's type-2 arm; no reader (class census, Open item 2) |
-| +0x34 | unread_34 | U | `check_seg_clusters_load` | - | as `unread_30` |
+| +0x2c | flags | M | `check_seg_clusters_load` | `ai_action_new_corner_fight` | file data; bit 0 set makes the corner fight's `flags` bit 0 set |
+| +0x30 | taken_ms | H | `check_seg_clusters_load` (0), `entity_action_tick` (cases `0x18` and `0x1c`, `0x00419c57`, `0x0041a82a`) | `entity_action_tick` (cases `0x18`, `0x1c`) | the corner's lock: an NPC other than `taken_by` is refused until 5000 ms after it |
+| +0x34 | taken_by | H | `check_seg_clusters_load` (0), `entity_action_tick` (cases `0x18` and `0x1c`, `0x00419c3b`, `0x0041a80e`) | `entity_action_tick` (cases `0x18`, `0x1c`) | only compared, never followed |
 
 ### 2e. `ai_corner_hide_info`
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x0 | corner | H | `ai_wayfind_find_nearest_hide_corner`, `ai_wayfind_plan_route_via_corner`, `entity_load_action_man` | `entity_save_action_man` | saved as a segment and special index pair |
-| +0x4 | hide_pos | H | `ai_wayfind_find_nearest_hide_corner`, `ai_wayfind_plan_route_via_corner`, `entity_load_action_man` | `entity_save_action_man` | - |
-| +0x10 | hide_dir | H | `ai_wayfind_find_nearest_hide_corner`, `ai_wayfind_plan_route_via_corner`, `entity_load_action_man` | `entity_save_action_man` | - |
+| +0x0 | corner | H | `ai_wayfind_find_nearest_hide_corner`, `ai_wayfind_plan_route_via_corner`, `entity_load_action_man` | `entity_save_action_man`, `ai_action_new_corner_take_pos` | saved as a segment and special index pair |
+| +0x4 | hide_pos | H | `ai_wayfind_find_nearest_hide_corner`, `ai_wayfind_plan_route_via_corner`, `entity_load_action_man` | `entity_save_action_man`, `entity_action_tick` | - |
+| +0x10 | hide_dir | H | `ai_wayfind_find_nearest_hide_corner`, `ai_wayfind_plan_route_via_corner`, `entity_load_action_man` | `entity_save_action_man`, `entity_action_tick` | points away from the actor to hide from |
 | +0x1c | side | H | `ai_wayfind_find_nearest_hide_corner`, `ai_wayfind_plan_route_via_corner`, `entity_load_action_man` | `entity_save_action_man` | - |
-| +0x20 | distance | H | `ai_wayfind_find_nearest_hide_corner`, `ai_wayfind_plan_route_via_corner`, `entity_load_action_man` | `entity_save_action_man` | - |
+| +0x20 | distance | H | `ai_wayfind_find_nearest_hide_corner`, `ai_wayfind_plan_route_via_corner`, `entity_load_action_man` | `entity_save_action_man`, `ai_fight_modes_tick` | - |
+
+### 2f. `U_check_seg_special`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | payload | H | `check_seg_clusters_clear`, `check_seg_clusters_load`, `check_seg_get_special` | `check_seg_clusters_clear`, `check_seg_clusters_load`, `check_seg_get_special` | - |
+| +0x00 | corner | H | `check_seg_clusters_load` | `check_seg_clusters_load` | - |
+
+### 2g. `ai_seg_door`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x0 | pos | H | `check_seg_clusters_load` | `check_seg_is_pos_in_any_special`, `entity_action_tick` | - |
+| +0xc | door_name | H | `check_seg_clusters_load` | `ai_path_find_segment_for_node`, `dog_follow_path`, `entity_action_tick` | 541 of the 545 names in the shipped files are doors of the same mission; the other 4 name no actor there |
+| +0x2c | door | H | `ai_path_find_segment_for_node`, `dog_follow_path`, `entity_action_tick`, `check_seg_clusters_load` | `ai_path_find_segment_for_node`, `dog_follow_path`, `entity_action_tick` | `dog_follow_path` re-plans while the door's `state` is not 0 |
+| +0x30 | radius | H | `check_seg_clusters_load` | `ai_path_find_segment_for_node`, `check_seg_is_pos_in_any_special`, `entity_action_tick` | - |
+| +0x34 | unread_34 | U | `check_seg_clusters_load` | - | - |
+
+### 2h. `E_check_seg_type` — the type codes in `packed` (`+0x10`)
+
+A 4-byte enum, the nibbles of §4b as `check_seg_get_type_and_data` and `check_seg_get_special` hand them out. The names are this
+project's; §4c has the payloads.
+
+| Value | Name | Meaning |
+|---|---|---|
+| 0 | `CHECK_SEG_NONE` | no type |
+| 1 | `CHECK_SEG_DOOR` | a door, `ai_seg_door` |
+| 2 | `CHECK_SEG_CORNER` | a cover corner, `ai_seg_corner` |
+| 4 | `CHECK_SEG_TYPE_4` | no consumer |
+| 8 | `CHECK_SEG_TYPE_8` | no consumer |
+| 0xf | `CHECK_SEG_TYPE_MASK` | the mask of one nibble |
 
 ## 3. Method family
 
@@ -288,11 +344,9 @@ the segment owns a payload at all, and **which float holds the radius**:
 Every special begins with its **centre position** at `+0x00`/`+0x04`/`+0x08` (all four types —
 `check_seg_is_pos_in_any_special` reads `[0..2]` before the type switch).
 
-**Type 1 is frame-anchored** [H]: `ai_path_find_segment_for_node` reads a name at `special+0x0c`,
-resolves it through `mission_find_actor_by_name`, caches the result at `special+0x2c`, forces
-the frame's world matrix up to date and then tests the node against `special+0x30` as a radius.
-So a type-1 special is a piece of geometry bound to a live scene frame — a door or similar
-movable — rather than a static point.
+**Type 1 is a door — `ai_seg_door`** [H]; full layout in §1g. `ai_path_find_segment_for_node` looks the
+door up by its name, stores it in the record, brings the door frame's world matrix up to date and
+tests the node against the record's radius around the door. `ai_path.cached_blocker` holds the record.
 
 **Type 2 is the cover corner — `ai_seg_corner`**, byte-proven on both builds; full layout in §1d.
 `ai_wayfind_find_nearest_hide_corner` scans every segment for `type == 2` and passes that payload
@@ -344,7 +398,7 @@ so the usual PC/PS2 drift does not reach it (§7).
 
 | Consumer | Type filter | What it wants |
 |---|---|---|
-| `ai_path_find_segment_for_node` | `== 1` | the segment containing a given `C_web_node` index, then that segment's **type-1** special — the frame-anchored obstacle — cached at `ai_path+0x98` ¹ |
+| `ai_path_find_segment_for_node` | `== 1` | the segment containing a given `C_web_node` index, then that segment's **type-1** special — a door, §1g — cached at `ai_path+0x98` ¹ |
 | `ai_wayfind_find_nearest_hide_corner` | `== 2` | scans **every** segment for cover corners, testing each with `ai_wayfind_test_corner_hide_side`, and fills an `ai_corner_hide_info` (§1e) |
 | `ai_wayfind_plan_route_via_corner` | `== 2` | route strategy 2 — the same corner scan, but it then plans a route to the corner it picked |
 | `entity_save_action_man` (×2 loops) | `== 2` | converts an action's `ai_seg_corner *` into a **(segment, special) index pair** so it can be persisted; writes `0xffffffff/0xffffffff` when the corner is not found. Cases `0x18` and `0x1c` |
@@ -503,5 +557,4 @@ fields for them.
 | # | Item | State |
 |---|---|---|
 | 1 | The type-8 radius difference (§7) | a source-level difference between the builds; its cause is not explained |
-| 2 | `ai_seg_corner` `unread_2c`, `unread_30`, `unread_34` | no reader in the class census; why the loader zeroes the last two is not explained |
-| 3 | The other payload records | the own payloads (`0x28` / `0x34` / `0x10` B) and the type-1, type-4 and type-8 specials (`0x38` / `0x18` / `0x2c` B): only the fields §4c names are decoded |
+| 2 | The other payload records | the own payloads (`0x28` / `0x34` / `0x10` B) and the type-4 and type-8 specials (`0x18` / `0x2c` B): only the fields §4c names are decoded |

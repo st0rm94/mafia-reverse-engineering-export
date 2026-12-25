@@ -1,6 +1,6 @@
 # How a script command becomes a `program_process_command` case
 
-**Created** 2026-09-07 22:05 +0200 · **Modified** 2026-10-30 20:21 +0100
+**Created** 2026-09-07 22:05 +0200 · **Modified** 2026-12-25 17:48 +0100
 
 This file answers the question *given a script command name, which `case 0xNN:` in
 `program_process_command` implements it?* The answer is byte-exact for all 391 commands and
@@ -28,7 +28,7 @@ compiled script node carries. `program_process_command` switches on that integer
 on its own stack, every time it is called:
 
 ```c
-struct KEYWORD { char name[0x20]; int opcode; };   /* stride 0x24 */
+struct KEYWORD { char name[30]; char unused[2]; int opcode; };   /* stride 0x24; structs/program.md 1e */
 ```
 
 ```
@@ -39,7 +39,7 @@ struct KEYWORD { char name[0x20]; int opcode; };   /* stride 0x24 */
             return entry->opcode                  ; 0xffffffff on a miss
 ```
 
-* Names are stored **with a trailing space** and NUL-padded to `0x20`. That trailing space
+* Names are stored **with a trailing space** and zeros up to byte `0x1d`. That trailing space
   is why the scan computes `min(len(entry), len(input))` and adjusts by
   `input[len-1] != ' '` — the stored keyword may be longer than the token being matched.
 * The frame size is the census: **`0x3704 = 391 × 0x24 + 8`**, and the search loop bound is
@@ -255,7 +255,7 @@ The names are the validation: every row lands on the command its name predicts �
 | `0x005c85b0` | 25 | `i3d_frame_get_lmap_entry_ptr` | 1 | `0x1e` SETLMLEVEL |
 | `0x005c85d0` | 16 | `i3d_frame_get_model_name` | 1 | `0xda` ACTOR_DUPLICATE |
 | `0x005c85e0` | 7 | `i3d_scene_get_active_camera_ptr` | 6 | `0x24` ENDOFMISSION, `0xd9` CAMERA_SETRANGE, `0x13e` GETACTIVECAMERA, `0x160` CAMERA_SETFOV, `0x161` CAMERA_GETFOV |
-| `0x005c85f0` | 7 | `i3d_scene_get_root_frame_ptr` | 3 | `0x10` FRM_LINKTO, `0x56` HUMAN_UNLINKFROMHAND, `0x57` CREATEWEAPONFROMFRAME |
+| `0x005c85f0` | 7 | `i3d_scene_get_primary_sector_ptr` | 3 | `0x10` FRM_LINKTO, `0x56` HUMAN_UNLINKFROMHAND, `0x57` CREATEWEAPONFROMFRAME |
 | `0x005c8600` | 43 | `i3d_scene_set_frame_sector_pos` | 7 (+1 outside) | `0x10` FRM_LINKTO, `0x56` HUMAN_UNLINKFROMHAND, `0x57` CREATEWEAPONFROMFRAME, `0x6c` ACTOR_SETPOS, `0x6d` ACTOR_SETPLACEMENT, `0xf6` FRM_SETPOS, `0x185` DAN_INTERNAL_1 |
 | `0x005c8630` | 7 | `i3d_sound_get_volume_ptr` | 1 | `0x13f` SOUND_GETVOLUME |
 | `0x005c8640` | 4 | `mission_get_actor_list` | 3 | `0x11` FINDACTOR, `0x87` POLICEMANAGER_ADD, `0x88` POLICEMANAGER_DEL |
@@ -318,7 +318,7 @@ The names are the validation: every row lands on the command its name predicts �
 | `0x005c8c70` | 13 | `game_set_script_mission_end` | 2 | `0x24` ENDOFMISSION, `0x33` CHANGE_MISSION |
 | `0x005c8c80` | 29 | `car_extended_can_board` | 1 | `0x14c` HUMAN_ENTERTOTRUCK |
 | `0x005c8ca0` | 23 | `wagon_set_event` | 1 | `0x9f` WAGON_SETEVENT |
-| `0x005c8cc0` | 61 | `wagon_get_last_stop_node_id` | 1 | `0xa0` WAGON_GETLASTNODE |
+| `0x005c8cc0` | 61 | `wagon_get_target_node_id` | 1 | `0xa0` WAGON_GETLASTNODE |
 | `0x005c8d00` | 7 | `detector_get_signal` | 1 | `0x1a` DETECTOR_ISSIGNAL |
 | `0x005c8d10` | 17 | `detector_set_signal` | 1 | `0x1b` DETECTOR_SETSIGNAL |
 | `0x005c8d30` | 7 | `pedestrian_manager_set_scream_enabled` | 1 | `0x175` NPC_SHUTUP |

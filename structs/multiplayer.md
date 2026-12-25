@@ -1,6 +1,6 @@
 # The PC multiplayer front end — `gui_mp_*`
 
-**Created** 2026-08-24 11:05 +0200 · **Modified** 2026-11-16 10:50 +0100
+**Created** 2026-08-24 11:05 +0200 · **Modified** 2026-12-15 01:05 +0100
 
 Retail PC Mafia ships a complete DirectPlay front end: a mode menu, a session lobby with chat and an
 eight-slot participant list, a connection-settings screen with TCP/IP and serial support, and a
@@ -26,12 +26,12 @@ Every screen inherits the `GM_Menu` layout, `0x48` bytes (`structs/gui_screen.md
 ### 1a. The driver-appearance picker — `gui_mp_person_select_`
 
 ```c
-typedef struct S_gui_mp_person_select {                  // 0x68 bytes; the base GM_Menu is 0x48 bytes
+typedef struct S_gui_mp_person_select {                  // : GM_Menu, 0x68 bytes; base 0x48 bytes
     /* +0x48 */ uint32_t selected_index;           // [H] the row in `tables\playerindex.def`; seeded from `*accepted_out`, 1 if that pointer is 0
-    /* +0x4c */ I3D_frame * preview_a;             // [H] preview object A, I3D factory type 9, one facing; gets the model and `walk1.i3d`
-    /* +0x50 */ I3D_frame * preview_b;             // [H] preview object B, the same model, the opposite facing
-    /* +0x54 */ I3D_frame * camera;                // [H] the orbit camera, factory type 3, placed on a sphere of radius 8 by the tick
-    /* +0x58 */ I3D_frame * fill_light;            // [H] the fill light, factory type 2, colour (1,1,1), parented to the scene root
+    /* +0x4c */ I3D_model * preview_a;             // [H] preview object A, I3D factory type 9, one facing; gets the model and `walk1.i3d`
+    /* +0x50 */ I3D_model * preview_b;             // [H] preview object B, the same model, the opposite facing
+    /* +0x54 */ I3D_camera * camera;               // [H] the orbit camera, factory type 3, placed on a sphere of radius 8 by the tick
+    /* +0x58 */ I3D_light * fill_light;            // [H] the fill light, factory type 2, colour (1,1,1), parented to the scene root
     /* +0x5c */ float yaw_degrees;                 // [H] turntable yaw; the tick wraps it into [0, 360) and feeds `sin` / `cos`
     /* +0x60 */ float pitch_degrees;               // [H] camera pitch; the tick clamps it to 10..80
     /* +0x64 */ uint32_t * accepted_out;           // [H] where the accepted index goes: the lobby's `person_index`
@@ -43,7 +43,7 @@ The picker uses three base fields in its own way: `+0x04` holds the `missions\ca
 ### 1b. The lobby — `gui_mp_lobby_`
 
 ```c
-typedef struct S_gui_mp_lobby {                  // 0x58 bytes; the base GM_Menu is 0x48 bytes
+typedef struct S_gui_mp_lobby {                  // : GM_Menu, 0x58 bytes; base 0x48 bytes
     /* +0x48 */ uint32_t roster_refresh_ms;        // [H] countdown to the next participant-row refresh; 0 from the ctor, 1000 on each refresh
     /* +0x4c */ uint32_t garage_car;               // [H] the Garage button's car id: copied from `g_racing+0x64`, written by the garage chain through its out pointer
     /* +0x50 */ uint32_t person_index;             // [H] the Person button's row: copied from `g_net_session+0x228`, written by the picker through `accepted_out`
@@ -54,7 +54,7 @@ typedef struct S_gui_mp_lobby {                  // 0x58 bytes; the base GM_Menu
 ### 1c. Multiplayer Settings — `gui_mp_settings_`
 
 ```c
-typedef struct S_gui_mp_settings {                  // 0x168 bytes; the base GM_Menu is 0x48 bytes
+typedef struct S_gui_mp_settings {                  // : GM_Menu, 0x168 bytes; base 0x48 bytes
     /* +0x48 */ S_gui_option_list providers;       // [H] combo `0xb`: the rows of `net_session_enumerate_providers`, value = type + 1000; a row sets `settings.provider_type`
     /* +0x58 */ S_gui_option_list provider_entries; // [H] combo `0xc`: what the INet driver lists for the chosen provider (its slots `+0x20`, `+0x24`), value = index + 1000
     /* +0x68 */ S_gui_option_list unread_vector_68; // [U] zeroed by the ctor, freed by the dtor; no reader (class census)
@@ -82,6 +82,15 @@ typedef struct S_gui_option_list {                  // 0x10 bytes
 ```
 
 A row is 8 bytes, `{label, value}`, stride proved by `end - begin >> 3` in `gui_combo_dropdown_screen_ctor`, which reads the label at the row's `+0x00`. The value is what the row stores into `settings` plus 1000: `gui_menu_set_component_text_from_option_list` shows the row whose value equals the setting plus 1000, so a baud row carries its rate plus 1000 (`0x2968` for 9600 .. `0x1c5e8` for 115200). `gui_mp_settings_ctor` fills seven lists through `std_vector8_insert_at`, ECX = `lea [this + N]`; `gui_widget_combo_range_ctor` builds a ninth list for its `'cmbs'` widget, whose rows carry a textdb id (`structs/gui_widget.md` §2b).
+
+### 1e. `S_gui_option_row` — one row of an option list, 8 bytes
+
+```c
+typedef struct S_gui_option_row { // 0x8 bytes
+    /* +0x00 */ char *label;   // [H] the row text
+    /* +0x04 */ int32_t value; // [H] the stored setting plus 1000
+} S_gui_option_row;
+```
 
 ## 2. Field evidence
 
@@ -132,6 +141,13 @@ Cells come from a census of each screen's `this` accesses in `.text` plus a read
 | +0x4 | begin | H | `gui_mp_settings_ctor` (and by address, `std_vector8_insert_at`), `gui_mp_settings_dtor`, `gui_mp_settings_on_exchange`, `gui_widget_combo_range_ctor`, `gui_widget_combo_range_dtor` | `gui_combo_dropdown_screen_ctor`, `gui_menu_set_component_text_from_option_list`, `gui_mp_settings_ctor` (by address, `std_vector8_insert_at`), `gui_mp_settings_on_exchange`, `gui_widget_combo_range_ctor`, `gui_widget_combo_range_dtor` | - |
 | +0x8 | end | H | `gui_mp_settings_ctor` (and by address, `std_vector8_insert_at`), `gui_mp_settings_dtor`, `gui_mp_settings_on_exchange`, `gui_widget_combo_range_ctor`, `gui_widget_combo_range_dtor` | `gui_combo_dropdown_screen_ctor`, `gui_menu_set_component_text_from_option_list`, `gui_mp_settings_ctor` (by address, `std_vector8_insert_at`), `gui_mp_settings_on_exchange`, `gui_widget_combo_range_ctor` | - |
 | +0xc | capacity_end | H | `gui_mp_settings_ctor` (and by address, `std_vector8_insert_at`), `gui_mp_settings_dtor`, `gui_mp_settings_on_exchange`, `gui_widget_combo_range_ctor`, `gui_widget_combo_range_dtor` | `gui_mp_settings_ctor` (by address, `std_vector8_insert_at`), `gui_mp_settings_on_exchange`, `gui_widget_combo_range_ctor` | - |
+
+### 2e. `S_gui_option_row`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | label | H | `gui_mp_settings_ctor` and `gui_widget_combo_range_ctor` (by address, `std_vector8_insert_at`) | `gui_combo_dropdown_screen_ctor`, `gui_menu_set_component_text_from_option_list`, `gui_mp_settings_on_exchange`, `gui_widget_combo_range_ctor` | the row text |
+| +0x04 | value | H | `gui_mp_settings_ctor` and `gui_widget_combo_range_ctor` (by address, `std_vector8_insert_at`), `gui_mp_settings_on_exchange`, `gui_widget_combo_range_ctor` | `gui_combo_dropdown_screen_ctor`, `gui_menu_set_component_text_from_option_list` | the stored setting plus 1000 |
 
 ## 3. Method family
 
@@ -351,7 +367,7 @@ through frame vtable `+0x60`, and moves the list selection to row `index + 1000`
 
 `car_database_get_player_model` reads `G_CarDatabase+0x0c`, the buffer of
 **`tables\playerindex.def`** — 2376 bytes / 0x24 = **66 records** of
-`{char model[0x20]; u32 civil_mask}`, every one a `civilNN.i3d` **character** model
+`{char model[32]; u32 civil_mask}`, every one a `civilNN.i3d` **character** model
 (`structs/car_database.md` §1). The previewed model is a person, so a human walk clip is
 exactly right.
 

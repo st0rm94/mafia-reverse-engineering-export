@@ -1,6 +1,6 @@
-# `g_input` — the PC input manager
+# `C_input` — the PC input manager
 
-**Created** 2026-08-31 22:48 +0200 · **Modified** 2026-11-04 09:26 +0100
+**Created** 2026-08-31 22:48 +0200 · **Modified** 2026-12-22 08:41 +0100
 
 The PC's keyboard / mouse / joystick binding layer, one file-scope object at **`0x006f92e0`**. It
 owns the 60 rebindable **actions** the Controls screen exposes, resolves them into two per-action
@@ -23,8 +23,8 @@ below are the project's.
 ## 1. Base field layout
 
 ```c
-typedef struct g_input {                              // 0xe8 bytes @ 0x006f92e0
-    /* +0x00 */ LS3D_engine *engine;                  // [H] g_engine: owns keyboard + mouse
+typedef struct C_input {                              // 0xe8 bytes @ 0x006f92e0
+    /* +0x00 */ IGraph *engine;                       // [H] g_engine: owns keyboard + mouse (structs/ls3d_engine.md)
     /* +0x04 */ std::vector<S_input_joy_state> joysticks; // [H] one 0x8c record per enumerated joystick (§2)
     /* +0x14 */ S_input_binding capture;              // [H] scratch record of the capture screen
     /* +0x20 */ uint8_t  keys[64];                    // [H] the keyboard scancodes any binding uses
@@ -36,7 +36,7 @@ typedef struct g_input {                              // 0xe8 bytes @ 0x006f92e0
     /* +0xbc */ std::vector<float> sampled_values;    // [H] per action, from the current state
     /* +0xcc */ std::vector<float> oneshot_values;    // [H] per action, edge / repeat gated
     /* +0xe0 */ uint64_t prev_key_mask;               // [H] last frame's 64-bit key mask
-} g_input;
+} C_input;
 ```
 
 **The size is bounded, not inferred.** `g_joy_device_list_cap` ends at `0x006f92dc` and
@@ -76,7 +76,7 @@ The contents are proven by the shipped strings that `input_binding_get_label` re
 
 | Kind | Code | What it is |
 |---|---|---|
-| 1 | DIK scancode | keyboard: `0x2a`/`0x36` Shift, `0x1d`/`0x9d` Ctrl, `0x38`/`0xb8` Alt, `0x01` Escape, `0x0e` Backspace, `0x1c` Return … |
+| 1 | DIK scancode (§2b) | keyboard: `0x2a`/`0x36` Shift, `0x1d`/`0x9d` Ctrl, `0x38`/`0xb8` Alt, `0x01` Escape, `0x0e` Backspace, `0x1c` Return … |
 | 2 | `1` / `2` / `4` | mouse button left / right / middle |
 | 2 | `0x100` / `0x200` / `0x300` | mouse axis X / Y / Z (wheel) |
 | 3 | `< 0x100` | joystick axis index 0..7, named by the device's vtable slot `0x5c` |
@@ -173,10 +173,10 @@ callers, and body reads of `input_ctor`, `input_set_binding`, `input_clear_bindi
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x00 | mode | H | `input_set_binding` (copies the caller's record), `input_capture_binding` | `input_update`, `input_set_binding` | §1a; see Open item 3 |
-| +0x04 | device_kind | H | `input_set_binding`, `input_capture_binding` | `input_update`, `input_set_binding`, `input_binding_get_label` | - |
-| +0x06 | code | H | `input_set_binding`, `input_capture_binding` | `input_update`, `input_set_binding`, `input_binding_get_label` | - |
-| +0x08 | device_index | H | `input_set_binding`, `input_capture_binding` | `input_update`, `input_set_binding`, `input_binding_get_label` | - |
+| +0x00 | mode | H | `input_set_binding` (copies the caller's record), `input_capture_binding`, `gui_key_capture_tick` | `input_update`, `input_set_binding`, `gui_key_capture_tick` | §1a; see Open item 3 |
+| +0x04 | device_kind | H | `input_set_binding`, `input_capture_binding` | `input_update`, `input_set_binding`, `input_binding_get_label`, `gui_key_capture_tick` | - |
+| +0x06 | code | H | `input_set_binding`, `input_capture_binding` | `input_update`, `input_set_binding`, `input_binding_get_label`, `gui_key_capture_tick` | - |
+| +0x08 | device_index | H | `input_set_binding`, `input_capture_binding` | `input_update`, `input_set_binding`, `input_binding_get_label`, `gui_key_capture_tick` | - |
 
 `input_get_binding` copies the whole record out for `force_feedback_manager_game_init` and
 `force_feedback_manager_create_effect`.
@@ -216,6 +216,41 @@ mouse button it is a rising-edge latch, for an axis it is the same analog value.
 bit 0, and callers characteristically take both tables, one call per selector. The 13 callsites of
 `input_get_action_values` are in `player_ai`, `gui_menu_execute_modal`, `race_game_loop`,
 `race_game_loop_net`, `program_process_command` and `engine_game_loop`.
+
+### 2b. `E_dik_code` — the keyboard scancodes
+
+A 4-byte enum with DirectInput's own names, one per key `input_binding_get_label` has a label for. It types the scancode
+parameter of the GUI's `Tick` and `Key` functions (`structs/gui_screen.md`, `structs/gui_widget.md`).
+`S_input_binding.code` keeps its integer type: it holds a scancode only while `device_kind` is 1.
+
+| Value | Name | Value | Name | Value | Name | Value | Name |
+|---|---|---|---|---|---|---|---|
+| `0x1` | `DIK_ESCAPE` | `0x1b` | `DIK_RBRACKET` | `0x35` | `DIK_SLASH` | `0x4f` | `DIK_NUMPAD1` |
+| `0x2` | `DIK_1` | `0x1c` | `DIK_RETURN` | `0x36` | `DIK_RSHIFT` | `0x50` | `DIK_NUMPAD2` |
+| `0x3` | `DIK_2` | `0x1d` | `DIK_LCONTROL` | `0x37` | `DIK_MULTIPLY` | `0x51` | `DIK_NUMPAD3` |
+| `0x4` | `DIK_3` | `0x1e` | `DIK_A` | `0x38` | `DIK_LMENU` | `0x52` | `DIK_NUMPAD0` |
+| `0x5` | `DIK_4` | `0x1f` | `DIK_S` | `0x39` | `DIK_SPACE` | `0x53` | `DIK_DECIMAL` |
+| `0x6` | `DIK_5` | `0x20` | `DIK_D` | `0x3a` | `DIK_CAPITAL` | `0x57` | `DIK_F11` |
+| `0x7` | `DIK_6` | `0x21` | `DIK_F` | `0x3b` | `DIK_F1` | `0x58` | `DIK_F12` |
+| `0x8` | `DIK_7` | `0x22` | `DIK_G` | `0x3c` | `DIK_F2` | `0x9c` | `DIK_NUMPADENTER` |
+| `0x9` | `DIK_8` | `0x23` | `DIK_H` | `0x3d` | `DIK_F3` | `0x9d` | `DIK_RCONTROL` |
+| `0xa` | `DIK_9` | `0x24` | `DIK_J` | `0x3e` | `DIK_F4` | `0xb5` | `DIK_DIVIDE` |
+| `0xb` | `DIK_0` | `0x25` | `DIK_K` | `0x3f` | `DIK_F5` | `0xb7` | `DIK_SYSRQ` |
+| `0xc` | `DIK_MINUS` | `0x26` | `DIK_L` | `0x40` | `DIK_F6` | `0xb8` | `DIK_RMENU` |
+| `0xd` | `DIK_EQUALS` | `0x27` | `DIK_SEMICOLON` | `0x41` | `DIK_F7` | `0xc5` | `DIK_PAUSE` |
+| `0xe` | `DIK_BACK` | `0x28` | `DIK_APOSTROPHE` | `0x42` | `DIK_F8` | `0xc7` | `DIK_HOME` |
+| `0xf` | `DIK_TAB` | `0x29` | `DIK_GRAVE` | `0x43` | `DIK_F9` | `0xc8` | `DIK_UP` |
+| `0x10` | `DIK_Q` | `0x2a` | `DIK_LSHIFT` | `0x44` | `DIK_F10` | `0xc9` | `DIK_PRIOR` |
+| `0x11` | `DIK_W` | `0x2b` | `DIK_BACKSLASH` | `0x45` | `DIK_NUMLOCK` | `0xcb` | `DIK_LEFT` |
+| `0x12` | `DIK_E` | `0x2c` | `DIK_Z` | `0x46` | `DIK_SCROLL` | `0xcd` | `DIK_RIGHT` |
+| `0x13` | `DIK_R` | `0x2d` | `DIK_X` | `0x47` | `DIK_NUMPAD7` | `0xcf` | `DIK_END` |
+| `0x14` | `DIK_T` | `0x2e` | `DIK_C` | `0x48` | `DIK_NUMPAD8` | `0xd0` | `DIK_DOWN` |
+| `0x15` | `DIK_Y` | `0x2f` | `DIK_V` | `0x49` | `DIK_NUMPAD9` | `0xd1` | `DIK_NEXT` |
+| `0x16` | `DIK_U` | `0x30` | `DIK_B` | `0x4a` | `DIK_SUBTRACT` | `0xd2` | `DIK_INSERT` |
+| `0x17` | `DIK_I` | `0x31` | `DIK_N` | `0x4b` | `DIK_NUMPAD4` | `0xd3` | `DIK_DELETE` |
+| `0x18` | `DIK_O` | `0x32` | `DIK_M` | `0x4c` | `DIK_NUMPAD5` | `0xdb` | `DIK_LWIN` |
+| `0x19` | `DIK_P` | `0x33` | `DIK_COMMA` | `0x4d` | `DIK_NUMPAD6` | `0xdc` | `DIK_RWIN` |
+| `0x1a` | `DIK_LBRACKET` | `0x34` | `DIK_PERIOD` | `0x4e` | `DIK_ADD` | `0xdd` | `DIK_APPS` |
 
 ## 3. Method family
 
@@ -303,6 +338,11 @@ device vtable slots it calls are `0x30` (an axis setup call from `input_set_bind
 `0x54` (copy the state block out), `0x58` (poll), `0x5c` / `0x64` / `0x6c` (axis / button / hat
 names). Keyboard and mouse go through the LS3D engine object at `+0x00` (§2 ¹).
 
+In game, the Windows keyboard state seen from the game thread does not follow every key:
+`GetKeyState(VK_SCROLL)`, polled once a frame from `game_tick`, kept its toggle bit unchanged
+when Scroll Lock was pressed, while `GetAsyncKeyState(VK_SCROLL)` saw every press and a game
+action bound to the same key worked (Open item 4).
+
 ## 6. PC vs PS2
 
 **No PS2 class corresponds method for method.** `g_input` is constructed by `Main.cpp`'s initializer
@@ -353,3 +393,6 @@ take the two value-table pointers directly, a factoring difference, not a missin
 3. **Binding mode 3.** For a joystick binding, `input_set_binding` passes flag 4 to the device's
    slot `0x30` when `mode` is 3 and the code is an axis; the modes the capture and the update
    handle are 0, 1 and 2, and no writer of 3 was located.
+4. **The Windows keyboard state (§5).** Why `GetKeyState`'s toggle bit does not change in game:
+   the engine's keyboard handling is in `ls3df.dll` and is not traced, so whether it takes the
+   keyboard in a mode that withholds the window's key messages is not established.

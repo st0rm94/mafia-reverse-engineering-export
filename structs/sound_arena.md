@@ -1,6 +1,6 @@
 # `soundArena` — the game-wide sound propagation ring
 
-**Created** 2026-07-16 20:47 +0200 · **Modified** 2026-11-08 22:21 +0100
+**Created** 2026-07-16 20:47 +0200 · **Modified** 2026-12-22 13:11 +0100
 
 The **producer half of the hearing sense**: one ring of live sounds embedded in the `C_game` object
 at `+0x2b3c`. Anything that makes a noise emits into it; every listening NPC is walked against it
@@ -26,7 +26,7 @@ else.
 
 ```c
 typedef struct soundArena {              // 0x208 bytes; at C_game + 0x2b3c
-    /* +0x000 */ sound_slot slots[16];   // [H] the live-sound ring, stride 0x20
+    /* +0x000 */ S_sound_slot slots[16];   // [H] the live-sound ring, stride 0x20
     /* +0x200 */ uint32_t   cursor;      // [H] the slot of the newest emission, mod 16
     /* +0x204 */ uint32_t   next_gc_at;  // [H] game-clock time of the next expiry sweep
 } soundArena;
@@ -46,17 +46,17 @@ The game clock it compares against is `C_game + 0x2b0c`, the same clock `ai_sens
 `sound_arena_update_entity_sound_contacts` callsites) or through `game_get_sound_arena`
 (`structs/game.md`).
 
-### 1a. `sound_slot` — one live sound
+### 1a. `S_sound_slot` — one live sound
 
 ```c
-typedef struct sound_slot {              // 0x20 bytes
+typedef struct S_sound_slot {              // 0x20 bytes
     /* +0x00 */ float    pos[3];         // [H] where the sound was emitted (x, y, z)
     /* +0x0c */ uint32_t type;           // [H] 1 = a step, 2 = gunfire (§4); 0 = free slot
     /* +0x10 */ uint32_t time;           // [H] emission time on the game clock
     /* +0x14 */ float    intensity;      // [H] the intensity at the source
     /* +0x18 */ float    range;          // [H] the distance at which the intensity reaches 0
     /* +0x1c */ C_actor *source;         // [H] the emitting actor
-} sound_slot;
+} S_sound_slot;
 ```
 
 A slot is keyed by `(type, source)`: a repeated emission from the same actor and type refreshes
@@ -73,7 +73,7 @@ other function addresses the arena's band.
 | +0x200 | cursor | H | `sound_arena_init` (0), `sound_arena_emit_sound` | `sound_arena_emit_sound` | advanced only when no live slot matches |
 | +0x204 | next_gc_at | H | `sound_arena_init` (0), `sound_arena_emit_sound` (clock + 2000) | `sound_arena_emit_sound` | the sweep runs at most once per 2000 ms |
 
-### 2a. `sound_slot`
+### 2a. `S_sound_slot`
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
@@ -119,7 +119,7 @@ builds.
 the constant 1.05 and the identical attenuation formula. Its callers are `entity_ai` (19 callsites)
 and `entity_action_tick` (1).
 
-³ A dead actor's sounds cannot outlive it; `entity_release_target` is the entity-level counterpart.
+³ A dead actor's sounds cannot outlive it; `entity_invalidate_actor` is the entity-level counterpart.
 
 ### 3d. Free helpers
 

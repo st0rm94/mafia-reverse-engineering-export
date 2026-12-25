@@ -1,10 +1,10 @@
 # Game loop — from the CRT entry point to player interaction
 
-**Created** 2026-07-19 11:24 +0200 · **Modified** 2026-11-01 19:11 +0100
+**Created** 2026-07-19 11:24 +0200 · **Modified** 2026-12-25 19:27 +0100
 
 Two nested loops run the whole game: `engine_main`, the outer menu / mission state machine, and
 `engine_game_loop`, the inner per-frame loop a mission runs inside. Every function named below has
-its definition in the annotated decomp under that name; `Game-ghidra.exe.functions.md` is the
+its definition in the decomp under that name; `Game-ghidra.exe.functions.md` is the
 registry that maps it to its VA.
 
 ## 1. Process entry → `engine_main` → `engine_game_loop`

@@ -1,11 +1,11 @@
 # `ai_loc` — the per-character navigation-locality cache
 
-**Created** 2026-07-30 12:49 +0200 · **Modified** 2026-11-15 23:55 +0100
+**Created** 2026-07-30 12:49 +0200 · **Modified** 2026-12-24 17:49 +0100
 
 An `ai_loc` answers one question for one character, cheaply and repeatedly: **"where am I in the
 navigation world, and what map geometry is around me?"** It caches the character's resolved
 `C_web_node` indices, the web connection its body is standing inside, and a short list of the
-`check_seg` **specials** (cover corners, frame-anchored obstacles) whose spheres contain it. Every field
+`check_seg` **specials** (cover corners, frame-anchored obstacles) of the segments it stands in. Every field
 is refreshed lazily, so the AI can ask those questions per frame without running a spatial search per
 frame.
 
@@ -38,21 +38,21 @@ The sole `ai_loc_update` callsite, inside `human_update`, loads the receiver as
 
 ```c
 typedef struct ai_loc {                       // 0x34 bytes, at C_human+0x724
-    /* +0x00 */ float    cached_pos[3];       // [H] the owner frame's origin at the last refresh
+    /* +0x00 */ S_vector cached_pos;          // [H] the owner frame's origin at the last refresh
     /* +0x0c */ uint32_t node_a;              // [H] resolved C_web_node array index
     /* +0x10 */ uint32_t node_b;              // [H] the connection's other node
     /* +0x14 */ uint32_t connection_idx;      // [H] index, among node_a's connections, of the corridor the owner stands inside; no reader (.text scan)
-    /* +0x18 */ uint32_t flags;               // [H] outcome of the last refresh (§2a)
+    /* +0x18 */ E_ai_loc_flags flags;         // [H] outcome of the last refresh (§2a)
     /* +0x1c */ uint32_t last_refresh_ms;     // [H] mission clock at the last refresh
     /* +0x20 */ uint8_t  stats_alloc;         // [H] allocator byte of the stats vector
     /* +0x24 */ ai_seg_stat *stats_begin;     // [H] first observed special
     /* +0x28 */ ai_seg_stat *stats_end;       // [H] one past the last observed special
     /* +0x2c */ ai_seg_stat *stats_cap;       // [H] end of the vector's storage
-    /* +0x30 */ C_actor *owner;               // [H] the character, set once by ai_loc_init
+    /* +0x30 */ C_human *owner;               // [H] the character, set once by ai_loc_init
 } ai_loc;
 ```
 
-**Why `cached_pos` has three entries.** x, y, z of the owner frame's origin. `node_a` and `node_b` hold
+**`cached_pos` is an `S_vector`**: x, y, z of the owner frame's origin (§2). `node_a` and `node_b` hold
 `C_web_node` **array indices**, not the stable node ids at `web_node+0x0e` (`structs/web_node.md`);
 `web_path_find_node_id` is the converter.
 
@@ -60,7 +60,7 @@ typedef struct ai_loc {                       // 0x34 bytes, at C_human+0x724
 
 ```c
 typedef struct ai_seg_stat {                  // 0x10 bytes, the vector's stride
-    /* +0x00 */ uint32_t type;                // [H] the special's check_seg type code; no reader (.text scan)
+    /* +0x00 */ E_check_seg_type type;        // [H] the special's check_seg type code; only moved with its record (.text scan)
     /* +0x04 */ uint32_t last_seen_ms;        // [H] mission clock of the last observation
     /* +0x08 */ uint32_t hit_count;           // [H] how many observations this record has had; read only by its own increment
     /* +0x0c */ void    *payload;             // [H] the special's payload pointer, the record key
@@ -86,9 +86,9 @@ directly. The record is reached through a walking pointer, so its cells come fro
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x0 | cached_pos | H | `ai_loc_init`, `ai_loc_update` | `ai_loc_update` | the move test compares against it |
+| +0x0 | cached_pos | H | `ai_loc_init`, `ai_loc_update` | `ai_loc_update` | the move test compares against it. An `S_vector`: `ai_loc_update` stores all three components from the one frame-origin vector it has just read, and its squared-distance test reads all three |
 | +0xc | node_a | H | `ai_wayfind_get_node_for_position` (through the pointer `ai_loc_update` passes) | `ai_loc_update`, `ai_wayfind_plan_directed_route_v3` | an array index, or `0xffffffff` when no node was found |
-| +0x10 | node_b | H | `ai_loc_update` | `ai_loc_update`, `ai_wayfind_plan_directed_route_v3` | valid only with flag `0x10` |
+| +0x10 | node_b | H | `ai_loc_update` | `ai_loc_update`, `ai_wayfind_plan_directed_route_v3` | valid only with `AI_LOC_IN_CORRIDOR` |
 | +0x14 | connection_idx | H | `ai_loc_update` | - | the loop index of the corridor walk over `node_a`'s connections, stored when `ai_path_is_pos_in_connection_corridor` accepts one; no access to `C_human+0x738` with a human base, so no reader (`.text scan`) |
 | +0x18 | flags | H | `ai_loc_init`, `ai_loc_update` | `ai_loc_update`, `ai_wayfind_plan_directed_route_v3` | §2a |
 | +0x1c | last_refresh_ms | H | `ai_loc_init`, `ai_loc_update` | `ai_loc_update` | - |
@@ -96,16 +96,24 @@ directly. The record is reached through a walking pointer, so its cells come fro
 | +0x24 | stats_begin | H | `ai_loc_add_or_refresh_seg_stat`, `human_ctor`, `human_dtor` | `ai_loc_add_or_refresh_seg_stat`, `ai_loc_prune_stale_seg_stats`, `human_dtor` | - |
 | +0x28 | stats_end | H | `ai_loc_add_or_refresh_seg_stat`, `ai_loc_prune_stale_seg_stats`, `human_ctor`, `human_dtor` | `ai_loc_add_or_refresh_seg_stat`, `ai_loc_prune_stale_seg_stats` | count = (end - begin) >> 4 |
 | +0x2c | stats_cap | H | `ai_loc_add_or_refresh_seg_stat`, `human_ctor`, `human_dtor` | `ai_loc_add_or_refresh_seg_stat` | - |
-| +0x30 | owner | H | `ai_loc_init` | `ai_loc_update` | typed `C_actor` by the signature, every caller is a `C_human` |
+| +0x30 | owner | H | `ai_loc_init` | `ai_loc_update` | `C_human *`: every caller passes a `C_human`, and `ai_loc_update` reads the owner's `+0x98`, the `C_human` vehicle link (`structs/human.md`), with no kind check |
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x0 | type | H | `ai_loc_add_or_refresh_seg_stat` | - | the special's `check_seg` type code 1 / 2 / 4 / 8, the first value `check_seg_get_special` returns; no reader: the vector has no user outside the class (`.text scan`, §4) |
-| +0x4 | last_seen_ms | H | `ai_loc_add_or_refresh_seg_stat` | `ai_loc_prune_stale_seg_stats` | - |
-| +0x8 | hit_count | H | `ai_loc_add_or_refresh_seg_stat` | `ai_loc_add_or_refresh_seg_stat` | starts at 1; only its own increment reads it |
-| +0xc | payload | H | `ai_loc_add_or_refresh_seg_stat` | `ai_loc_add_or_refresh_seg_stat` | the record key |
+| +0x0 | type | H | `ai_loc_add_or_refresh_seg_stat`, `ai_loc_prune_stale_seg_stats` | `ai_loc_prune_stale_seg_stats` | the special's `check_seg` type code 1 / 2 / 4 / 8, the first value `check_seg_get_special` returns; read only to move the record down: the vector has no user outside the class (`.text scan`, §4) |
+| +0x4 | last_seen_ms | H | `ai_loc_add_or_refresh_seg_stat`, `ai_loc_prune_stale_seg_stats` | `ai_loc_prune_stale_seg_stats` | - |
+| +0x8 | hit_count | H | `ai_loc_add_or_refresh_seg_stat`, `ai_loc_prune_stale_seg_stats` | `ai_loc_add_or_refresh_seg_stat`, `ai_loc_prune_stale_seg_stats` | starts at 1; read only by its own increment and to move the record down |
+| +0xc | payload | H | `ai_loc_add_or_refresh_seg_stat` | `ai_loc_add_or_refresh_seg_stat`, `ai_loc_prune_stale_seg_stats` | the record key |
 
-### 2a. `flags` — what the last refresh found
+### 2a. `E_ai_loc_flags` — `flags`, what the last refresh found
+
+A 4-byte flag enum; the names are this project's.
+
+| Bit | Name | Meaning |
+|---|---|---|
+| `0x01` | `AI_LOC_REFRESHED` | the record holds a result; the only bit the throttle tests |
+| `0x02` | `AI_LOC_OUTSIDE` | outside every node's radius and every connection corridor; no reader |
+| `0x10` | `AI_LOC_IN_CORRIDOR` | inside a connection corridor, `node_b` and `connection_idx` are valid |
 
 `ai_loc_update` zeroes the word, then stores exactly one of `1`, `| 0x11` or `| 3`. The two-way split comes
 from the status `ai_wayfind_get_node_for_position` returns (`structs/ai_wayfind.md` §4c): bit 0 set means
@@ -118,8 +126,7 @@ the position lies inside no node's radius, so the walk over the node's connectio
 | `3` | refreshed; outside every node's radius and every connection corridor | status bit 0 set, the corridor walk found nothing |
 | `0x11` | refreshed; inside a connection corridor, so `node_b` and `connection_idx` are valid | `ai_path_is_pos_in_connection_corridor` returned true |
 
-Bit `0x01` is therefore "refreshed", the only bit the throttle tests. `ai_wayfind_plan_directed_route_v3`
-reads bit `0x10` to choose between `node_b` and `node_a`.
+`ai_wayfind_plan_directed_route_v3` reads `AI_LOC_IN_CORRIDOR` to choose between `node_b` and `node_a`.
 
 ## 3. Method family
 
@@ -156,15 +163,17 @@ The body is a chain of cheap exits before any spatial work:
    refreshes **only while the character is on foot**.
 2. **Bail:** if the mission has no navigation web (`*(g_act_mission+0x2c) + 0x0c == 0`), clear `flags` and
    return.
-3. **Throttle:** take the owner frame's origin. Refresh only when bit `0x01` of `flags` is clear, **or** when
+3. **Throttle:** take the owner frame's origin. Refresh only when `AI_LOC_REFRESHED` is clear, **or** when
    the owner has moved at least 2 units (4.0 squared) from `cached_pos` **and** 5000 ms have elapsed since
    `last_refresh_ms`. Both conditions must hold: a `jb` at `0x0048e8c8` skips the refresh on a young stamp
    after the distance test has passed. The mission clock is `*(g_act_mission+0x24) + 0x2b0c`.
 4. **Resolve:** `ai_wayfind_get_node_for_position` writes `node_a` and a status word; on status bit 0 walk
    the node's connections with `ai_path_is_pos_in_connection_corridor` (§2a).
 5. **Rebuild the specials list:** for every `check_seg` segment whose node-index list contains `node_a`, or
-   `node_b` under flag `0x10` (`check_seg_has_index`), test each special with
-   `check_seg_is_pos_in_any_special` and pass the survivors to `ai_loc_add_or_refresh_seg_stat`.
+   `node_b` under `AI_LOC_IN_CORRIDOR` (`check_seg_has_index`), walk its specials. The test
+   `check_seg_is_pos_in_any_special` gets the segment, not the special, so a position inside one special
+   passes **every** special of that segment to `ai_loc_add_or_refresh_seg_stat`, a position inside none passes
+   no special.
 6. **Expire:** `ai_loc_prune_stale_seg_stats`.
 
 The class is found through the consumers of `check_seg_get_special`: there are seven, six of them
@@ -191,7 +200,8 @@ consumed by nothing.
   The head band is shifted by exactly one float and the tail band has zero delta, the same band-wise
   pattern as `check_seg`. Rebasing a single offset across builds produces nonsense; use the table.
 - **Owner offset: PC `C_human+0x724` ↔ PS2 `+0x780`** (delta `0x5c`); PS2 reads it from
-  `Init__6ai_locFP7C_actor(iVar2 + 0x780, iVar2)`.
+  `Init__6ai_locFP7C_actor(iVar2 + 0x780, iVar2)`. The PS2 parameter is `C_actor *`; the PC field is
+  `C_human *` because every caller passes a `C_human` and the update reads its vehicle link (§2).
 - **Current vehicle:** PC `entity+0x98` ↔ PS2 `entity+0x224`. **Frame field** in `Init`: PC `+0x68` ↔ PS2
   `+0x70`. **Node arithmetic:** PC `/0x1e` ↔ PS2 `>>5`. **Mission clock:** PC
   `*(g_act_mission+0x24) + 0x2b0c` ↔ PS2 `*(act_mission+0x20) + 0xe54`.

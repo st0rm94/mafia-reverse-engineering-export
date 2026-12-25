@@ -1,6 +1,6 @@
 # The racing front-end screens — `g_m_race.cpp`
 
-**Created** 2026-08-24 11:05 +0200 · **Modified** 2026-11-09 15:07 +0100
+**Created** 2026-08-24 11:05 +0200 · **Modified** 2026-12-03 23:23 +0100
 
 The single-player racing menus: 14 `GM_Menu` subclasses in one translation unit, each with a shipped
 `menu.def` design of its own (§4). Retail removes the door to them, and mission 6 still runs a race
@@ -26,7 +26,7 @@ Every screen inherits the `GM_Menu` layout, `0x48` bytes (`structs/gui_screen.md
 ### 1a. `GM_SelectInRound` — `gui_race_round_select_`
 
 ```c
-typedef struct GM_SelectInRound {                  // 0x4c bytes; the base GM_Menu is 0x48 bytes
+typedef struct GM_SelectInRound {                  // : GM_Menu, 0x4c bytes; base 0x48 bytes
     /* +0x48 */ void * rounds;                     // [H] the round vector the ctor receives: `C_championship+0xac`; begin at its `+0x04`, end at `+0x08`
 } GM_SelectInRound;
 ```
@@ -34,7 +34,7 @@ typedef struct GM_SelectInRound {                  // 0x4c bytes; the base GM_Me
 ### 1b. `GM_ChampionshipRace` — `gui_race_champ_launch_`
 
 ```c
-typedef struct GM_ChampionshipRace {                  // 0x4c bytes; the base GM_Menu is 0x48 bytes
+typedef struct GM_ChampionshipRace {                  // : GM_Menu, 0x4c bytes; base 0x48 bytes
     /* +0x48 */ uint32_t chosen_car;               // [H] the packed car id; seeded from `g_racing+0x64`, written by the garage chain through its out pointer
 } GM_ChampionshipRace;
 ```
@@ -42,10 +42,10 @@ typedef struct GM_ChampionshipRace {                  // 0x4c bytes; the base GM
 ### 1c. `GM_ChampionshipResults` — `gui_race_champ_results_`
 
 ```c
-typedef struct GM_ChampionshipResults {                  // 0xd4 bytes; the base GM_Menu is 0x48 bytes
+typedef struct GM_ChampionshipResults {                  // : GM_Menu, 0xd4 bytes; base 0x48 bytes
     /* +0x48 */ uint32_t elapsed_ms;               // [H] time counted towards `period_ms`; the 15 s countdown prints from it
     /* +0x4c */ uint32_t period_ms;                // [H] the auto-continue period: 200 from the ctor's first store, 0 after the build, 15000 in the tick
-    /* +0x50 */ char countdown_text[0x84];         // [H] the formatted countdown string, shown in widget `0x78`
+    /* +0x50 */ char countdown_text[132];          // [H] the formatted countdown string, shown in widget `0x78`
 } GM_ChampionshipResults;
 ```
 
@@ -54,9 +54,9 @@ typedef struct GM_ChampionshipResults {                  // 0xd4 bytes; the base
 ### 1d. `GM_SingleRace` — `gui_race_setup_`
 
 ```c
-typedef struct GM_SingleRace {                  // 0x8c bytes; the base GM_Menu is 0x48 bytes
+typedef struct GM_SingleRace {                  // : GM_Menu, 0x8c bytes; base 0x48 bytes
     /* +0x48 */ uint32_t chosen_car;               // [H] the packed car id; seeded from `g_racing+0x64`, written by the garage chain through its out pointer
-    /* +0x4c */ char circuit_bitmap_name[0x40];    // [H] the `circuit%d.bmp` name widget `100` points at
+    /* +0x4c */ char circuit_bitmap_name[64];      // [H] the `circuit%d.bmp` name widget `100` points at
 } GM_SingleRace;
 ```
 
@@ -65,9 +65,9 @@ typedef struct GM_SingleRace {                  // 0x8c bytes; the base GM_Menu 
 ### 1e. `GM_SelectCircuit` — `gui_race_circuit_select_`
 
 ```c
-typedef struct GM_SelectCircuit {                  // 0x90 bytes; the base GM_Menu is 0x48 bytes
+typedef struct GM_SelectCircuit {                  // : GM_Menu, 0x90 bytes; base 0x48 bytes
     /* +0x48 */ void * circuits;                   // [H] the circuit vector the ctor receives; begin at its `+0x04`, end at `+0x08`
-    /* +0x4c */ char circuit_bitmap_name[0x40];    // [H] the `circuit%d.bmp` name widget `1000` points at
+    /* +0x4c */ char circuit_bitmap_name[64];      // [H] the `circuit%d.bmp` name widget `1000` points at
     /* +0x8c */ uint32_t focused_row;              // [H] the row last previewed; a change of the focused id redraws the bitmap
 } GM_SelectCircuit;
 ```
@@ -77,7 +77,7 @@ typedef struct GM_SelectCircuit {                  // 0x90 bytes; the base GM_Me
 ### 1f. `GM_SelectOpponents` — `gui_race_opponents_`
 
 ```c
-typedef struct GM_SelectOpponents {                  // 0x98 bytes; the base GM_Menu is 0x48 bytes
+typedef struct GM_SelectOpponents {                  // : GM_Menu, 0x98 bytes; base 0x48 bytes
     /* +0x48 */ uint32_t opponent_cars[20];        // [H] one packed car id per opponent row; widget id = 100 + index
 } GM_SelectOpponents;
 ```
@@ -87,7 +87,7 @@ typedef struct GM_SelectOpponents {                  // 0x98 bytes; the base GM_
 ### 1g. `GM_SelectCarManufacturer` — `gui_race_car_maker_`
 
 ```c
-typedef struct GM_SelectCarManufacturer {                  // 0x54 bytes; the base GM_Menu is 0x48 bytes
+typedef struct GM_SelectCarManufacturer {                  // : GM_Menu, 0x54 bytes; base 0x48 bytes
     /* +0x48 */ uint32_t * out_car;                // [H] where the accepted car id goes: the opening screen's field
     /* +0x4c */ uint32_t chosen_car;               // [H] the model screen's result, through the out pointer the tick hands down
     /* +0x50 */ uint32_t race_mask;                // [H] the car mask the opener passes; -1 selects `loadsave_race_cars_get_enabled`
@@ -97,7 +97,7 @@ typedef struct GM_SelectCarManufacturer {                  // 0x54 bytes; the ba
 ### 1h. `GM_SelectCarModel` — `gui_race_car_model_`
 
 ```c
-typedef struct GM_SelectCarModel {                  // 0x70 bytes; the base GM_Menu is 0x48 bytes
+typedef struct GM_SelectCarModel {                  // : GM_Menu, 0x70 bytes; base 0x48 bytes
     /* +0x48 */ uint32_t maker_index;              // [M] the manufacturer's index, row id minus 100; stored and never read, the ctor uses its parameter
     /* +0x4c */ uint32_t * out_car;                // [H] where the accepted car id goes: the maker screen's `chosen_car`
     /* +0x50 */ uint32_t chosen_car;               // [H] the colour screen's result, through the out pointer the tick hands down
@@ -116,7 +116,7 @@ typedef struct GM_SelectCarModel {                  // 0x70 bytes; the base GM_M
 ### 1i. `GM_SelectCarModification` — `gui_race_car_color_`
 
 ```c
-typedef struct GM_SelectCarModification {                  // 0x58 bytes; the base GM_Menu is 0x48 bytes
+typedef struct GM_SelectCarModification {                  // : GM_Menu, 0x58 bytes; base 0x48 bytes
     /* +0x48 */ uint32_t car;                      // [H] the packed car id being modified; a picked row repacks the colour index into it
     /* +0x4c */ uint32_t * out_car;                // [H] where the accepted car id goes: the model screen's `chosen_car`
     /* +0x50 */ uint32_t unused_50[2];             // [U] no access; no reader (class census)
@@ -128,7 +128,7 @@ The caller allocates `0x58`, so `unused_50` runs to the object's end.
 ### 1j. `GM_SingleRaceSecond` — `gui_race_launch_`
 
 ```c
-typedef struct GM_SingleRaceSecond {                  // 0x4c bytes; the base GM_Menu is 0x48 bytes
+typedef struct GM_SingleRaceSecond {                  // : GM_Menu, 0x4c bytes; base 0x48 bytes
     /* +0x48 */ uint32_t chosen_car;               // [H] the packed car id; seeded from `g_racing+0x64`, written by the garage chain through its out pointer
 } GM_SingleRaceSecond;
 ```
@@ -136,10 +136,10 @@ typedef struct GM_SingleRaceSecond {                  // 0x4c bytes; the base GM
 ### 1k. `GM_SingleRaceResults` — `gui_race_results_`
 
 ```c
-typedef struct GM_SingleRaceResults {                  // 0xd4 bytes; the base GM_Menu is 0x48 bytes
+typedef struct GM_SingleRaceResults {                  // : GM_Menu, 0xd4 bytes; base 0x48 bytes
     /* +0x48 */ uint32_t elapsed_ms;               // [H] time counted towards `period_ms`; the 15 s countdown prints from it
     /* +0x4c */ uint32_t period_ms;                // [H] the auto-continue period: 200 from the ctor's first store, 0 after the build, 15000 in the tick
-    /* +0x50 */ char countdown_text[0x84];         // [H] the formatted countdown string, shown in widget `0x78`
+    /* +0x50 */ char countdown_text[132];          // [H] the formatted countdown string, shown in widget `0x78`
 } GM_SingleRaceResults;
 ```
 

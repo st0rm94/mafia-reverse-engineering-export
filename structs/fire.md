@@ -1,6 +1,6 @@
 # `C_fire` — the timed fire effect
 
-**Created** 2026-09-04 00:21 +0200 · **Modified** 2026-10-30 20:21 +0100
+**Created** 2026-09-04 00:21 +0200 · **Modified** 2026-11-17 22:38 +0100
 
 A self-retiring fire: a particle effect plus, above a lifetime threshold, a looping sound,
 both bound to a parent `I3D_frame`. While it burns it hurts whatever stands in it, and it counts
@@ -25,14 +25,14 @@ its own lifetime down and tears itself down when it expires. All four methods ar
 typedef struct C_fire {
     /* +0x00 */ S_vector    pos;             // [H] position, in the parent frame's space when there is one
     /* +0x0c */ I3D_frame  *parent;          // [H] the frame the particle and sound bind to
-    /* +0x10 */ int         lifetime_ms;     // [H] counted down by fire_tick; < 0 = expired
+    /* +0x10 */ int32_t     lifetime_ms;     // [H] counted down by fire_tick; < 0 = expired
     /* +0x14 */ float       radius_sq;       // [H] fire_init stores radius * radius
     /* +0x18 */ float       damage_rate;     // [H] damage per second of remaining lifetime
-    /* +0x1c */ uint        pulse_accum_ms;  // [H] accumulates dt; reduced by the period on each pulse
-    /* +0x20 */ uint        pulse_period_ms; // [H] ctor 200; fire_init rand_range(100) + 450
+    /* +0x1c */ uint32_t    pulse_accum_ms;  // [H] accumulates dt; reduced by the period on each pulse
+    /* +0x20 */ uint32_t    pulse_period_ms; // [H] ctor 200; fire_init rand_range(100) + 450
     /* +0x24 */ I3D_sound  *sound;           // [H] driver object type 4, only at 2000 ms or more
     /* +0x28 */ char        deals_damage;    // [H] the damage pulses run only while set
-    /* +0x2c */ int         particle_id;     // [H] particle effect type 0x15; negative = none
+    /* +0x2c */ int32_t     particle_id;     // [H] particle effect type 0x15; negative = none
 } C_fire;
 ```
 

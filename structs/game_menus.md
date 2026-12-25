@@ -1,6 +1,6 @@
 # `game_menus` — the in-game and front-end SCREEN translation unit
 
-**Created** 2026-08-25 17:18 +0200 · **Modified** 2026-11-16 10:49 +0100
+**Created** 2026-08-25 17:18 +0200 · **Modified** 2026-12-25 19:27 +0100
 
 The unit that follows `g_menu.cpp` holds the **screens** the GUI framework exists to run: the main menu, the in-game menu and its racing variant, options and controls, the three player-profile screens, load game, free ride, the three modal boxes, game over, and the loading-progress screen.
 
@@ -24,7 +24,7 @@ Every screen inherits the `GM_Menu` layout, `0x48` bytes (`structs/gui_screen.md
 ### 1a. the combo drop-down — `gui_combo_dropdown_`
 
 ```c
-typedef struct S_gui_combo_dropdown {                  // 0x50 bytes; the base GM_Menu is 0x48 bytes
+typedef struct S_gui_combo_dropdown {                  // : GM_Menu, 0x50 bytes; base 0x48 bytes
     /* +0x48 */ uint32_t * out_picked_id;          // [H] where the picked row id goes; the ctor compares it with each row to find the current one
     /* +0x4c */ S_gui_option_list * options;       // [H] the rows to list, `structs/multiplayer.md` §1d; cleared when empty, which every tick path tests
 } S_gui_combo_dropdown;
@@ -33,7 +33,7 @@ typedef struct S_gui_combo_dropdown {                  // 0x50 bytes; the base G
 ### 1b. the controls page — `gui_options_controls_`
 
 ```c
-typedef struct S_gui_options_controls {                  // 0x4c bytes; the base GM_Menu is 0x48 bytes
+typedef struct S_gui_options_controls {                  // : GM_Menu, 0x4c bytes; base 0x48 bytes
     /* +0x48 */ uint32_t device_page;              // [H] the shown input device: 0 keyboard, 1 mouse, other joystick; picks the design gate 1 / 2 / 4
 } S_gui_options_controls;
 ```
@@ -41,7 +41,7 @@ typedef struct S_gui_options_controls {                  // 0x4c bytes; the base
 ### 1c. key capture — `gui_key_capture_`
 
 ```c
-typedef struct S_gui_key_capture {                  // 0x50 bytes; the base GM_Menu is 0x48 bytes
+typedef struct S_gui_key_capture {                  // : GM_Menu, 0x50 bytes; base 0x48 bytes
     /* +0x48 */ uint32_t binding_slot;             // [H] the index into `g_key_binding_table`
     /* +0x4c */ uint8_t axis_only;                 // [H] 1 on the two Aiming rows: the capture accepts analog axes only (§2c)
 } S_gui_key_capture;
@@ -50,20 +50,18 @@ typedef struct S_gui_key_capture {                  // 0x50 bytes; the base GM_M
 ### 1d. the key conflict box — `gui_key_conflict_`
 
 ```c
-typedef struct S_gui_key_conflict {                  // 0x5c bytes; the base GM_Menu is 0x48 bytes
+typedef struct S_gui_key_conflict {                  // : GM_Menu, 0x5c bytes; base 0x48 bytes
     /* +0x48 */ uint32_t binding_slot;             // [H] the index into `g_key_binding_table`
     /* +0x4c */ uint8_t axis_only;                 // [H] the capture screen's flag; stored, no reader (class census)
-    /* +0x50 */ uint32_t captured_mode;            // [H] the binding's `mode`; the tick rewrites it for the paired axis codes
-    /* +0x54 */ uint32_t captured_device_kind;     // [H] the binding's `device_kind`
-    /* +0x58 */ uint32_t captured_device_index;    // [H] the binding's `device_index`
+    /* +0x50 */ S_key_binding captured;             // [H] the binding to assign; the tick rewrites its `mode` for the paired axis codes
 } S_gui_key_conflict;
 ```
 
 ### 1e. the inventory screen — `gui_inventory_`
 
 ```c
-typedef struct S_gui_inventory {                  // 0x850 bytes; the base GM_Menu is 0x48 bytes
-    /* +0x48 */ char row_labels[32][0x40];         // [H] row label strings; a permanent row of id `0x100 + i` uses entry i
+typedef struct S_gui_inventory {                  // : GM_Menu, 0x850 bytes; base 0x48 bytes
+    /* +0x48 */ char row_labels[32][64];           // [H] row label strings; a permanent row of id `0x100 + i` uses entry i
     /* +0x848 */ G_Inventory * inventory;           // [H] the `G_Inventory` shown: `human+0x480`
     /* +0x84c */ void * removed_items;              // [H] the caller's stack vector that receives removed items; second argument of `inventory_remove_item_by_id` and third of `inventory_select_slot`
 } S_gui_inventory;
@@ -74,13 +72,13 @@ typedef struct S_gui_inventory {                  // 0x850 bytes; the base GM_Me
 ### 1f. the action menu — `gui_action_menu_`
 
 ```c
-typedef struct S_gui_action_menu {                  // 0x106c bytes; the base GM_Menu is 0x48 bytes
-    /* +0x48 */ char row_labels[64][0x40];         // [H] the `%d) %s` string per option row, numbered from 1
+typedef struct S_gui_action_menu {                  // : GM_Menu, 0x106c bytes; base 0x48 bytes
+    /* +0x48 */ char row_labels[64][64];           // [H] the `%d) %s` string per option row, numbered from 1
     /* +0x1048 */ G_Inventory * inventory;           // [H] the `G_Inventory`: `human+0x480`
     /* +0x104c */ void * npcs;                       // [H] the caller's NPC vector, walked for their inventories
     /* +0x1050 */ void * world_items;                // [H] the caller's world-item vector
-    /* +0x1054 */ void * taken_world_items;          // [H] the caller's list of taken world items
-    /* +0x1058 */ void * taken_npc_items;            // [H] the caller's list of items taken from an NPC
+    /* +0x1054 */ void * dropped_items;              // [H] the caller's list of the items the player gives up; `human_drop_out_items` drops it after the menu
+    /* +0x1058 */ void * taken_items;                // [H] the caller's list of the world items the player took
     /* +0x105c */ uint8_t options_allocator;         // [H] the options vector's empty allocator byte; no reader
     /* +0x1060 */ void ** options_begin;             // [H] the gathered options; a row indexes it by id minus `0x100`
     /* +0x1064 */ void ** options_end;               // [H] one past the last option; one option left makes the tick auto-take it
@@ -93,9 +91,9 @@ typedef struct S_gui_action_menu {                  // 0x106c bytes; the base GM
 ### 1g. the profile select screen — `gui_profile_select_`
 
 ```c
-typedef struct S_gui_profile_select {                  // 0x6c bytes; the base GM_Menu is 0x48 bytes
+typedef struct S_gui_profile_select {                  // : GM_Menu, 0x6c bytes; base 0x48 bytes
     /* +0x48 */ uint32_t pending_action;           // [H] 0 none, 1 open the name box, 2 open the delete screen, 3 raise the exists box; the next tick acts on it
-    /* +0x4c */ char new_profile_name[0x20];       // [H] seeded with textdb `0x84` "Default"; the name box edits it, `loadsave_profile_create` reads it
+    /* +0x4c */ char new_profile_name[32];         // [H] seeded with textdb `0x84` "Default"; the name box edits it, `loadsave_profile_create` reads it
 } S_gui_profile_select;
 ```
 
@@ -104,7 +102,7 @@ typedef struct S_gui_profile_select {                  // 0x6c bytes; the base G
 ### 1h. the name box — `gui_profile_create_`
 
 ```c
-typedef struct S_gui_profile_create {                  // 0x4c bytes; the base GM_Menu is 0x48 bytes
+typedef struct S_gui_profile_create {                  // : GM_Menu, 0x4c bytes; base 0x48 bytes
     /* +0x48 */ char * name;                       // [H] the caller's `new_profile_name`
 } S_gui_profile_create;
 ```
@@ -112,9 +110,9 @@ typedef struct S_gui_profile_create {                  // 0x4c bytes; the base G
 ### 1i. load game — `gui_load_game_`
 
 ```c
-typedef struct S_gui_load_game {                  // 0x28c bytes; the base GM_Menu is 0x48 bytes
-    /* +0x48 */ char total_text[0x100];            // [H] "Total Saved Games: %d", component 10
-    /* +0x148 */ char details_text[0x100];          // [H] textdb `0xaf`, health, save time and play time, component `0x3f2`
+typedef struct S_gui_load_game {                  // : GM_Menu, 0x28c bytes; base 0x48 bytes
+    /* +0x48 */ char total_text[256];              // [H] "Total Saved Games: %d", component 10
+    /* +0x148 */ char details_text[256];            // [H] textdb `0xaf`, health, save time and play time, component `0x3f2`
     /* +0x248 */ S_savegame_head head;              // [H] the slot's `0x18`-byte header, `structs/loadsave.md` §1
     /* +0x260 */ S_savegame_info info;              // [H] the slot's `0x20`-byte info block, `structs/loadsave.md` §1g
     /* +0x280 */ uint32_t preview_delay_frames;     // [H] 3 after each load; the tick waits this many frames on a newly focused row
@@ -128,7 +126,7 @@ typedef struct S_gui_load_game {                  // 0x28c bytes; the base GM_Me
 ### 1j. free ride — `gui_free_ride_`
 
 ```c
-typedef struct S_gui_free_ride {                  // 0x50 bytes; the base GM_Menu is 0x48 bytes
+typedef struct S_gui_free_ride {                  // : GM_Menu, 0x50 bytes; base 0x48 bytes
     /* +0x48 */ uint32_t mode;                     // [H] the free-ride mode, `0x1c`..`0x20`; seeded `0x1c`, the mode picker's result lands here
     /* +0x4c */ uint32_t chosen_car;               // [H] the packed car id; seeded `0x17`, written by the garage chain through its out pointer
 } S_gui_free_ride;
@@ -137,7 +135,7 @@ typedef struct S_gui_free_ride {                  // 0x50 bytes; the base GM_Men
 ### 1k. the district picker — `gui_free_ride_location_`
 
 ```c
-typedef struct S_gui_free_ride_location {                  // 0x4c bytes; the base GM_Menu is 0x48 bytes
+typedef struct S_gui_free_ride_location {                  // : GM_Menu, 0x4c bytes; base 0x48 bytes
     /* +0x48 */ uint32_t mode;                     // [H] the free-ride mode; above `0x1e` the ctor relabels the rows for the countryside
 } S_gui_free_ride_location;
 ```
@@ -145,7 +143,7 @@ typedef struct S_gui_free_ride_location {                  // 0x4c bytes; the ba
 ### 1l. the session browser — `gui_session_list_`
 
 ```c
-typedef struct S_gui_session_list {                  // 0x4c bytes; the base GM_Menu is 0x48 bytes
+typedef struct S_gui_session_list {                  // : GM_Menu, 0x4c bytes; base 0x48 bytes
     /* +0x48 */ uint32_t refresh_ms;               // [H] countdown from the ctor's argument, 2000; at the end the tick closes with `0x41`
 } S_gui_session_list;
 ```
@@ -153,8 +151,8 @@ typedef struct S_gui_session_list {                  // 0x4c bytes; the base GM_
 ### 1m. the gun shop — `gui_gun_shop_`
 
 ```c
-typedef struct S_gui_gun_shop {                  // 0xc54 bytes; the base GM_Menu is 0x48 bytes
-    /* +0x48 */ char row_labels[32][0x40];         // [H] row label strings; a carried slot of id `0x100 + i` uses entry i
+typedef struct S_gui_gun_shop {                  // : GM_Menu, 0xc54 bytes; base 0x48 bytes
+    /* +0x48 */ char row_labels[32][64];           // [H] row label strings; a carried slot of id `0x100 + i` uses entry i
     /* +0x848 */ G_Inventory * inventory;           // [H] the `G_Inventory`: the script's actor `+0x480`
     /* +0x84c */ uint32_t unused_84c;               // [U] no access; no reader (class census)
     /* +0x850 */ uint32_t catalogue[256];           // [H] the ids of `g_game_item_table` whose flags lack `0x800000`, ascending from 2
@@ -167,7 +165,7 @@ typedef struct S_gui_gun_shop {                  // 0xc54 bytes; the base GM_Men
 ### 1n. loading progress — `gui_load_progress_`
 
 ```c
-typedef struct S_gui_load_progress {                  // 0x50 bytes; the base GM_Menu is 0x48 bytes
+typedef struct S_gui_load_progress {                  // : GM_Menu, 0x50 bytes; base 0x48 bytes
     /* +0x48 */ float mission_open_share;          // [H] the bar's split, the ctor's argument: 0 or `0x3f333333` = 0.7 at its two callers
     /* +0x4c */ uint32_t unused_4c;                 // [U] no access; no reader (class census)
 } S_gui_load_progress;
@@ -178,7 +176,7 @@ The callers allocate `0x50` bytes; no function touches `unused_4c`.
 ### 1o. the scenario picker — `gui_free_ride_mode_`
 
 ```c
-typedef struct S_gui_free_ride_mode {                  // 0x4c bytes; the base GM_Menu is 0x48 bytes
+typedef struct S_gui_free_ride_mode {                  // : GM_Menu, 0x4c bytes; base 0x48 bytes
     /* +0x48 */ uint32_t focused_row;              // [H] the row whose preview is shown; seeded 401
 } S_gui_free_ride_mode;
 ```
@@ -213,9 +211,7 @@ Cells come from a census of each screen's `this` accesses in `.text` plus a read
 |---|---|---|---|---|---|
 | +0x48 | binding_slot | H | `gui_key_conflict_ctor` | `gui_key_conflict_tick` | - |
 | +0x4c | axis_only | H | `gui_key_conflict_ctor` | - | the capture screen's `axis_only`; no reader (class census) |
-| +0x50 | captured_mode | H | `gui_key_conflict_ctor`, `gui_key_conflict_tick` | `gui_key_conflict_tick`, `loadsave_binding_clear_conflicts` | - |
-| +0x54 | captured_device_kind | H | `gui_key_conflict_ctor` | `gui_key_conflict_tick`, `loadsave_binding_clear_conflicts` | - |
-| +0x58 | captured_device_index | H | `gui_key_conflict_ctor` | `gui_key_conflict_tick`, `loadsave_binding_clear_conflicts` | - |
+| +0x50 | captured | H | `gui_key_conflict_ctor`, `gui_key_conflict_tick` | `gui_key_conflict_tick`, `loadsave_binding_clear_conflicts` | by value from the capture screen |
 
 ### 2e. `S_gui_inventory`
 
@@ -233,8 +229,8 @@ Cells come from a census of each screen's `this` accesses in `.text` plus a read
 | +0x1048 | inventory | H | `gui_action_menu_ctor` | `gui_action_menu_on_close_child`, `gui_action_menu_tick` | - |
 | +0x104c | npcs | H | `gui_action_menu_ctor` | `gui_action_menu_ctor`, `gui_action_menu_pick_up` | - |
 | +0x1050 | world_items | H | `gui_action_menu_ctor` | `gui_action_menu_ctor`, `gui_action_menu_pick_up` | - |
-| +0x1054 | taken_world_items | H | `gui_action_menu_ctor` | `gui_action_menu_pick_up`, `gui_action_menu_tick` | - |
-| +0x1058 | taken_npc_items | H | `gui_action_menu_ctor` | `gui_action_menu_pick_up` | - |
+| +0x1054 | dropped_items | H | `gui_action_menu_ctor` | `gui_action_menu_pick_up`, `gui_action_menu_tick` | the items the player's inventory gives up; a taken world item goes in too when `record_both` is set |
+| +0x1058 | taken_items | H | `gui_action_menu_ctor` | `gui_action_menu_pick_up` | the items taken from the ground: an item found in `world_items` is appended; an item of an NPC is only removed from that inventory |
 | +0x105c | options_allocator | H | `gui_action_menu_ctor` | - | stored from an argument's low byte, as every project vector's allocator byte; no reader |
 | +0x1060 | options_begin | H | `gui_action_menu_ctor`, `gui_action_menu_dtor` | `gui_action_menu_ctor`, `gui_action_menu_dtor`, `gui_action_menu_on_close_child`, `gui_action_menu_pick_up`, `gui_action_menu_tick` | - |
 | +0x1064 | options_end | H | `gui_action_menu_ctor`, `gui_action_menu_dtor` | `gui_action_menu_ctor`, `gui_action_menu_tick` | - |
@@ -426,7 +422,7 @@ Cells come from a census of each screen's `this` accesses in `.text` plus a read
 | PC VA | PC name | Object | PS2 twin | PS2 VA | Status | Role |
 |---|---|---|---|---|---|---|
 | 0x00579fb0 | `gui_profile_create_ctor` | instance | `OnCreate__16GM_ProfileCreateFv` | 0x002e16c0 | CONFIRMED | Design 3 |
-| 0x0057a070 | `gui_profile_create_scalar_deleting_dtor` | instance | `__dt__16GM_ProfileCreateFv` | 0x002e28a0 | STRUCTURAL | calls `gui_profile_create_dtor` and then, when bit 0 of the MSVC delete flag is set, `operator_delete_wrapper` on the object |
+| 0x0057a070 | `gui_profile_create_scalar_deleting_dtor` | instance | `__dt__16GM_ProfileCreateFv` | 0x002e28a0 | STRUCTURAL | calls `gui_profile_create_dtor` and then, when bit 0 of the MSVC delete flag is set, `operator_delete` on the object |
 | 0x0057a090 | `gui_profile_create_dtor` | instance | `__dt__16GM_ProfileCreateFv` | 0x002e28a0 | STRUCTURAL | re-installs the class vtable (the MSVC destructor prologue), calls `g_engine` vtable `+0x88` with argument 1 - restoring the normal input mode that the constructor switched to 2 - and chains `gui_menu_dtor` |
 
 #### `GM_ProfileDelete` (`gui_profile_delete_`)
@@ -499,7 +495,7 @@ No accessor: every field is reached from a constructor, a tick or a child handle
 
 | PC VA | PC name | PS2 twin | PS2 VA | Status | Role |
 |---|---|---|---|---|---|
-| 0x00574a40 | `stub_noop_cdecl_00574a40` | - | - | - | slot 1 of the audio-video vtable: does nothing, so the screen does not rebuild on exchange |
+| 0x00574a40 | `stub_noop_args0_00574a40` | - | - | - | slot 1 of the audio-video vtable: does nothing, so the screen does not rebuild on exchange |
 | 0x005771a0 | `thunk_gui_menu_on_close_child` | - | - | - | slot 3 of the audio-video, gun-shop and two garage vtables, and of the colour screen in `structs/racing_menus.md`: jumps to `gui_menu_on_close_child` |
 
 #### `GM_ComboMenu` (`gui_combo_dropdown_`)
@@ -926,8 +922,8 @@ pairs them. Both are PC-only (§13c).
 
 Permanent rows: `0x100` Hands, `0x102`..`0x106` the five weapon slots, `0x107` Coat, `0x108` Car,
 then one cloned `'seli'` row per carried item in the `0x200+` band. Drop is key `0xe`/`0x2d`; selecting a row calls
-`inventory_select_slot(index, kind, removed_items)` with kind 0 Hands / 1 weapon / 2 Coat / 3 item /
-4 Car. The console counterpart is not a screen (§13c).
+`inventory_select_slot(index, band, removed_items)` with an `E_inventory_band` (`structs/inventory.md` §2c):
+0 Hands, 1 weapon, 2 Coat, 3 item, 4 Car. The console counterpart is not a screen (§13c).
 
 ### 7d. The action menu — design `0x10`
 
@@ -1159,7 +1155,7 @@ Further correspondences, keyed to the PC sections they concern:
 
 ### 13b. Folds — PC inlines what the PS2 calls
 
-Each of these carries a `// PS2-INLINED HERE:` banner at the fold site in the annotated decomp.
+Each of these is folded into its caller on the PC.
 
 | PC function | what it absorbs |
 |---|---|

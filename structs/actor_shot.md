@@ -1,6 +1,6 @@
 # `C_actor_shot` — the timed weapon-fire actor
 
-**Created** 2026-08-04 12:05 +0200 · **Modified** 2026-10-29 23:02 +0100
+**Created** 2026-08-04 12:05 +0200 · **Modified** 2026-12-25 17:48 +0100
 
 A `C_actor` subclass that **fires a weapon on a timer**: a placed scene object which, every N
 milliseconds, plays the weapon's fire sound, flashes a shoot light and either fires a shot along
@@ -99,7 +99,7 @@ The class has no accessor of its own.
 | 0x0045f110 | `stub_zero_quat_out` | - | - | - | vtable slot 5 of the same two vtables, the same fold |
 | 0x00461180 | `stub_noop_args4_00461180` | `AI__12C_actor_shotFUi` · `NetDirect__12C_actor_shotFUi` | 0x00118db0 · 0x00119070 | base-stub | slots 13 and 15 — a **2 → 1 fold** onto the shared one-argument no-op; both PS2 bodies are a bare `return` |
 | 0x00462330 | `stub_rettrue_args4_00462330` | `SaveGameSave__12C_actor_shotFPPv` · `SaveGameLoad__12C_actor_shotFPPv` | 0x001191d0 · 0x001191e0 | base-stub | slots 23 and 24 — a **2 → 1 fold**; returns true, as both PS2 bodies return 1. The class saves nothing |
-| 0x00462420 | `stub_ret0_cdecl_00462420` | `SaveGameGetSize__12C_actor_shotFv` | 0x001191c0 | base-stub | slot 22; returns 0, as the PS2 body does — the savegame record is empty |
+| 0x00462420 | `stub_ret0_args0_00462420` | `SaveGameGetSize__12C_actor_shotFv` | 0x001191c0 | base-stub | slot 22; returns 0, as the PS2 body does — the savegame record is empty |
 | 0x004776f0 | `stub_noop_args4_004776f0` | - | - | - | vtable slot 2, the `C_actor_track` pose playback at the clock: an empty override, so a recorded clip moves no frame of this actor; a generic no-op shared by 87 vtables |
 | 0x00477710 | `stub_rettrue_args4_00477710` | - | - | - | vtable slot 3, the pose playback at a given time: returns true and applies nothing; shared by 17 vtables |
 

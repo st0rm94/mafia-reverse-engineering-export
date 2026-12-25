@@ -1,6 +1,6 @@
 # The Illusion DLLs — what is NOT in `Game.exe`
 
-**Created** 2026-08-14 09:10 +0200 · **Modified** 2026-11-01 19:11 +0100
+**Created** 2026-08-14 09:10 +0200 · **Modified** 2026-12-15 13:35 +0100
 
 This documents the PC build. PS2 material is confined to §6.
 
@@ -109,8 +109,9 @@ method names. Ghidra demangles them into the decomp, which is why `S_matrix::Inv
 | free | `I3DGetDriver` · `ISndGetDriver` · `GetIGraph` · `dbgPrintf` · `TEV` |
 
 ¹ Created by the driver factory with **object type `0xf`** — the only use of that type anywhere in
-the PC decomp. `Open(const char*, u32)` at vtable `+0x50`, `SetTo(I3D_frame*)` at `+0x3c`,
-`LinkTo(I3D_frame*, u32)` at `+0x2c`. See `structs/fake_shadow.md`.
+the PC decomp. Vtable `+0x50` takes four stack arguments (the path and three zeros),
+`+0x3c` is the frame's `duplicate` slot, which the shadow overrides, and `+0x2c` is `link_to`.
+See `structs/fake_shadow.md` and `structs/i3d_frame.md` §1l.
 
 * **The math types are engine types, not game types.** `S_matrix`, `S_vector`, `S_quat`,
   `S_plane` are all defined in the DLL. Any "unnamed math helper" in `Game.exe` is
@@ -139,6 +140,11 @@ transport is outside `Game.exe`, while the *per-class replication bodies* are in
 This is the API every asset loader in the game funnels through — `collision_load_level`
 calls `dtaOpen(name, 0)`, and the `.dta` mounting order is what `_dtaSetDtaFirstForce@0`
 controls.
+
+On one test install, `console_load_font`'s `dtaOpen("fnt_matrix.bin", 0)` opened a loose file
+placed in the game root; the same install reads loose files under `missions\`. That install keeps a
+`rw_data.bak` next to its `rw_data.dll`, so its loader may be a modified one, and the observation
+is about that `rw_data.dll`, not necessarily the one on the retail disc.
 
 ---
 

@@ -1,6 +1,6 @@
 # `tables\vehicles.bin` — per-car physics / CARINIT data (exhaustive field map)
 
-**Created** 2026-07-09 21:46 +0200 · **Modified** 2026-11-08 22:21 +0100
+**Created** 2026-07-09 21:46 +0200 · **Modified** 2026-12-06 11:35 +0100
 
 The master **car parameter file**: one record per car model, each holding one or more **CARINIT
 levels** (tuning stat blocks). A car with **two** levels is *boostable* — level 0 is the normal
@@ -34,7 +34,8 @@ level_block levels[level_count];
 u32 block_size = 0x1121 (4385)
 u8  carinit[0x1121]
 ```
-The block is the car's packed save record (`STCars`, `0x111d` bytes, packed without alignment)
+The block is the car's packed save record (`S_CARINIT_packed` in `structs/car_save_record.md`,
+`0x111d` bytes, packed without alignment)
 followed by 4 bytes whose reader is not established (§9). `car_load_model_level_tables` reads it and
 `car_unpack_save_record` expands it into an `S_CARINIT` (`0x1124` bytes, aligned, some arrays
 transposed); `car_pack_save_record` is the inverse, and the mission save stream stores the same
@@ -47,7 +48,7 @@ blocks with no overlap, and every 16-byte name slot holds a NUL-terminated filen
 | Axle records | `0x120`-`0x5C5` | 10 records of `0x77` bytes, one per axle (§4b) |
 | Scalar block | `0x5C6`-`0x7C7` | packed scalars (§4c) |
 | Sound records | `0x7C9`-`0x111C` | filename slots and engine-sound records (§4d) |
-| Unread | `0x7C8`, `0x111D`-`0x1120` | 0, and `00 00 00 18`, in every block; the last dword of the unpacked `S_CARINIT` (`+0x1120`..`+0x1123`) is the four exterior crash mute bytes (`C_Vehicle+0xc98`..`+0xc9b`), and whether it is loaded from this range is not measured (§9) |
+| Unread | `0x7C8`, `0x111D`-`0x1120` | 0, and `00 00 00 18`, in every block; `car_unpack_save_record` reads neither. `car_pack_save_record` writes `0x7C8` as the inverse of `C_Vehicle` feature flag bit 5. The unpacked record's last dword (`+0x1120`..`+0x1123`, the four exterior crash mute bytes `C_Vehicle+0xc98`..`+0xc9b`) comes from the last byte of each exterior crash record, `0x108D` + `0x25`·n (§4d) |
 
 Every field of the `blackha` (Falconer) block is enumerated below. In each table **boost** =
 `**YES**` when the four bytes differ between level 0 and level 1, `-` when they are identical.
@@ -240,6 +241,7 @@ consumer reads through one of its array loops. A range row lists its fields' val
 | `+0x684` | f32 | `C_car+0x1ffc` | 100 | 100 |
 | `+0x688` | f32 | `C_car+0x2000` | 65 | 65 |
 | `+0x68C` .. `+0x6DC` | f32 ×21 | - | 70 10 20 30 40 35 70 10 100 15 25 15 15 10 1 100 0 1 1 1 80 | 70 10 20 30 40 35 70 10 100 15 25 15 15 10 1 100 0 1 1 1 80 |
+| `+0x6E0` .. `+0x6F0` | char[16] ×2 | - | empty empty | empty empty |
 | `+0x700` | f32 | `+0x144` km/h | 50 | 50 |
 | `+0x704` | f32 | `+0x148` km/h | 10 | 10 |
 | `+0x708` | f32 | `+0x14c` | 100 | 100 |
@@ -266,6 +268,9 @@ consumer reads through one of its array loops. A range row lists its fields' val
   `+0x1a4`..`+0x1b4`, the five floats `+0x618`..`+0x628`).
 * `+0x67C`-`+0x688` go to the `C_car`, not to the `C_Vehicle`; the first two are scaled by
   `C_car+0x6e0` and converted from km/h on load.
+* `+0x6E0` / `+0x6F0` are two file names, a texture and its alpha map: `2ft19r.bmp` and
+  `2ft19r+.bmp` in 72 of the 103 blocks, empty in the other 31. `car_unpack_save_record` copies
+  them into the unpacked record; no reader of them is located.
 
 ## 4d. Sound records (0x7C9-0x111C)
 
@@ -402,6 +407,7 @@ variants or shipped DLLs, and the engine reads `vehicles.bin` at the offsets of 
 
 - `police-system/artifacts/boosting.md` — how the pursuit system activates level 1.
 - `structs/pursuit_event.md` — the `C_sledovacka` chase system.
+- `structs/car_save_record.md` — the packed and unpacked records as typedefs.
 - `structs/car.md` and `structs/vehicle.md` — the runtime classes the block is loaded into.
 - `def-files-docs/materialy.md` §1a — the surface values the own-friction pair and the bump switch
   override.
@@ -416,5 +422,4 @@ variants or shipped DLLs, and the engine reads `vehicles.bin` at the offsets of 
 |---|---|
 | the axle-record fields `+0x14`-`+0x58` (the two parameter sets), `+0x5C` and the angles `+0x6B`-`+0x73` | runtime wheel fields and conversions are decoded (§4b); what each one means physically is not established |
 | the scalar-block fields with `-` in §4c | read through the consumer's array loops; not traced field by field |
-| the last 4 bytes of the block, `0x111D`-`0x1120` | the unpacked record's last dword holds the exterior crash mute bytes (§3); whether this range is what fills it is not measured |
 | the sound-record filename slots | their order against the `C_Vehicle` handles is inferred from the packing (§4d), not measured slot by slot |

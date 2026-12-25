@@ -1,13 +1,13 @@
 # Freeride Score System
 
-**Created** 2026-05-31 19:59 +0200 · **Modified** 2026-09-17 13:47 +0200
+**Created** 2026-05-31 19:59 +0200 · **Modified** 2026-12-25 17:48 +0100
 
 The Freeride score (money) system is a 4-command cluster in `program_process_command` (cases
 0x166–0x169). It manages a per-game integer score displayed on the HUD.
 
 ## 1. Key fields
 
-The score lives on the `C_game` object (`act_mission_get_game()` return value):
+The score lives on the `C_game` object (`mission_get_game()` return value):
 
 | Offset | Type | Purpose |
 |--------|------|---------|
@@ -30,7 +30,7 @@ HUD rendering state lives on the HUD singleton `hud_state` (BSS VA `0x00658330`)
 | 0x168 | `FREERIDE_SCOREGET` | out float var | Read `+0x3640`, cast to float, store in script var |
 | 0x169 | `FREERIDE_SCOREADD` | float→int | Add value to current `+0x3640` |
 
-Cases 0x167 and 0x169 share a common tail at `LAB_005c69b9` which calls the setter and
+Cases 0x167 and 0x169 share a common tail, `store_score` (`0x005c69b9`), which calls the setter and
 conditionally refreshes the HUD text.
 
 ## 3. Functions

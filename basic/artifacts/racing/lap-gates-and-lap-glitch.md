@@ -1,6 +1,6 @@
 # Lap gates and the mission 6 lap glitch
 
-**Created** 2026-10-05 17:08 +0200 · **Modified** 2026-11-01 17:14 +0100
+**Created** 2026-10-05 17:08 +0200 · **Modified** 2026-12-25 19:27 +0100
 
 How the PC build of Mafia counts racing laps, why the mission 6 race ("Fair Play", circuit 0,
 scene `MISE06-AUTODROM`) can be finished by driving circles on the grass next to checkpoint 9,
@@ -461,7 +461,7 @@ Notes:
 * `exe-re/basic/artifacts/racing.md` — the racing subsystem and how mission 6 reaches it.
 * `exe-re/structs/web_path.md` / `exe-re/structs/web_node.md` — the `check.bin` node and
   connection records.
-* `Game-ghidra.exe.annotated.c` — the docblocks of `racing_do_gates`, `racing_test_gate`,
+* The decompiled source — the docblocks of `racing_do_gates`, `racing_test_gate`,
   `racing_test_all_gates`, `racing_test_gate_crossing` and `circuit_load_gates_from_scene`.
 
 ---

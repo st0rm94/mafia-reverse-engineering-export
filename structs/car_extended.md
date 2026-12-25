@@ -1,6 +1,6 @@
 # `C_car_ex` — the extended car: model-driven body parts and a ride-on collision body
 
-**Created** 2026-08-12 15:55 +0200 · **Modified** 2026-11-04 16:47 +0100
+**Created** 2026-08-12 15:55 +0200 · **Modified** 2026-12-25 19:42 +0100
 
 A `C_car` subclass whose **model** carries extra `~`-tagged dummy frames. `car_extended_game_init`
 walks the frame tree once (`car_extended_scan_frame_tags`) and turns those tags into runtime state;
@@ -42,7 +42,7 @@ typedef struct C_car_ex {                          // 0x2254 bytes; PC offsets
     /* +0x2214 */ uint8_t     dcs_present;         // [H] a `~DCS~` frame was found
     /* +0x2218 */ S_vector    dcs_position;        // [H] the cargo-bed rider spot, car-local
     /* +0x2224 */ S_vector    dcs_direction;       // [H] the rider's facing there
-    /* +0x2230 */ void       *taken_out_list;      // [H] heap vector of objects lifted out of the grid
+    /* +0x2230 */ std::vector<tDynamicCollObject *> *taken_out_list; // [H] heap vector of objects lifted out of the grid
     /* +0x2234 */ uint8_t     dyn_alloc;           // [H] the dyn-coll vector's allocator byte
     /* +0x2238 */ S_dyn_coll *dyn_begin;           // [H] the `~DCC` boxes, element 0x10 bytes (§5c)
     /* +0x223c */ S_dyn_coll *dyn_end;             // [H] one past the last `~DCC` box
@@ -67,6 +67,34 @@ points at a heap `std::vector<tDynamicCollObject *>` (`structs/collision.md`):
 `car_extended_scan_frame_tags` allocates it (`operator_new(0x10)`) on the first `~DCC~` frame and
 `car_extended_game_done` frees it.
 
+### 1a. `S_clap` — one shake part, 0x38 bytes
+
+```c
+typedef struct S_clap { // 0x38 bytes
+    /* +0x00 */ I3D_frame *frame;  // [H] the tagged frame
+    /* +0x04 */ uint8_t mode;      // [H] 0 = translate, 1 = rotate
+    /* +0x08 */ S_vector axis;     // [H] the shake axis
+    /* +0x14 */ float phase;       // [H] radians, wrapped at 2 pi
+    /* +0x18 */ float amplitude;   // [H] radians or metres
+    /* +0x1c */ S_vector rest_pos; // [H] the frame position at scan time
+    /* +0x28 */ S_quat rest_rot;   // [H] the frame rotation at scan time
+} S_clap;
+```
+
+§5a describes how the record drives the frame.
+
+### 1b. `S_exh_top` — one exhaust part, 0x18 bytes
+
+```c
+typedef struct S_exh_top { // 0x18 bytes
+    /* +0x00 */ I3D_frame *frame; // [H] the tagged frame
+    /* +0x04 */ float phase;      // [H] advances by dt * 0.006
+    /* +0x08 */ S_quat rest_rot;  // [H] the frame rotation at scan time
+} S_exh_top;
+```
+
+§5a describes the swing.
+
 ## 2. Field evidence
 
 Measured by a census of every operand with each displacement in `.text` and a census of the
@@ -77,11 +105,11 @@ with the address it is given.
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
 | +0x0000 | base | H | `car_extended_ctor` (through `car_ctor`; `class_id` `+0x14` = 3, both vtables) | the `C_car` methods of `structs/car.md`; `actor_get_class_id`, `human_game_done` (`+0x14`) | `human_game_done` identifies the class as `kind == 4 && +0x14 == 3` (`structs/actor.md` §1) |
-| +0x21f4 | shake_alloc | H | `car_extended_ctor` | - | the vector's address goes to `car_extended_shake_part_vector_insert_n` (`car_extended_scan_frame_tags`) and to `car_extended_game_done` |
+| +0x21f4 | shake_alloc | H | `car_extended_ctor` | `car_extended_scan_frame_tags` | the vector's address goes to `car_extended_shake_part_vector_insert_n` (`car_extended_scan_frame_tags`) and to `car_extended_game_done` |
 | +0x21f8 | shake_begin | H | `car_extended_ctor`, `car_extended_dtor`, `car_extended_shake_part_vector_insert_n` (through `+0x21f4`) | `car_extended_game_init`, `car_extended_game_done`, `car_extended_update`, `car_extended_dtor` | - |
 | +0x21fc | shake_end | H | `car_extended_ctor`, `car_extended_dtor`, `car_extended_game_init` (= begin), `car_extended_shake_part_vector_insert_n` (through `+0x21f4`), `car_extended_shake_part_vector_erase` (through `+0x21f4`, end = begin) | `car_extended_game_done`, `car_extended_update`, `car_extended_scan_frame_tags` (the insertion point, through `+0x21f4`) | `car_extended_game_done` hands begin / end to `car_extended_shake_part_vector_erase` |
 | +0x2200 | shake_cap | H | `car_extended_ctor`, `car_extended_dtor`, `car_extended_shake_part_vector_insert_n` (through `+0x21f4`) | `car_extended_shake_part_vector_insert_n` (through `+0x21f4`) | - |
-| +0x2204 | exhaust_alloc | H | `car_extended_ctor` | - | the vector's address goes to `stl_insert_n_stride_0x18` (`car_extended_scan_frame_tags`) and to `car_extended_game_done` |
+| +0x2204 | exhaust_alloc | H | `car_extended_ctor` | `car_extended_scan_frame_tags` | the vector's address goes to `stl_insert_n_stride_0x18` (`car_extended_scan_frame_tags`) and to `car_extended_game_done` |
 | +0x2208 | exhaust_begin | H | `car_extended_ctor`, `car_extended_dtor`, `stl_insert_n_stride_0x18` (through `+0x2204`) | `car_extended_game_init`, `car_extended_game_done`, `car_extended_update`, `car_extended_dtor` | - |
 | +0x220c | exhaust_end | H | `car_extended_ctor`, `car_extended_dtor`, `car_extended_game_init` (= begin), `car_extended_game_done` (the end returned by `car_extended_exhaust_part_vector_copy`), `stl_insert_n_stride_0x18` (through `+0x2204`) | `car_extended_game_done`, `car_extended_scan_frame_tags`, `car_extended_update` | - |
 | +0x2210 | exhaust_cap | H | `car_extended_ctor`, `car_extended_dtor`, `stl_insert_n_stride_0x18` (through `+0x2204`) | `stl_insert_n_stride_0x18` (through `+0x2204`) | - |
@@ -101,6 +129,26 @@ with the address it is given.
 ¹ `car_extended_can_board` returns `dcs_present && taken_out_list`, the gate the
 `human_entertotruck` script command passes before it calls `human_intern_use_car_truck`;
 `human_intern_use_car_truck` tests the same pair itself.
+
+### 2a. `S_clap`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | frame | H | `car_extended_scan_frame_tags` | `car_extended_game_done`, `car_extended_update` | the tagged frame |
+| +0x04 | mode | H | `car_extended_scan_frame_tags` | `car_extended_update` | 0 = translate, 1 = rotate |
+| +0x08 | axis | H | `car_extended_scan_frame_tags` | `car_extended_update` | the shake axis |
+| +0x14 | phase | H | `car_extended_scan_frame_tags`, `car_extended_update` | `car_extended_update` | radians, wrapped at 2 pi |
+| +0x18 | amplitude | H | `car_extended_scan_frame_tags` | `car_extended_update` | radians or metres |
+| +0x1c | rest_pos | H | `car_extended_scan_frame_tags` | `car_extended_game_done`, `car_extended_update` | the frame position at scan time |
+| +0x28 | rest_rot | H | `car_extended_scan_frame_tags` | `car_extended_game_done`, `car_extended_update` | the frame rotation at scan time |
+
+### 2b. `S_exh_top`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | frame | H | `car_extended_scan_frame_tags` | `car_extended_game_done`, `car_extended_update` | the tagged frame |
+| +0x04 | phase | H | `car_extended_scan_frame_tags`, `car_extended_update` | `car_extended_update` | advances by dt * 0.006 |
+| +0x08 | rest_rot | H | `car_extended_scan_frame_tags` | `car_extended_game_done`, `car_extended_update` | the frame rotation at scan time |
 
 ## 3. Method family
 
@@ -338,7 +386,7 @@ on shared constants and vtable slots).
 - `structs/car.md` — `C_car`, the base class (its §7 describes this subclass).
 - `structs/vehicle.md` — `C_Vehicle`, the engine state the animation reads.
 - `structs/actor.md` — `class_id` (`+0x14`).
-- `structs/entity_kind.md` — the kind enum, which cannot see this class, and factory `case 0x24`.
+- `basic/artifacts/actor_kind.md` — the kind enum, which cannot see this class, and factory `case 0x24`.
 - `structs/collision.md` — the dynamic-collision objects and the take-out / put-back pair.
 - `structs/human.md` — `human_intern_use_car_truck`, `human_throw_from_car_truck`.
 

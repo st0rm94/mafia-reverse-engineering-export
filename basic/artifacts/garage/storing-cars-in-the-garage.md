@@ -1,6 +1,6 @@
 # Storing cars in the garage
 
-**Created** 2026-10-05 22:01 +0200 · **Modified** 2026-10-31 10:53 +0100
+**Created** 2026-10-05 22:01 +0200 · **Modified** 2026-12-25 19:27 +0100
 
 How the PC build of Mafia decides which cars go into the player's garage when a mission ends,
 where the "garage area" comes from, how big it is and which cars it refuses. The other build is
@@ -210,7 +210,7 @@ is banked. `AddCarByActor`'s PS2 callers are `GameDone` (area scan and last-ente
 * `structs/car.md` — `+0x1ff2`, `car_is_usable`; `structs/car_database.md` — packed ids and
   `carindex.def`.
 * `structs/loadsave.md` — `+0x1e8` and the garage's savegame block.
-* `Game-ghidra.exe.annotated.c` — the inline comments in `garage_game_done` and
+* The decompiled source — the comments in `garage_game_done` and
   `garage_add_car_by_actor`.
 
 ## 9. Open items

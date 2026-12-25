@@ -1,6 +1,6 @@
 # tables\predmety.def
 
-**Created** 2026-05-23 10:46 +0200 · **Modified** 2026-10-04 23:41 +0200
+**Created** 2026-05-23 10:46 +0200 · **Modified** 2026-12-23 14:09 +0100
 
 ## Trivia
 
@@ -60,7 +60,7 @@ each bit.
 | bit | items (ID) | effect |
 |---|---|---|
 | `0x01` | 1 | no reader located |
-| `0x02` | 11, 12, 34 (the shotguns) | `human_ai` passes it as a flag argument of `game_new_cartridge`; it exempts the attacker's hit from the strong-hit rule of `human_hit` (damage above 80 with a hit type below 5) |
+| `0x02` | 11, 12, 34 (the shotguns) | `human_ai` passes it as a flag argument of `game_new_cartridge`; in `human_hit` a shot by such an attacker is never a strong hit (raw damage above 80 on an arm or a leg); nearer than 5 units it throws the victim down, nearer than 3 it takes all Energy |
 | `0x04` | 2, 3, 4, 20, 25, 28, 29, 31 (the melee weapons) | `entity_weapon_choose` asks for it; part of the any-weapon mask `0x24` |
 | `0x20` | 5..15, 33, 34 (the firearms and the two throwables) | the ranged-weapon test of `ai_logs_tick`, the script predicates and `entity_weapon_choose`; part of `0x24` |
 | `0x80` | 5, 15 (the throwables) | no reader located |

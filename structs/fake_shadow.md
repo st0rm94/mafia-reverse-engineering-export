@@ -1,6 +1,6 @@
 # The fake-shadow subsystem — `C_game`'s blob shadows
 
-**Created** 2026-09-02 16:27 +0200 · **Modified** 2026-11-01 19:11 +0100
+**Created** 2026-09-02 16:27 +0200 · **Modified** 2026-12-23 11:55 +0100
 
 A **feature of `C_game`**, not a class, built from two record types, one LS3D engine class and six PC
 functions. It has its own document because it spans three `C_game` field bands, two shipped data joins and the largest
@@ -70,7 +70,7 @@ they are read from the disassembly at `0x005e8f83`.
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x0 | `mesh` | H | `game_add_fake_shadow_buffer` | `game_bind_fake_shadow_buffer`, `game_done_intern`, `game_set_frame_for_shadow` | `SetTo` target of the bind |
+| +0x0 | `mesh` | H | `game_add_fake_shadow_buffer` | `game_bind_fake_shadow_buffer`, `game_done_intern`, `game_set_frame_for_shadow` | the frame the bind hands to the shadow's `duplicate` slot |
 | +0x4 | `basename` | H | `game_add_fake_shadow_buffer`, `game_done_intern` | `game_bind_fake_shadow_buffer`, `game_done_intern`, `game_set_frame_for_shadow` | compared with `crt_stricmp`; `game_done_intern` frees and zeroes it |
 
 ### 2b. `S_shadow_item`
@@ -103,7 +103,7 @@ The feature has no accessor.
 | PC VA | PC name | PS2 twin | PS2 VA | Status | Role |
 |---|---|---|---|---|---|
 | 0x005e8b70 | `game_add_fake_shadow_buffer` | `Init__6C_gameFbb` | 0x002ea0a0 | CONFIRMED | Creates a type `0xf` shadow, opens the path on it and appends it with its basename to the buffer table |
-| 0x005e8da0 | `game_bind_fake_shadow_buffer` | - | - | - | Calls `SetTo` on the item's shadow with the mesh at `buffer_index`, or with the mesh whose basename matches `name` |
+| 0x005e8da0 | `game_bind_fake_shadow_buffer` | - | - | - | Calls the shadow's `duplicate` slot (`+0x3c`) with the mesh at `buffer_index`, or with the mesh whose basename matches `name` |
 | 0x005e8e30 | `game_add_frame_for_shadow` | `AddFrameForShadow__6C_gameFP9I3D_frame13E_shadow_type13E_shadow_typeP9I3D_framePc` | 0x002f8ca0 | CONFIRMED | Refuses a bad index, a null frame and a duplicate; takes a name buffer, creates the shadow and appends the item |
 | 0x005e91d0 | `game_set_frame_for_shadow` | `SetFrameForShadow__6C_gameFP9I3D_frame13E_shadow_type13E_shadow_type` | 0x002f8ec0 | STRUCTURAL | Stores a new `buffer_index`; a live item is detached, rebound and linked again |
 | 0x005e9350 | `game_del_frame_for_shadow` | `DelFrameForShadow__6C_gameFP9I3D_frame13E_shadow_type` | 0x002f8ed0 | STRUCTURAL | Detaches and releases the shadow, recycles the name buffer, moves the last item over this one |
@@ -182,13 +182,14 @@ A car whose `carindex.def` shadow-model field names a mesh outside the 43 preloa
 ## 7. `I3D_shadow` — the engine class behind it
 
 `I3D_shadow` lives in **`ls3df.dll`**, so `Game.exe` only ever holds pointers to it. It is created by the driver factory with
-**object type `0xf`**. The slots below are the ones this subsystem calls; their names come from §8.
+**object type `0xf`**. The slots below are the ones this subsystem calls; the names are the `I3D_shadow_vtbl`
+fields of `structs/i3d_frame.md` §1l.
 
 | Method | Vtable slot | Used by |
 |---|---|---|
-| `Open(const char *, u32)` | `+0x50` | `game_add_fake_shadow_buffer` |
-| `SetTo(I3D_frame *)` | `+0x3c` | `game_bind_fake_shadow_buffer`, `game_set_frame_for_shadow` |
-| `LinkTo(I3D_frame *, u32)` | `+0x2c` | the LOD pass, `game_set_frame_for_shadow`, `game_del_frame_for_shadow` |
+| `open`, four stack arguments: the path, then three zeros | `+0x50` | `game_add_fake_shadow_buffer` |
+| `duplicate(I3D_frame *)`, the shadow's override | `+0x3c` | `game_bind_fake_shadow_buffer`, `game_set_frame_for_shadow` |
+| `link_to(I3D_frame *, u32)` | `+0x2c` | the LOD pass, `game_set_frame_for_shadow`, `game_del_frame_for_shadow` |
 
 ## 8. PC vs PS2
 

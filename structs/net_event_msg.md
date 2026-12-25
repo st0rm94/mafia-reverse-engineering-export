@@ -1,6 +1,6 @@
 # `S_event_msg` — the network event message, the PC's multiplayer replication layer
 
-**Created** 2026-08-26 20:52 +0200 · **Modified** 2026-11-17 09:15 +0100
+**Created** 2026-08-26 20:52 +0200 · **Modified** 2026-12-23 14:09 +0100
 
 One heap object per message: `operator_new(0x18)`, built by `event_msg_ctor` and its twelve per-descriptor subclass
 constructors, destroyed by `event_msg_dtor`, which sits in a one-function COMDAT of its own. The object carries a wire body; the
@@ -22,9 +22,9 @@ payload it writes or reads is a separate plain record on the caller's stack. PC-
 
 ```c
 typedef struct S_event_msg {
-    /* +0x00 */ void    **vtable;      // [H] the descriptor (§6), every constructor's last store
+    /* +0x00 */ S_event_msg_vtbl *vtable; // [H] the descriptor (§6), every constructor's last store
     /* +0x04 */ uint32_t  body_cursor; // [H] body length on the write side, read cursor on the read side
-    /* +0x08 */ uint32_t  type;        // [H] the message type (§7)
+    /* +0x08 */ E_net_msg_type type;   // [H] the message type (§2ah, §7)
     /* +0x0c */ uint8_t  *body;        // [H] the owned wire body, crt_realloc'd by event_msg_serialize_bytes; 0 at construction
     /* +0x10 */ uint32_t  addressee;   // [H] peer id: most producers store g_net_session+0x274, the host
     /* +0x14 */ uint8_t   relay;       // [H] set to 1 by the host when re-broadcasting
@@ -54,6 +54,7 @@ Descriptor `physics_state` (type `0x1b`); `S_msg_actor_state` first.
 
 ```c
 typedef struct S_msg_physics_state {
+    /* +0x00 */ S_msg_actor_state base; // [H] the S_msg_actor_state band (§1a)
     /* +0x1c */ float     rotation[4]; // [H] the frame's quaternion, cached at I3D_frame+0x9c
     /* +0x2c */ float     angular_velocity[3]; // [H] angular velocity times the net scale; 16-bit binary fraction on the wire
     /* +0x38 */ uint8_t   send_reason; // [H] 0 periodic, 3 after a collision, 5 relayed to every peer (§2c)
@@ -66,6 +67,7 @@ Descriptor `car_state` (types `0x1e`, `0x1f`); `S_msg_physics_state` first.
 
 ```c
 typedef struct S_msg_car_state {
+    /* +0x00 */ S_msg_physics_state base; // [H] the S_msg_physics_state band (§1b)
     /* +0x3c */ uint16_t  wheel_contact_bits; // [H] two bits per wheel from +0x120 flags 0x10 and 0x20
     /* +0x40 */ uint32_t  drive_state; // [H] gear, steering and engine revs, packed (§2d)
     /* +0x44 */ uint16_t  light_state; // [H] the light bits of car_pack_light_state
@@ -78,6 +80,7 @@ Descriptor `bottle_state` (type `0x16`); `S_msg_actor_state` first.
 
 ```c
 typedef struct S_msg_bottle_state {
+    /* +0x00 */ S_msg_actor_state base; // [H] the S_msg_actor_state band (§1a)
     /* +0x1c */ float     fall_accum; // [H] the bottle's fall_accum (bottle+0x80)
     /* +0x20 */ uint8_t   send_reason; // [H] the post's reason byte, 0..5 (§2e)
 } S_msg_bottle_state;
@@ -89,6 +92,7 @@ Descriptor `bottle_collision` (type `0x15`); `S_msg_actor_state` first.
 
 ```c
 typedef struct S_msg_bottle_collision {
+    /* +0x00 */ S_msg_actor_state base; // [H] the S_msg_actor_state band (§1a)
     /* +0x1c */ uint8_t   reply_reason; // [H] 3; the owner answers with a state message of this reason
 } S_msg_bottle_collision;
 ```
@@ -99,6 +103,7 @@ Descriptor `grenade_spawn` (type `0x17`); `S_msg_actor_state` first.
 
 ```c
 typedef struct S_msg_grenade_spawn {
+    /* +0x00 */ S_msg_actor_state base; // [H] the S_msg_actor_state band (§1a)
     /* +0x1c */ uint32_t  grenade_type; // [H] game_new_grenade's type: 0/1 grenade, 2/3 molotov
 } S_msg_grenade_spawn;
 ```
@@ -110,13 +115,13 @@ Descriptor `hit` (type `0x1c`); filled by `hit_event_payload_fill` in its parame
 ```c
 typedef struct S_msg_hit {
     /* +0x00 */ uint32_t  target_guid; // [H] the hit actor's actor+0x18; top byte = owning peer slot
-    /* +0x04 */ uint32_t  hit_type; // [H] E_hit_type, the first argument of the Hit virtual
-    /* +0x08 */ S_vector  position; // [H] first vector argument
-    /* +0x14 */ S_vector  direction; // [M] second vector argument
-    /* +0x20 */ S_vector  normal; // [M] third vector argument
+    /* +0x04 */ E_hit_type hit_type; // [H] the first argument of the Hit virtual (`structs/human.md` §2i)
+    /* +0x08 */ S_vector  dir; // [H] the Hit's first vector: a shot's direction (§2h)
+    /* +0x14 */ S_vector  pos; // [H] the Hit's second vector: a shot's impact point (§2h)
+    /* +0x20 */ S_vector  normal; // [H] the Hit's third vector: a shot's surface normal (§2h)
     /* +0x2c */ float     damage; // [M] the float argument
     /* +0x30 */ uint32_t  source_guid; // [H] the attacker's actor+0x18; the Hit virtual's attacker
-    /* +0x34 */ uint32_t  hit_detail; // [M] the last argument
+    /* +0x34 */ E_body_part body_part; // [H] the body part argument of the Hit virtual (`structs/shot_skeleton.md` §2b)
 } S_msg_hit;
 ```
 
@@ -175,7 +180,7 @@ typedef struct S_msg_car_glass_break {
 
 ### 1l. `S_msg_car_collision_damage` (`0x1c`)
 
-One queue entry; descriptor `car_collision_damage` (type `0x2b`) writes a `u32` guid, a `u8` count, then this many entries, read from `car_get_collision_damage_records`, whose count is the queue's length.
+One queue entry; descriptor `car_collision_damage` (type `0x2b`) writes a `u32` guid, a `u8` count, then this many entries, read from `car_get_collision_damage_records`, whose count is the queue's length. The message's own payload is the car (`S_msg_car_collision_payload`, §1ab).
 
 ```c
 typedef struct S_msg_car_collision_damage {
@@ -251,7 +256,7 @@ Descriptor `ai_racer_add` (type `0x32`). The payload is the `S_net_ai_slot` reco
 
 ```c
 typedef struct S_msg_ai_racer_add {
-    /* +0x00 */ char      name[0x20]; // [H] the racer's name
+    /* +0x00 */ char      name[32];   // [H] the racer's name
     /* +0x20 */ uint32_t  driver_name_index; // [H] the sender's driver-name index, kept by the receiver
     /* +0x24 */ uint32_t  car_model; // [H] the AI racer's car model
 } S_msg_ai_racer_add;
@@ -263,7 +268,7 @@ Descriptor `chat` (type `1`). The wire writes `sender_slot` first, then `text` a
 
 ```c
 typedef struct S_msg_chat {
-    /* +0x00 */ char      text[200]; // [H] the message
+    /* +0x00 */ char     text[200];  // [H] the message
     /* +0xc8 */ uint8_t   sender_slot; // [H] g_net_session+0x230, the sender's slot
 } S_msg_chat;
 ```
@@ -286,7 +291,7 @@ Descriptor `player_add` (type `4`), and one row of `player_list` (type `3`), whi
 ```c
 typedef struct S_msg_player {
     /* +0x00 */ uint32_t  peer_id; // [H] the peer
-    /* +0x04 */ char      name[0x20]; // [H] the player's name; a C string on the wire
+    /* +0x04 */ char      name[32];   // [H] the player's name; a C string on the wire
     /* +0x2c */ uint8_t   slot; // [H] the player's slot byte
 } S_msg_player;
 ```
@@ -302,51 +307,198 @@ typedef struct S_msg_two_dwords {
 } S_msg_two_dwords;
 ```
 
+### 1w. `S_msg_car_damage` (`0x05`)
+
+Descriptor `car_damage` (type `0x28`). The wire carries the car's guid and the two back-patched damage runs of §6, read
+from the car itself; the payload only names the car and reports whether a run had an entry.
+
+```c
+typedef struct S_msg_car_damage {
+    /* +0x00 */ C_car *   car; // [H] the damaged car; the wire carries its actor+0x18 guid
+    /* +0x04 */ uint8_t   changed; // [H] 1 once serialize wrote a deform-zone or a wheel entry; 0 = nothing to post
+} S_msg_car_damage;
+```
+
+### 1x. `S_event_msg_vtbl` (`0x10`)
+
+The layout of every descriptor of §6, read from `Game.exe`; the base descriptor `g_event_msg_vt_base` has the first two slots.
+
+```c
+typedef struct S_event_msg_vtbl {
+    /* +0x00 */ void *serialize_header;   // [H] event_msg_serialize_header in every descriptor
+    /* +0x04 */ void *deserialize_header; // [H] event_msg_deserialize_header in every descriptor
+    /* +0x08 */ void *serialize;          // [H] the message's payload-to-body function (slot 2)
+    /* +0x0c */ void *deserialize;        // [H] the message's body-to-payload function (slot 3)
+} S_event_msg_vtbl;
+```
+
+### 1y. `U_msg_hit_or_msg_physics_state` — the payload slot `net_session_handle_event_msg` shares, 200 bytes
+
+`net_session_handle_event_msg` deserializes the hit (type `0x1c`), physics-state (`0x1b`) and car-state
+(`0x1e`, `0x1f`) payloads into one stack slot, and formats the console and system texts of the chat and
+session arms there with `crt_sprintf`. All four temporaries start at the slot's base, so the slot is a
+union and the decompiler picks the member per access. Nothing else is placed in the 200 bytes up to the
+next local, so the text buffer is that size.
+
+```c
+typedef union U_msg_hit_or_msg_physics_state { // 200 bytes; a stack slot four temporaries share
+    /* +0x00 */ S_msg_hit hit;                 // [H] the hit payload (§1g)
+    /* +0x00 */ S_msg_physics_state physics;   // [H] the physics-state payload (§1b)
+    /* +0x00 */ S_msg_car_state car_state;     // [H] the car-state payload (§1c)
+    /* +0x00 */ char text[200];                // [H] the formatted console / system message
+} U_msg_hit_or_msg_physics_state;
+```
+
+### 1z. `S_msg_race_gate` (`0x08`)
+
+No descriptor of its own: `racing_do_gates` sends it with the base descriptor's header writer (types `0x40`,
+`0x41`), all 8 bytes at once.
+
+```c
+typedef struct S_msg_race_gate {
+    /* +0x00 */ uint32_t  race_time_ms; // [H] the sender's race clock
+    /* +0x04 */ uint16_t  gate_number;  // [H] index into the circuit's gates
+    /* +0x06 */ uint8_t   slot;         // [H] the session slot of the racer (type 0x40: the AI slot)
+    /* +0x07 */ uint8_t   gap_7;        // [U] padding
+} S_msg_race_gate;
+```
+
+### 1aa. `U_msg_race_gate_or_race_finish` — the payload slot `racing_do_gates` shares, `0xc` bytes
+
+`racing_do_gates` builds the gate payload and, after the last lap, the finish payload in one stack slot.
+Both start at the slot's base, so the slot is a union and the decompiler picks the member per access.
+
+```c
+typedef union U_msg_race_gate_or_race_finish { // 0xc bytes; a stack slot two temporaries share
+    /* +0x00 */ S_msg_race_gate gate;          // [H] the gate payload (§1z)
+    /* +0x00 */ S_msg_race_finish finish;      // [H] the finish payload (§1p)
+} U_msg_race_gate_or_race_finish;
+```
+
+### 1ab. `S_msg_car_collision_payload` (`0x04`)
+
+The payload of descriptor `car_collision_damage` (type `0x2b`): the car whose queue of §1l entries the message
+carries. `event_msg_car_collision_damage_serialize` writes the car's `net_guid` and then the queue;
+`event_msg_car_collision_damage_deserialize` finds the car by that guid and appends the entries to its queue.
+
+```c
+typedef struct S_msg_car_collision_payload {
+    /* +0x00 */ C_car    *car; // [H] the car whose collision-damage queue the message carries
+} S_msg_car_collision_payload;
+```
+
+### 1ac. `S_msg_scene_done` (`0x10`)
+
+Descriptor `scene_done` (type `0x10`, §6b), moved by `event_msg_blob16_serialize` and
+`event_msg_blob16_deserialize` as 16 bytes. `net_session_post_scene_done` fills the slot byte and the scene
+identity; it writes nothing to `+0x01..+0x07`.
+
+```c
+typedef struct S_msg_scene_done {
+    /* +0x00 */ uint8_t   slot; // [H] the sender's local player slot
+    /* +0x08 */ uint32_t  scene_identity[2]; // [H] the mission's scene identity: mission name, mission parameter
+} S_msg_scene_done;
+```
+
+### 1ad. `S_msg_racer_recover` (`0x1c`)
+
+Type `0x3d` (§7) has no descriptor of its own: `opponent_do_recover` sends it with the base descriptor, and the
+type-`0x3d` arm reads its `0x1c` bytes with `event_msg_deserialize_header` into `U_msg_state_payload` (§1af).
+
+```c
+typedef struct S_msg_racer_recover {
+    /* +0x00 */ S_vector  respawn_position; // [H] opponent_do_recover's respawn_position
+    /* +0x0c */ S_vector  respawn_direction; // [H] opponent_do_recover's respawn_direction
+    /* +0x18 */ uint8_t   slot; // [H] the racer's session slot; the arm finds the peer by it
+} S_msg_racer_recover;
+```
+
+### 1ae. `U_msg_small_payload` — the second payload slot `net_session_handle_event_msg` shares, `0x18` bytes
+
+`net_session_handle_event_msg` deserializes the scene-load (`0xb`), scene-done (`0x10`), explosion (`0x19`),
+fire (`0x1a`), `0x25`, session-setting (`0x31`), door (`0x34`) and race-finish (`0x37`, `0x38`) payloads into one
+stack slot, and the hit arm's car branch writes the transformed impact point there. All start at the slot's
+base, so the slot is a union; the `0x25` payload has no record (§6a).
+
+```c
+typedef union U_msg_small_payload { // 0x18 bytes; a stack slot nine temporaries share
+    /* +0x00 */ S_msg_fire fire;               // [H] the fire payload (§1j)
+    /* +0x00 */ S_msg_explosion explosion;     // [H] the explosion payload (§1i)
+    /* +0x00 */ S_msg_two_dwords two_dwords;   // [H] the scene-load payload (§1v)
+    /* +0x00 */ S_msg_scene_done scene_done;   // [H] the scene-done payload (§1ac)
+    /* +0x00 */ S_msg_race_finish race_finish; // [H] the race-finish payload (§1p)
+    /* +0x00 */ S_msg_session_setting setting; // [H] the session-setting payload (§1q)
+    /* +0x00 */ S_msg_door_state door;         // [H] the door payload (§1n)
+    /* +0x00 */ S_vector impact_point;         // [H] the hit arm's impact point in world space
+} U_msg_small_payload;
+```
+
+### 1af. `U_msg_state_payload` — the third payload slot `net_session_handle_event_msg` shares, `0x40` bytes
+
+`net_session_handle_event_msg` deserializes the actor-state (`0x14`), bottle-collision (`0x15`) and bottle-state
+(`0x16`) payloads and the racer-recover record (`0x3d`) into one stack slot, builds the reduced car snapshot it
+re-posts there, copies a car's world matrix there in the hit arm, and constructs the door arm's message object
+there. All start at the slot's base, so the slot is a union.
+
+```c
+typedef union U_msg_state_payload { // 0x40 bytes; a stack slot six temporaries share
+    /* +0x00 */ S_msg_actor_state actor_state;           // [H] the actor-state payload (§1a)
+    /* +0x00 */ S_msg_bottle_collision bottle_collision; // [H] the bottle-collision payload (§1e)
+    /* +0x00 */ S_msg_bottle_state bottle_state;         // [H] the bottle-state payload (§1d)
+    /* +0x00 */ S_msg_racer_recover recover;             // [H] the racer-recover record (§1ad)
+    /* +0x00 */ S_matrix matrix;                         // [H] the hit arm's copy of the car's world matrix
+    /* +0x00 */ S_event_msg message;                     // [H] the door arm's message object (§1)
+} U_msg_state_payload;
+```
+
 ## 2. Field evidence
 
 The payload cells are the function pair that moves the field, plus the producers read for §1. The arm of `net_session_handle_event_msg`
-that consumes each record is listed in §7, and is not repeated per field.
+that consumes each record is listed in §7 and, where it accesses a field, in that field's cells too.
 
 ### 2a. `S_event_msg`
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x0 | vtable | H | `event_msg_ctor` and every `event_msg_*_ctor` | the callers of slots 0 to 3 | - |
-| +0x4 | body_cursor | H | `event_msg_ctor`, `event_msg_deserialize_bytes`, `event_msg_deserialize_cstring`, `event_msg_deserialize_header`, `event_msg_serialize_bytes`, `event_msg_set_body_from_wire` | `event_msg_deserialize_bytes`, `event_msg_serialize_bytes`, `event_msg_serialize_bytes_at`, every slot 2 and slot 3 function's return | - |
-| +0x8 | type | H | `event_msg_ctor`, `event_msg_deserialize_header`, `event_msg_set_body_from_wire` | `event_msg_serialize_header` | - |
-| +0xc | body | H | `event_msg_ctor`, `event_msg_dtor`, `event_msg_serialize_bytes`, `event_msg_set_body_from_wire` | `event_msg_dtor`, `event_msg_serialize_bytes`, `event_msg_serialize_bytes_at`, `net_session_post_event_msg` | - |
-| +0x10 | addressee | H | `event_msg_ctor`, the producers | `net_session_post_event_msg`, `net_session_send_event_msg_direct` | - |
-| +0x14 | relay | H | `event_msg_ctor`, `net_session_handle_event_msg` | `net_session_post_event_msg` | - |
+| +0x0 | vtable | H | `event_msg_ctor` and every `event_msg_*_ctor`; `game_new_grenade` re-points its actor-state object to descriptor `0x0063e2f4`, `net_session_send_event_msg_direct` | the callers of slots 0 to 3, among them `game_new_grenade` (slot 2); the producers (inlined constructor, slot 2 call): `actor_post_collision_event`, `actor_post_hit_event`, `actor_set_act_state`, `bottle_post_collision_net_event_msg`, `bottle_post_state_net_event_msg`, `box_post_state_net_event_msg`, `car_post_break_glass_net_event_msg`, `car_post_collision_damage_net_event_msg`, `car_post_explosion_net_event_msg`, `car_post_part_dropout_net_event_msg`, `car_post_reduced_state_net_event_msg`, `car_post_state_net_event_msg`, `car_post_tyre_burst_net_event_msg`, `door_set_state`, `gui_load_progress_set_progress_game_init`, `gui_load_progress_set_progress_mission_open`, `net_session_add_ai_racer`, `net_session_broadcast_setting`, `net_session_disable_timeout_watchdog`, `net_session_enable_timeout_watchdog`, `net_session_ping_tick`, `net_session_post_scene_done`, `net_session_receive_messages`, `net_session_remove_ai_racer`, `net_session_remove_peer`, `net_session_request_ready_flag`, `net_session_send_chat_message`, `net_session_send_racing_setup_to_peer`, `net_session_set_ready_flag`, `net_session_start`, `net_session_transfer_actor_ownership`, `net_session_validate_car_for_championship`, `opponent_do_recover`, `physical_object_post_state_net_event_msg`, `race_game_loop_net`, `racing_do_gates`, `racing_set_damage_enabled`, `racing_tick`, `net_session_post_event_msg` | - |
+| +0x4 | body_cursor | H | `event_msg_ctor`, `event_msg_deserialize_bytes`, `event_msg_deserialize_cstring`, `event_msg_deserialize_header`, `event_msg_serialize_bytes`, `event_msg_set_body_from_wire`; the inlined constructor of the producers: `actor_post_collision_event`, `actor_post_hit_event`, `actor_set_act_state`, `bottle_post_collision_net_event_msg`, `bottle_post_state_net_event_msg`, `box_post_state_net_event_msg`, `car_post_break_glass_net_event_msg`, `car_post_collision_damage_net_event_msg`, `car_post_explosion_net_event_msg`, `car_post_part_dropout_net_event_msg`, `car_post_reduced_state_net_event_msg`, `car_post_state_net_event_msg`, `car_post_tyre_burst_net_event_msg`, `door_set_state`, `gui_load_progress_set_progress_game_init`, `gui_load_progress_set_progress_mission_open`, `net_session_add_ai_racer`, `net_session_broadcast_setting`, `net_session_disable_timeout_watchdog`, `net_session_enable_timeout_watchdog`, `net_session_ping_tick`, `net_session_post_scene_done`, `net_session_receive_messages`, `net_session_remove_ai_racer`, `net_session_remove_peer`, `net_session_request_ready_flag`, `net_session_send_chat_message`, `net_session_send_racing_setup_to_peer`, `net_session_set_ready_flag`, `net_session_start`, `net_session_transfer_actor_ownership`, `net_session_validate_car_for_championship`, `opponent_do_recover`, `physical_object_post_state_net_event_msg`, `race_game_loop_net`, `race_net_load_sync`, `racing_do_gates`, `racing_set_damage_enabled`, `racing_tick` | `event_msg_deserialize_bytes`, `event_msg_serialize_bytes`, `event_msg_serialize_bytes_at`, every slot 2 and slot 3 function's return, `net_session_send_event_msg_direct` | - |
+| +0x8 | type | H | `event_msg_ctor`, `event_msg_deserialize_header`, `event_msg_set_body_from_wire`; the inlined constructor of the producers: `actor_post_collision_event`, `actor_post_hit_event`, `actor_set_act_state`, `bottle_post_collision_net_event_msg`, `bottle_post_state_net_event_msg`, `box_post_state_net_event_msg`, `car_post_break_glass_net_event_msg`, `car_post_collision_damage_net_event_msg`, `car_post_explosion_net_event_msg`, `car_post_part_dropout_net_event_msg`, `car_post_reduced_state_net_event_msg`, `car_post_state_net_event_msg`, `car_post_tyre_burst_net_event_msg`, `door_set_state`, `gui_load_progress_set_progress_game_init`, `gui_load_progress_set_progress_mission_open`, `net_session_add_ai_racer`, `net_session_broadcast_setting`, `net_session_disable_timeout_watchdog`, `net_session_enable_timeout_watchdog`, `net_session_ping_tick`, `net_session_post_scene_done`, `net_session_receive_messages`, `net_session_remove_ai_racer`, `net_session_remove_peer`, `net_session_request_ready_flag`, `net_session_send_chat_message`, `net_session_send_racing_setup_to_peer`, `net_session_set_ready_flag`, `net_session_start`, `net_session_transfer_actor_ownership`, `net_session_validate_car_for_championship`, `opponent_do_recover`, `physical_object_post_state_net_event_msg`, `race_game_loop_net`, `race_net_load_sync`, `racing_do_gates`, `racing_set_damage_enabled`, `racing_tick` | `event_msg_serialize_header` | - |
+| +0xc | body | H | `event_msg_ctor`, `event_msg_dtor`, `event_msg_serialize_bytes`, `event_msg_set_body_from_wire`, `net_session_send_event_msg_direct` | `event_msg_dtor`, `event_msg_serialize_bytes`, `event_msg_serialize_bytes_at`, `net_session_post_event_msg`; the producers (inlined constructor): `actor_post_collision_event`, `actor_post_hit_event`, `actor_set_act_state`, `bottle_post_collision_net_event_msg`, `bottle_post_state_net_event_msg`, `box_post_state_net_event_msg`, `car_post_break_glass_net_event_msg`, `car_post_collision_damage_net_event_msg`, `car_post_explosion_net_event_msg`, `car_post_part_dropout_net_event_msg`, `car_post_reduced_state_net_event_msg`, `car_post_state_net_event_msg`, `car_post_tyre_burst_net_event_msg`, `door_set_state`, `gui_load_progress_set_progress_game_init`, `gui_load_progress_set_progress_mission_open`, `net_session_add_ai_racer`, `net_session_broadcast_setting`, `net_session_disable_timeout_watchdog`, `net_session_enable_timeout_watchdog`, `net_session_ping_tick`, `net_session_post_scene_done`, `net_session_receive_messages`, `net_session_remove_ai_racer`, `net_session_remove_peer`, `net_session_request_ready_flag`, `net_session_send_chat_message`, `net_session_send_racing_setup_to_peer`, `net_session_set_ready_flag`, `net_session_start`, `net_session_transfer_actor_ownership`, `net_session_validate_car_for_championship`, `opponent_do_recover`, `physical_object_post_state_net_event_msg`, `race_game_loop_net`, `race_net_load_sync`, `racing_do_gates`, `racing_set_damage_enabled`, `racing_tick`, `net_session_send_event_msg_direct` | - |
+| +0x10 | addressee | H | `event_msg_ctor`, the producers; the inlined constructor of the producers: `actor_post_collision_event`, `actor_post_hit_event`, `actor_set_act_state`, `bottle_post_collision_net_event_msg`, `bottle_post_state_net_event_msg`, `box_post_state_net_event_msg`, `car_post_break_glass_net_event_msg`, `car_post_collision_damage_net_event_msg`, `car_post_explosion_net_event_msg`, `car_post_part_dropout_net_event_msg`, `car_post_reduced_state_net_event_msg`, `car_post_state_net_event_msg`, `car_post_tyre_burst_net_event_msg`, `door_set_state`, `gui_load_progress_set_progress_game_init`, `gui_load_progress_set_progress_mission_open`, `net_session_add_ai_racer`, `net_session_broadcast_setting`, `net_session_disable_timeout_watchdog`, `net_session_enable_timeout_watchdog`, `net_session_ping_tick`, `net_session_post_scene_done`, `net_session_receive_messages`, `net_session_remove_ai_racer`, `net_session_remove_peer`, `net_session_request_ready_flag`, `net_session_send_chat_message`, `net_session_send_racing_setup_to_peer`, `net_session_set_ready_flag`, `net_session_start`, `net_session_transfer_actor_ownership`, `net_session_validate_car_for_championship`, `opponent_do_recover`, `physical_object_post_state_net_event_msg`, `race_game_loop_net`, `race_net_load_sync`, `racing_do_gates`, `racing_set_damage_enabled`, `racing_tick` | `net_session_post_event_msg`, `net_session_send_event_msg_direct` | - |
+| +0x14 | relay | H | `event_msg_ctor`, `net_session_handle_event_msg`; the inlined constructor of the producers: `actor_post_collision_event`, `actor_post_hit_event`, `actor_set_act_state`, `bottle_post_collision_net_event_msg`, `bottle_post_state_net_event_msg`, `box_post_state_net_event_msg`, `car_post_break_glass_net_event_msg`, `car_post_collision_damage_net_event_msg`, `car_post_explosion_net_event_msg`, `car_post_part_dropout_net_event_msg`, `car_post_reduced_state_net_event_msg`, `car_post_state_net_event_msg`, `car_post_tyre_burst_net_event_msg`, `door_set_state`, `gui_load_progress_set_progress_game_init`, `gui_load_progress_set_progress_mission_open`, `net_session_add_ai_racer`, `net_session_broadcast_setting`, `net_session_disable_timeout_watchdog`, `net_session_enable_timeout_watchdog`, `net_session_ping_tick`, `net_session_post_scene_done`, `net_session_receive_messages`, `net_session_remove_ai_racer`, `net_session_remove_peer`, `net_session_request_ready_flag`, `net_session_send_chat_message`, `net_session_send_racing_setup_to_peer`, `net_session_set_ready_flag`, `net_session_start`, `net_session_transfer_actor_ownership`, `net_session_validate_car_for_championship`, `opponent_do_recover`, `physical_object_post_state_net_event_msg`, `race_game_loop_net`, `race_net_load_sync`, `racing_do_gates`, `racing_set_damage_enabled`, `racing_tick`, `net_session_post_event_msg` | `net_session_post_event_msg`, `net_session_send_event_msg_direct` | - |
 
 ### 2b. `S_msg_actor_state`
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x0 | velocity | H | `box_post_state_net_event_msg`, `car_post_state_net_event_msg`, `physical_object_post_state_net_event_msg`, `event_msg_actor_state_deserialize` | `event_msg_actor_state_serialize` | - |
-| +0xc | position | H | `box_post_state_net_event_msg`, `car_post_state_net_event_msg`, `physical_object_post_state_net_event_msg`, `event_msg_actor_state_deserialize` | `event_msg_actor_state_serialize` | - |
-| +0x14 | actor_guid | H | `box_post_state_net_event_msg`, `car_post_state_net_event_msg`, `physical_object_post_state_net_event_msg`, `event_msg_actor_state_deserialize` | `event_msg_actor_state_serialize` | - |
+| +0x0 | velocity | H | `box_post_state_net_event_msg`, `car_post_state_net_event_msg`, `physical_object_post_state_net_event_msg`, `event_msg_actor_state_deserialize`, `bottle_post_collision_net_event_msg` | `event_msg_actor_state_serialize`, `net_session_handle_event_msg` | - |
+| +0xc | position | H | `box_post_state_net_event_msg`, `car_post_state_net_event_msg`, `physical_object_post_state_net_event_msg`, `event_msg_actor_state_deserialize`, `bottle_post_collision_net_event_msg` | `event_msg_actor_state_serialize`, `net_session_handle_event_msg` | - |
+| +0x14 | actor_guid | H | `box_post_state_net_event_msg`, `car_post_state_net_event_msg`, `physical_object_post_state_net_event_msg`, `event_msg_actor_state_deserialize`, `bottle_post_collision_net_event_msg` | `event_msg_actor_state_serialize`, `net_session_handle_event_msg` | - |
 | +0x18 | grid_index | H | `box_post_state_net_event_msg`, `car_post_state_net_event_msg`, `physical_object_post_state_net_event_msg`, `event_msg_actor_state_deserialize` | `event_msg_actor_state_serialize` | `net_session_encode_position` returns the nearest grid point's index; every receiver passes it to `net_session_decode_position` |
 
 ### 2c. `S_msg_physics_state`
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
+| +0x0 | base | H | `box_post_state_net_event_msg`, `car_post_state_net_event_msg`, `physical_object_post_state_net_event_msg`, `event_msg_physics_state_deserialize` | `event_msg_physics_state_serialize`, `net_session_handle_event_msg` | the inherited band (§1a) |
 | +0x1c | rotation | H | `box_post_state_net_event_msg`, `car_post_state_net_event_msg`, `physical_object_post_state_net_event_msg`, `event_msg_physics_state_deserialize` | `event_msg_physics_state_serialize` | - |
 | +0x2c | angular_velocity | H | `box_post_state_net_event_msg`, `car_post_state_net_event_msg`, `physical_object_post_state_net_event_msg`, `event_msg_physics_state_deserialize` | `event_msg_physics_state_serialize` | - |
-| +0x38 | send_reason | H | `box_post_state_net_event_msg`, `car_post_state_net_event_msg`, `physical_object_post_state_net_event_msg`, `event_msg_physics_state_deserialize` | `event_msg_physics_state_serialize` | `car_update` passes 0 or 3, `box_ai_tick` and the physical objects 0, 3 or 5, the ownership transfer 3; the type-`0x1b` arm relays reason 5 to every peer, else only to the relevance partition; `car_apply_net_event_msg` starts the collision hold on 3 |
+| +0x38 | send_reason | H | `box_post_state_net_event_msg`, `car_post_state_net_event_msg`, `physical_object_post_state_net_event_msg`, `event_msg_physics_state_deserialize` | `event_msg_physics_state_serialize`, `net_session_handle_event_msg` | `car_update` passes 0 or 3, `box_ai_tick` and the physical objects 0, 3 or 5, the ownership transfer 3; the type-`0x1b` arm relays reason 5 to every peer, else only to the relevance partition; `car_apply_net_event_msg` starts the collision hold on 3 |
 
 ### 2d. `S_msg_car_state`
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
+| +0x0 | base | H | `car_post_state_net_event_msg`, `event_msg_car_state_deserialize` | `event_msg_car_state_serialize`, `net_session_handle_event_msg` | the inherited band (§1b) |
 | +0x3c | wheel_contact_bits | H | `car_post_state_net_event_msg`, `event_msg_car_state_deserialize` | `event_msg_car_state_serialize` | - |
 | +0x40 | drive_state | H | `car_post_state_net_event_msg`, `event_msg_car_state_deserialize` | `event_msg_car_state_serialize` | byte 0 `gear + 1`; byte 1 the steering magnitude `& 0x3f`, bit `0x40` when `car+0x714` is negative and bit `0x80` (gear 1 or more, or neutral with `car+0xd50` at most π/2; the receiver ignores it); high word the engine revs over `max_revs` × 65535. `car_apply_net_event_msg` restores `+0x648`, the steering through `vehicle_set_steer` and `+0x634` |
-| +0x44 | light_state | H | `car_post_state_net_event_msg`, `event_msg_car_state_deserialize` | `event_msg_car_state_serialize` | `car_pack_light_state` on the sender, `car_unpack_light_state` on the receiver |
+| +0x44 | light_state | H | `car_post_state_net_event_msg`, `event_msg_car_state_deserialize` | `event_msg_car_state_serialize`, `car_apply_net_event_msg` | `car_pack_light_state` on the sender, `car_unpack_light_state` on the receiver |
 
 ### 2e. `S_msg_bottle_state`
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
+| +0x0 | base | H | `bottle_post_state_net_event_msg`, `event_msg_bottle_state_deserialize` | `event_msg_bottle_state_serialize`, `net_session_handle_event_msg` | the inherited band (§1a) |
 | +0x1c | fall_accum | H | `bottle_post_state_net_event_msg`, `event_msg_bottle_state_deserialize` | `event_msg_bottle_state_serialize` | `bottle+0x80`; `bottle_apply_net_event_msg` stores it into `net_gravity` (`+0x120`) |
 | +0x20 | send_reason | H | `bottle_post_state_net_event_msg`, `event_msg_bottle_state_deserialize` | `event_msg_bottle_state_serialize` | the post's argument, 0..5; on 3 or 4 `bottle_apply_net_event_msg` re-rolls the tumble |
 
@@ -354,26 +506,36 @@ that consumes each record is listed in §7, and is not repeated per field.
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
+| +0x0 | base | H | `bottle_post_collision_net_event_msg`, `event_msg_bottle_collision_deserialize` | `event_msg_bottle_collision_serialize`, `net_session_handle_event_msg` | the inherited band (§1a) |
 | +0x1c | reply_reason | H | `bottle_post_collision_net_event_msg`, `event_msg_bottle_collision_deserialize` | `event_msg_bottle_collision_serialize` | `bottle_on_collision` passes 3; the owner's `bottle_apply_net_event_msg` posts a state message with this reason |
 
 ### 2g. `S_msg_grenade_spawn`
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
+| +0x0 | base | H | `game_new_grenade`, `event_msg_grenade_spawn_deserialize` | `event_msg_grenade_spawn_serialize` | the inherited band (§1a) |
 | +0x1c | grenade_type | H | `game_new_grenade`, `event_msg_grenade_spawn_deserialize` | `event_msg_grenade_spawn_serialize` | the type-`0x17` arm passes it back to `game_new_grenade` |
 
 ### 2h. `S_msg_hit`
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x0 | target_guid | H | `actor_post_hit_event`, `hit_event_payload_fill`, `hit_event_payload_deserialize` | `hit_event_payload_serialize` | the type-`0x1c` arm tests its top byte against the local slot and finds the hit actor by it |
-| +0x4 | hit_type | H | `actor_post_hit_event`, `hit_event_payload_fill`, `hit_event_payload_deserialize` | `hit_event_payload_serialize` | the Hit virtual's (slot 31) first argument |
-| +0x8 | position | H | `actor_post_hit_event`, `hit_event_payload_fill`, `hit_event_payload_deserialize` | `hit_event_payload_serialize` | - |
-| +0x14 | direction | M | `actor_post_hit_event`, `hit_event_payload_fill`, `hit_event_payload_deserialize` | `hit_event_payload_serialize` | - |
-| +0x20 | normal | M | `actor_post_hit_event`, `hit_event_payload_fill`, `hit_event_payload_deserialize` | `hit_event_payload_serialize` | - |
-| +0x2c | damage | M | `actor_post_hit_event`, `hit_event_payload_fill`, `hit_event_payload_deserialize` | `hit_event_payload_serialize` | - |
-| +0x30 | source_guid | H | `actor_post_hit_event`, `hit_event_payload_fill`, `hit_event_payload_deserialize` | `hit_event_payload_serialize` | the arm passes the actor it resolves to as the Hit virtual's attacker |
-| +0x34 | hit_detail | M | `actor_post_hit_event`, `hit_event_payload_fill`, `hit_event_payload_deserialize` | `hit_event_payload_serialize` | - |
+| +0x0 | target_guid | H | `actor_post_hit_event`, `hit_event_payload_fill`, `hit_event_payload_deserialize` | `hit_event_payload_serialize`, `net_session_handle_event_msg` | the type-`0x1c` arm tests its top byte against the local slot and finds the hit actor by it |
+| +0x4 | hit_type | H | `actor_post_hit_event`, `hit_event_payload_fill`, `hit_event_payload_deserialize` | `hit_event_payload_serialize`, `net_session_handle_event_msg` | the Hit virtual's (slot 31) first argument |
+| +0x8 | dir | H | `actor_post_hit_event`, `hit_event_payload_fill`, `hit_event_payload_deserialize`, `net_session_handle_event_msg` | `hit_event_payload_serialize`, `net_session_handle_event_msg` | the Hit virtual's first vector ¹ |
+| +0x14 | pos | H | `actor_post_hit_event`, `hit_event_payload_fill`, `hit_event_payload_deserialize`, `net_session_handle_event_msg` | `hit_event_payload_serialize` | the Hit virtual's second vector ¹ |
+| +0x20 | normal | H | `actor_post_hit_event`, `hit_event_payload_fill`, `hit_event_payload_deserialize`, `net_session_handle_event_msg` | `hit_event_payload_serialize` | the Hit virtual's third vector ¹ |
+| +0x2c | damage | M | `actor_post_hit_event`, `hit_event_payload_fill`, `hit_event_payload_deserialize` | `hit_event_payload_serialize`, `net_session_handle_event_msg` | - |
+| +0x30 | source_guid | H | `actor_post_hit_event`, `hit_event_payload_fill`, `hit_event_payload_deserialize` | `hit_event_payload_serialize`, `net_session_handle_event_msg` | the arm passes the actor it resolves to as the Hit virtual's attacker |
+| +0x34 | body_part | H | `actor_post_hit_event`, `hit_event_payload_fill`, `hit_event_payload_deserialize` | `hit_event_payload_serialize`, `net_session_handle_event_msg` | - |
+
+¹ `actor_post_hit_event` copies the three vectors in the Hit virtual's (slot 31) argument order, and
+the type-`0x1c` arm passes them back in that order. Its car branch rotates `dir` by the car's world
+matrix with the translation zeroed and transforms `pos` by the full matrix: a direction and a point.
+What the three hold depends on the hit type: a shot (type 0, `game_tick_shoot`) passes the shot's
+velocity, the impact point and the surface normal from the line test; an explosion (type 2,
+`game_new_explosion`) its centre twice and the radius in all three components of `normal`; a fire
+(type 3, `fire_tick`) one point in all three.
 
 ### 2i. `S_msg_collision`
 
@@ -390,18 +552,18 @@ that consumes each record is listed in §7, and is not repeated per field.
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x0 | position | H | `game_new_explosion`, `event_msg_explosion_deserialize` | `event_msg_explosion_serialize` | - |
-| +0xc | damage | H | `game_new_explosion`, `event_msg_explosion_deserialize` | `event_msg_explosion_serialize` | the type-`0x19` arm passes it back to `game_new_explosion` as the damage |
-| +0x10 | radius | H | `game_new_explosion`, `event_msg_explosion_deserialize` | `event_msg_explosion_serialize` | the type-`0x19` arm passes it back as the radius |
+| +0x0 | position | H | `game_new_explosion`, `event_msg_explosion_deserialize` | `event_msg_explosion_serialize`, `net_session_handle_event_msg` | - |
+| +0xc | damage | H | `game_new_explosion`, `event_msg_explosion_deserialize` | `event_msg_explosion_serialize`, `net_session_handle_event_msg` | the type-`0x19` arm passes it back to `game_new_explosion` as the damage |
+| +0x10 | radius | H | `game_new_explosion`, `event_msg_explosion_deserialize` | `event_msg_explosion_serialize`, `net_session_handle_event_msg` | the type-`0x19` arm passes it back as the radius |
 
 ### 2k. `S_msg_fire`
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x0 | position | H | `game_new_fire`, `event_msg_fire_deserialize` | `event_msg_fire_serialize` | - |
-| +0xc | damage_rate | H | `game_new_fire`, `event_msg_fire_deserialize` | `event_msg_fire_serialize` | the type-`0x1a` arm passes it to `game_new_fire`, which forwards it to `fire_init` as `damage_rate` |
-| +0x10 | radius | H | `game_new_fire`, `event_msg_fire_deserialize` | `event_msg_fire_serialize` | forwarded to `fire_init`, which stores its square as `radius_sq` |
-| +0x14 | lifetime_ms | H | `game_new_fire`, `event_msg_fire_deserialize` | `event_msg_fire_serialize` | forwarded to `fire_init` as `lifetime_ms` |
+| +0x0 | position | H | `game_new_fire`, `event_msg_fire_deserialize` | `event_msg_fire_serialize`, `net_session_handle_event_msg` | - |
+| +0xc | damage_rate | H | `game_new_fire`, `event_msg_fire_deserialize` | `event_msg_fire_serialize`, `net_session_handle_event_msg` | the type-`0x1a` arm passes it to `game_new_fire`, which forwards it to `fire_init` as `damage_rate` |
+| +0x10 | radius | H | `game_new_fire`, `event_msg_fire_deserialize` | `event_msg_fire_serialize`, `net_session_handle_event_msg` | forwarded to `fire_init`, which stores its square as `radius_sq` |
+| +0x14 | lifetime_ms | H | `game_new_fire`, `event_msg_fire_deserialize` | `event_msg_fire_serialize`, `net_session_handle_event_msg` | forwarded to `fire_init` as `lifetime_ms` |
 
 ### 2l. `S_msg_car_glass_break`
 
@@ -416,9 +578,9 @@ that consumes each record is listed in §7, and is not repeated per field.
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x0 | impulse | H | `car_post_collision_damage_net_event_msg`, `car_queue_collision_damage_record`, `event_msg_car_collision_damage_deserialize` | `event_msg_car_collision_damage_serialize` | the queue's first vector; `car_apply_net_event_msg` deforms along its direction with its length as the strength |
-| +0xc | position | H | `car_post_collision_damage_net_event_msg`, `car_queue_collision_damage_record`, `event_msg_car_collision_damage_deserialize` | `event_msg_car_collision_damage_serialize` | the queue's second vector; the point `vehicle_deform` deforms at |
-| +0x18 | damage_value | M | `car_post_collision_damage_net_event_msg`, `car_queue_collision_damage_record`, `event_msg_car_collision_damage_deserialize` | `event_msg_car_collision_damage_serialize` | `vehicle_deform`'s third argument |
+| +0x0 | impulse | H | `car_post_collision_damage_net_event_msg`, `car_queue_collision_damage_record`, `event_msg_car_collision_damage_deserialize` | `event_msg_car_collision_damage_serialize`, `car_apply_net_event_msg` | the queue's first vector; `car_apply_net_event_msg` deforms along its direction with its length as the strength |
+| +0xc | position | H | `car_post_collision_damage_net_event_msg`, `car_queue_collision_damage_record`, `event_msg_car_collision_damage_deserialize` | `event_msg_car_collision_damage_serialize`, `car_apply_net_event_msg` | the queue's second vector; the point `vehicle_deform` deforms at |
+| +0x18 | damage_value | M | `car_post_collision_damage_net_event_msg`, `car_queue_collision_damage_record`, `event_msg_car_collision_damage_deserialize` | `event_msg_car_collision_damage_serialize`, `car_apply_net_event_msg` | `vehicle_deform`'s third argument |
 
 ### 2n. `S_msg_car_part_dropout`
 
@@ -434,7 +596,7 @@ that consumes each record is listed in §7, and is not repeated per field.
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x0 | door_guid | H | `door_set_state`, `event_msg_door_state_deserialize` | `event_msg_door_state_serialize` | - |
+| +0x0 | door_guid | H | `door_set_state`, `event_msg_door_state_deserialize` | `event_msg_door_state_serialize`, `net_session_handle_event_msg` | - |
 | +0x4 | open | H | `door_set_state`, `event_msg_door_state_deserialize` | `event_msg_door_state_serialize` | - |
 
 ### 2p. `S_msg_value_guid`
@@ -448,17 +610,17 @@ that consumes each record is listed in §7, and is not repeated per field.
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x0 | slot | H | `racing_do_gates`, `event_msg_race_finish_deserialize` | `event_msg_race_finish_serialize` | - |
-| +0x4 | clock | H | `racing_do_gates`, `event_msg_race_finish_deserialize` | `event_msg_race_finish_serialize` | - |
-| +0x8 | place | H | `racing_do_gates`, `event_msg_race_finish_deserialize` | `event_msg_race_finish_serialize` | - |
+| +0x0 | slot | H | `racing_do_gates`, `event_msg_race_finish_deserialize`, `net_session_handle_event_msg` | `event_msg_race_finish_serialize`, `net_session_handle_event_msg` | - |
+| +0x4 | clock | H | `racing_do_gates`, `event_msg_race_finish_deserialize`, `net_session_handle_event_msg` | `event_msg_race_finish_serialize`, `net_session_handle_event_msg` | - |
+| +0x8 | place | H | `racing_do_gates`, `event_msg_race_finish_deserialize`, `net_session_handle_event_msg` | `event_msg_race_finish_serialize`, `net_session_handle_event_msg` | - |
 
 ### 2r. `S_msg_session_setting`
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x0 | selector | H | `net_session_broadcast_setting`, `event_msg_session_setting_deserialize` | `event_msg_session_setting_serialize` | - |
-| +0x4 | value | H | `net_session_broadcast_setting`, `event_msg_session_setting_deserialize` | `event_msg_session_setting_serialize` | - |
-| +0x8 | slot | H | `net_session_broadcast_setting`, `event_msg_session_setting_deserialize` | `event_msg_session_setting_serialize` | - |
+| +0x0 | selector | H | `net_session_broadcast_setting`, `net_session_receive_messages`, `net_session_send_racing_setup_to_peer`, `net_session_validate_car_for_championship`, `event_msg_session_setting_deserialize` | `event_msg_session_setting_serialize`, `net_session_handle_event_msg` | - |
+| +0x4 | value | H | `net_session_broadcast_setting`, `net_session_receive_messages`, `net_session_send_racing_setup_to_peer`, `net_session_validate_car_for_championship`, `event_msg_session_setting_deserialize` | `event_msg_session_setting_serialize`, `net_session_handle_event_msg` | - |
+| +0x8 | slot | H | `net_session_broadcast_setting`, `net_session_receive_messages`, `net_session_send_racing_setup_to_peer`, `net_session_validate_car_for_championship`, `event_msg_session_setting_deserialize` | `event_msg_session_setting_serialize`, `net_session_handle_event_msg` | - |
 
 ### 2s. `S_msg_ai_racer_add`
 
@@ -494,8 +656,125 @@ that consumes each record is listed in §7, and is not repeated per field.
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x0 | first | H | `actor_set_act_state`, `net_session_ping_tick`, `net_session_transfer_actor_ownership`, `race_net_load_sync`, `event_msg_blob8_deserialize` | `event_msg_blob8_serialize` | - |
-| +0x4 | second | H | `actor_set_act_state`, `net_session_ping_tick`, `net_session_transfer_actor_ownership`, `race_net_load_sync`, `event_msg_blob8_deserialize` | `event_msg_blob8_serialize` | - |
+| +0x0 | first | H | `actor_set_act_state`, `net_session_ping_tick`, `net_session_transfer_actor_ownership`, `race_net_load_sync`, `event_msg_blob8_deserialize` | `event_msg_blob8_serialize`, `net_session_handle_event_msg` | - |
+| +0x4 | second | H | `actor_set_act_state`, `net_session_ping_tick`, `net_session_transfer_actor_ownership`, `race_net_load_sync`, `event_msg_blob8_deserialize` | `event_msg_blob8_serialize`, `net_session_handle_event_msg` | - |
+
+### 2x. `S_msg_car_damage`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x0 | car | H | `event_msg_car_damage_payload_init`, `car_post_dirty_net_event_msgs`, `event_msg_car_damage_deserialize` | `event_msg_car_damage_serialize`, `net_session_handle_event_msg` | the receive arm calls the car's vtable `+0x98` with `(0x28, 0)` when it resolved |
+| +0x4 | changed | H | `event_msg_car_damage_payload_init`, `car_post_dirty_net_event_msgs` (0), `event_msg_car_damage_serialize` (0, then 1 per entry) | `car_post_dirty_net_event_msgs` | the producer posts the message when it is set and destroys it otherwise |
+
+### 2y. `S_event_msg_vtbl`
+
+The slots are `__thiscall` on the message: `serialize_header(payload, size)`, `deserialize_header(payload, wire_buffer, size)`, `serialize(payload)` returning the body length, `deserialize(payload, wire_buffer)`.
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x0 | serialize_header | H | - | the slot 2 functions call `event_msg_serialize_header` directly | the first dword of all 39 descriptors |
+| +0x4 | deserialize_header | H | - | the slot 3 functions call `event_msg_deserialize_header` directly | the second dword of all 39 descriptors |
+| +0x8 | serialize | H | - | the producers that post a message (`actor_post_hit_event`, `car_post_state_net_event_msg`, ...) | absent from `g_event_msg_vt_base` |
+| +0xc | deserialize | H | - | `net_session_handle_event_msg` | absent from `g_event_msg_vt_base` |
+
+### 2z. `U_msg_hit_or_msg_physics_state`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | hit | H | `hit_event_payload_deserialize` (through the pointer) | `net_session_handle_event_msg` | its fields are §2h's |
+| +0x00 | physics | H | `event_msg_physics_state_deserialize` (through the pointer) | `net_session_handle_event_msg` | its fields are §2b's and §2c's |
+| +0x00 | car_state | H | `event_msg_car_state_deserialize` (through the pointer) | `net_session_handle_event_msg` | its fields are §2b's to §2d's |
+| +0x00 | text | H | `net_session_handle_event_msg` (`crt_sprintf`) | `hud_console_push_message`, `net_session_push_system_message` | the chat line and the session texts |
+
+### 2aa. `S_msg_race_gate`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | race_time_ms | H | `racing_do_gates` | - | no arm of `net_session_handle_event_msg` reads it |
+| +0x04 | gate_number | H | `racing_do_gates` | `net_session_handle_event_msg` (from the wire buffer) | - |
+| +0x06 | slot | H | `racing_do_gates` | `net_session_handle_event_msg` (from the wire buffer) | - |
+| +0x07 | gap_7 | U | - | - | not accessed on PC |
+
+### 2ab. `U_msg_race_gate_or_race_finish`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | gate | H | `racing_do_gates` | - | its fields are §2aa's |
+| +0x00 | finish | H | `racing_do_gates` | - | its fields are §2q's |
+
+### 2ac. `S_msg_car_collision_payload`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | car | H | `event_msg_car_collision_damage_payload_init`, `event_msg_car_collision_damage_deserialize` | `event_msg_car_collision_damage_serialize`, `event_msg_car_collision_damage_deserialize` | the serializer writes its `net_guid`; the deserializer looks the car up by it |
+
+### 2ad. `S_msg_scene_done`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | slot | H | `net_session_post_scene_done`, `event_msg_blob16_deserialize` | `event_msg_blob16_serialize`, `net_session_handle_event_msg` | the type-`0x10` arm sets `place_settled` on the AI racers whose car this slot owns and passes it to `net_deactivate_actors_of_peer` |
+| +0x08 | scene_identity | H | `net_session_post_scene_done`, `event_msg_blob16_deserialize` | `event_msg_blob16_serialize`, `net_session_handle_event_msg` | compared with `g_act_mission`'s own; both words go to `net_deactivate_actors_of_peer` |
+
+### 2ae. `S_msg_racer_recover`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | respawn_position | H | `event_msg_deserialize_header` (through the pointer) | `net_session_handle_event_msg` | passed to `opponent_do_recover` |
+| +0x0c | respawn_direction | H | `event_msg_deserialize_header` (through the pointer) | `net_session_handle_event_msg` | passed to `opponent_do_recover` |
+| +0x18 | slot | H | `event_msg_deserialize_header` (through the pointer) | `net_session_handle_event_msg` | `net_session_find_peer_by_slot`, then `racing_find_opponent_by_player` |
+
+### 2af. `U_msg_small_payload`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | fire | H | `event_msg_fire_deserialize` (through the pointer) | `net_session_handle_event_msg` | its fields are §2k's |
+| +0x00 | explosion | H | `event_msg_explosion_deserialize` (through the pointer) | `net_session_handle_event_msg` | its fields are §2j's |
+| +0x00 | two_dwords | H | `event_msg_blob8_deserialize` (through the pointer) | `net_session_handle_event_msg` | its fields are §2w's |
+| +0x00 | scene_done | H | `event_msg_blob16_deserialize` (through the pointer) | `net_session_handle_event_msg` | its fields are §2ad's |
+| +0x00 | race_finish | H | `net_session_handle_event_msg`, `event_msg_race_finish_deserialize` (through the pointer) | `net_session_handle_event_msg` | its fields are §2q's; the arms clear it before the read |
+| +0x00 | setting | H | `event_msg_session_setting_deserialize` (through the pointer) | `net_session_handle_event_msg` | its fields are §2r's |
+| +0x00 | door | H | `event_msg_door_state_payload_init`, `event_msg_door_state_deserialize` (through the pointer) | `net_session_handle_event_msg` | its fields are §2o's |
+| +0x00 | impact_point | H | `net_session_handle_event_msg` (the matrix product) | `net_session_handle_event_msg` | passed to the hit virtual as the impact point |
+
+### 2ag. `U_msg_state_payload`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | actor_state | H | `event_msg_actor_state_deserialize` (through the pointer), `actor_state_event_payload_ctor` | `net_session_handle_event_msg` | its fields are §2b's; the reduced car snapshot is built here and serialized |
+| +0x00 | bottle_collision | H | `event_msg_bottle_collision_deserialize` (through the pointer) | `net_session_handle_event_msg` | its fields are §2f's |
+| +0x00 | bottle_state | H | `event_msg_bottle_state_deserialize` (through the pointer) | `net_session_handle_event_msg` | its fields are §2e's |
+| +0x00 | recover | H | `event_msg_deserialize_header` (through the pointer) | `net_session_handle_event_msg` | its fields are §2ae's |
+| +0x00 | matrix | H | `net_session_handle_event_msg` | `matrix4_element_addr`, `net_session_handle_event_msg` | the car's world matrix with the translation zeroed; it rotates the hit direction |
+| +0x00 | message | H | `event_msg_door_state_ctor`, `event_msg_door_state_deserialize` | `event_msg_dtor`, `net_session_handle_event_msg` | the door arm's message object; its fields are §2a's |
+
+### 2ah. `E_net_msg_type` — the values of `type`
+
+A 4-byte enum. The names are this project's, after the descriptors of §6 and the producers of §7. `0x2`, `0x18`, `0x30` and `0x35`
+have no name: nothing sends or receives them.
+
+| Value | Name | Value | Name | Value | Name |
+|---|---|---|---|---|---|
+| `0x1` | `NET_MSG_CHAT` | `0x17` | `NET_MSG_GRENADE_SPAWN` | `0x2d` | `NET_MSG_CAR_PART_DROPOUT` |
+| `0x3` | `NET_MSG_PLAYER_LIST` | `0x19` | `NET_MSG_EXPLOSION` | `0x2e` | `NET_MSG_READY_FLAG` |
+| `0x4` | `NET_MSG_PLAYER_ADD` | `0x1a` | `NET_MSG_FIRE` | `0x2f` | `NET_MSG_READY_FLAG_REQUEST` |
+| `0x5` | `NET_MSG_PLAYER_REMOVE` | `0x1b` | `NET_MSG_PHYSICS_STATE` | `0x31` | `NET_MSG_SESSION_SETTING` |
+| `0x6` | `NET_MSG_SESSION_START` | `0x1c` | `NET_MSG_HIT` | `0x32` | `NET_MSG_AI_RACER_ADD` |
+| `0x7` | `NET_MSG_PING` | `0x1d` | `NET_MSG_COLLISION` | `0x33` | `NET_MSG_AI_RACER_REMOVE` |
+| `0x8` | `NET_MSG_PEER_LATENCY_TABLE` | `0x1e` | `NET_MSG_CAR_STATE_ALL_PEERS` | `0x34` | `NET_MSG_DOOR_STATE` |
+| `0x9` | `NET_MSG_TIMEOUT_WATCHDOG` | `0x1f` | `NET_MSG_CAR_STATE_NEAR_PEERS` | `0x36` | `NET_MSG_LOAD_PROGRESS` |
+| `0xa` | `NET_MSG_TIMEOUT_WATCHDOG_ACK` | `0x20` | `NET_MSG_CAR_REDUCED_MOVING_UNSENT` | `0x37` | `NET_MSG_HUMAN_RACE_FINISH` |
+| `0xb` | `NET_MSG_SCENE_LOAD` | `0x21` | `NET_MSG_CAR_REDUCED_MOVING` | `0x38` | `NET_MSG_AI_RACE_FINISH` |
+| `0xc` | `NET_MSG_ACTOR_GUID_TABLE` | `0x22` | `NET_MSG_CAR_REDUCED_AT_REST_UNSENT` | `0x39` | `NET_MSG_DEATH_COLLISION` |
+| `0xd` | `NET_MSG_ACTOR_GUID_TABLE_ACK` | `0x23` | `NET_MSG_CAR_REDUCED_AT_REST` | `0x3a` | `NET_MSG_RACE_CAMERA` |
+| `0xe` | `NET_MSG_ALL_PLAYERS_LOADED` | `0x24` | `NET_MSG_CAR_EXPLOSION` | `0x3b` | `NET_MSG_RACE_DAMAGE_ON` |
+| `0xf` | `NET_MSG_PRE_START_SYNC` | `0x25` | `NET_MSG_UNSENT_25` | `0x3c` | `NET_MSG_RACE_DAMAGE_OFF` |
+| `0x10` | `NET_MSG_SCENE_DONE` | `0x26` | `NET_MSG_ACTOR_OWNER` | `0x3d` | `NET_MSG_RACER_RECOVER` |
+| `0x11` | `NET_MSG_HUMAN_RACER_OUT` | `0x27` | `NET_MSG_CAR_GLASS_BREAK` | `0x3e` | `NET_MSG_AI_GATE` |
+| `0x12` | `NET_MSG_AI_RACER_OUT` | `0x28` | `NET_MSG_CAR_DAMAGE` | `0x3f` | `NET_MSG_HUMAN_GATE` |
+| `0x13` | `NET_MSG_ACTOR_ACT_STATE` | `0x29` | `NET_MSG_CAR_ENGINE_DAMAGE` | `0x40` | `NET_MSG_AI_GATE_UNDO` |
+| `0x14` | `NET_MSG_DOG_STATE` | `0x2a` | `NET_MSG_CAR_GEARBOX_DAMAGE` | `0x41` | `NET_MSG_HUMAN_GATE_UNDO` |
+| `0x15` | `NET_MSG_BOTTLE_COLLISION` | `0x2b` | `NET_MSG_CAR_COLLISION_DAMAGE` | - | - |
+| `0x16` | `NET_MSG_BOTTLE_STATE` | `0x2c` | `NET_MSG_TYRE_BURST` | - | - |
 
 ## 3. Method family
 
@@ -688,7 +967,7 @@ dwords, every one the slot 0 of a descriptor. Ordered by address.
 | `0x0063e198` | `g_event_msg_vt_ping` | `7` | two dwords (timestamps) |
 | `0x0063e1a8` | `g_event_msg_vt_slot_flag` | `0x2e`, `0x2f` | `{u8 flag, u8 slot}` |
 | `0x0063e1b8` | `g_event_msg_vt_session_setting` | `0x31` | `{u8 selector, u32 value, u8 slot}` |
-| `0x0063e1c8` | `g_event_msg_vt_ai_racer_add` | `0x32` | `{char name[0x20], u32, u32}` |
+| `0x0063e1c8` | `g_event_msg_vt_ai_racer_add` | `0x32` | `{char name[32], u32, u32}` |
 | `0x0063e1d8` | `g_event_msg_vt_ai_racer_remove` | `0x33` | `{u32 index}` |
 | `0x0063e1e8` | `g_event_msg_vt_timeout_watchdog` | `9` | one byte (§6b) |
 | `0x0063e1f8` | `g_event_msg_vt_scene_done` | `0x10` | 16 B `{slot, mission name, param}` (§6b) |
@@ -714,14 +993,13 @@ dwords, every one the slot 0 of a descriptor. Ordered by address.
 ¹ Received as type `0x14`, and sent as the reduced car snapshot `0x21` / `0x23` (§7); its constructor
 takes the type as a parameter and serves as the base of the actor-state subclasses.
 
-The dispatcher's case labels are the type minus one (§9), so the type-`0x10` arm is `case 0xf` and
-the `g_event_msg_vt_u8` arms are `case 0x10` / `case 0x11`.
+The dispatcher's case labels are the types themselves (§9).
 
 ### 6a. Two descriptors worth a second look
 
 **`g_event_msg_vt_unsent_type_0x25`.** A scan of the image for the address as a pointer finds one
 reference: `0x0059f3d1`, inside `net_session_handle_event_msg`. There is no producer and no
-constructor — and the receiving arm (`case 0x24`) parses the payload into a stack local and falls
+constructor — and the receiving arm (`case 0x25`) parses the payload into a stack local and falls
 through to `break` without reading it. Both halves are inert (§12).
 
 **`g_event_msg_vt_actor_guid_table` is send-only by construction** — slot 3 of its descriptor is the
@@ -748,11 +1026,11 @@ calls `net_deactivate_actors_of_peer` for the departing slot.
 Three functions right beside the dispatcher are the default constructors of the payload structs the
 arm below each one deserialises into:
 
-| function | dispatcher case | type |
-|---|---|---|
-| `event_msg_car_damage_payload_init` (`0x005a18f0`) | `0x27` | `0x28` |
-| `event_msg_dword_pair_payload_init_005a1930` (`0x005a1930`) | `0x28` / `0x29` / `0x35` | `0x29` / `0x2a` / `0x36` |
-| `event_msg_car_collision_damage_payload_init` (`0x005a1970`) | `0x2a` | `0x2b` |
+| function | type |
+|---|---|
+| `event_msg_car_damage_payload_init` (`0x005a18f0`) | `0x28` |
+| `event_msg_dword_pair_payload_init_005a1930` (`0x005a1930`) | `0x29` / `0x2a` / `0x36` |
+| `event_msg_car_collision_damage_payload_init` (`0x005a1970`) | `0x2b` |
 
 **The family has byte-identical duplicates because `/OPT:ICF` was not applied to them.**
 `event_msg_dword_pair_payload_init_005a1930` is byte-identical to `event_msg_dword_pair_payload_init`
@@ -843,8 +1121,8 @@ peer does not own at `actor+0x20`, excluding kind `0x1b` (`C_entity`).
 
 ## 9. The dispatcher
 
-`net_session_handle_event_msg` (`0x0059e120`, ~1900 lines) is `switch (*wire - 1)`: every case label
-is the message type minus one. Each arm builds the matching class on the stack, calls its slot 3,
+`net_session_handle_event_msg` (`0x0059e120`, ~1900 lines) switches on the message type, the first dword of
+the wire buffer; the jump table is indexed by the type minus one. Each arm builds the matching class on the stack, calls its slot 3,
 applies the result, and where the local peer is the host rebuilds the message with
 `event_msg_set_body_from_wire` and re-posts it.
 
@@ -878,5 +1156,6 @@ is also nothing here to mark as "inlined on PC" — there is no PS2 side to have
 ## 12. Open items
 
 1. Type `0x25`: does a second peer ever send it (§6a)? In-game question.
-2. `[M]` fields whose consumer is not read: `S_msg_hit` `direction`, `normal`, `damage`, `hit_detail` and `S_msg_collision` `direction`, `normal`, `strength` (the parameters of the Hit and Collision overrides); `S_msg_car_glass_break.position` (`vehicle_deform_glass`) and `S_msg_car_collision_damage.damage_value` (`vehicle_deform`'s third argument).
+2. `[M]` fields whose consumer is not read: `S_msg_hit` `damage` and `S_msg_collision` `direction`, `normal`, `strength` (the parameters of the Hit and Collision overrides); `S_msg_car_glass_break.position` (`vehicle_deform_glass`) and `S_msg_car_collision_damage.damage_value` (`vehicle_deform`'s third argument).
 3. `S_msg_peer_latency_table` (`u32` count, one dword per peer, peer record `+0x28`), the actor GUID table and the car damage table (two back-patched runs) are variable blocks with no set record: their shape is the row of §6, not a typedef.
+4. The sending side of `S_msg_racer_recover` (§1ad): `opponent_do_recover` is not read field by field; the layout comes from the type-`0x3d` arm.

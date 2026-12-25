@@ -1,6 +1,6 @@
 # `C_roads` — the road graph
 
-**Created** 2026-08-31 22:48 +0200 · **Modified** 2026-11-09 09:52 +0100
+**Created** 2026-08-31 22:48 +0200 · **Modified** 2026-12-22 21:29 +0100
 
 The city's driving graph: a table of **road nodes** and a table of **crossings**, loaded from the
 level `.dta` and queried by the traffic AI, the chase driver, the NPC pathfinder and the police
@@ -23,7 +23,7 @@ red-light test. The singleton is `*(g_act_mission + 0x30)`, a member of `C_missi
 
 ```c
 typedef struct C_roads {                     // 0x24 bytes; at *(C_mission + 0x30)
-    /* +0x00 */ void              *vtable;      // [H] g_roads_vt 0x0063ee48
+    /* +0x00 */ C_roads_vtbl      *vtable;      // [H] g_roads_vt 0x0063ee48 (§1g)
     /* +0x04 */ uint8_t            cross_alloc; // [H] allocator byte of the crossing vector
     /* +0x08 */ S_road_crossing_1 *cross_begin; // [H] crossing table, stride 0xec
     /* +0x0c */ S_road_crossing_1 *cross_end;   // [H] one past the last crossing
@@ -59,7 +59,7 @@ crossing table itself.
 
 ```c
 typedef struct S_road_node_1 {               // 0x18 bytes
-    /* +0x00 */ float    pos[3];             // [H] world position (x, y, z)
+    /* +0x00 */ S_vector pos;                // [H] world position (x, y, z)
     /* +0x0c */ float    speed_limit;        // [H] m/s; 13.3 in 42 145 of the 45 472 shipped nodes
     /* +0x10 */ uint16_t end_a;              // [H] tagged id of one end of the stop-line edge
     /* +0x12 */ uint16_t end_b;              // [H] tagged id of the other end; -1 when none
@@ -79,7 +79,7 @@ starts from (`+0x14`) and the crossing it ends at (`+0x16`). `pursuit_event_init
 
 ```c
 typedef struct S_road_crossing_1 {           // 0xec bytes
-    /* +0x00 */ float       pos[3];          // [H] world position (x, y, z)
+    /* +0x00 */ S_vector    pos;             // [H] world position (x, y, z)
     /* +0x0c */ uint8_t     signalled;       // [H] non-zero: the crossing is signal-controlled (§4a)
     /* +0x10 */ float       speed_limit;     // [H] m/s; 13.3 in 7 097 of the 7 136 shipped crossings
     /* +0x14 */ uint16_t    first_node[4];   // [H] tagged id of each road slot's first node; -1 empty
@@ -115,7 +115,9 @@ users is a node's `end_b`), and all 20 557 used slots of the 66 shipped `road.bi
 **`gap_angle`.** `roads_recompile_distances` sorts each crossing's slots (used first, then by
 direction), then stores in slot `j` the angle from slot `j-1`'s road to slot `j`'s
 (`vec2_signed_angle_diff` against slot 0, + π, minus the running sum) and in slot 0 `2π` minus the
-sum, so the four add up to 2π. `traffic_car_lock_crossing` compares the sum of two slots' values
+sum, so the four add up to 2π. One order of four roads comes out wrong: when the signed angles of
+slots 1 to 3 against slot 0 satisfy angle 1 <= angle 3 < angle 2, the arm at `0x00619186` leaves them
+in the order 3, 2, 1, and slot 3's `gap_angle` is negative. `traffic_car_lock_crossing` compares the sum of two slots' values
 with π.
 
 ### 1e. `S_road_lane` — one lane, 8 bytes
@@ -143,13 +145,79 @@ kinds 1 and 3 apart. The file stores the in-memory record, so the counters and c
 whatever the editor held when it saved: the counter pair is `(0, 0)` in 42 354 shipped lanes with a
 kind, `(0xcc, 0xcc)` in 157 and other values in 9.
 
-### 1f. `S_pathfind` — one Dijkstra entry, 8 bytes
+### 1f. `S_pathfind` — one search entry, 8 bytes
 
 ```c
 typedef struct S_pathfind {                  // 8 bytes; one per crossing, on the stack of the search
     /* +0x00 */ uint16_t prev_id;            // [H] the crossing the best path arrives from
     /* +0x04 */ float    cost;               // [H] the best cost so far; 1e+10 = unreached
 } S_pathfind;
+```
+
+### 1g. `C_roads_vtbl` — the slot layout of `g_roads_vt`
+
+Every slot is called with the graph in ECX; each slot's prototype takes the `C_roads` receiver and
+the stack arguments of the function the slot holds (§4b).
+
+```c
+typedef struct C_roads_vtbl {                // 4 slots, `g_roads_vt` @ `0x0063ee48`
+    /* +0x00 */ C_roads_vt_sort_nodes_by_x *sort_nodes_by_x;         // [H] slot 0
+    /* +0x04 */ C_roads_vt_save_data *save_data;                     // [H] slot 1: (void *destination_chunk) -> int
+    /* +0x08 */ C_roads_vt_merge_data *merge_data;                   // [H] slot 2: (C_chunk *source_chunk) -> int
+    /* +0x0c */ C_roads_vt_recompile_distances *recompile_distances; // [H] slot 3
+} C_roads_vtbl;
+```
+
+### 1h. `U_int_or_ushort4` — a stack slot `roads_recompile_distances` shares, 8 bytes
+
+`roads_recompile_distances` keeps a slot byte offset in the slot's first dword inside one loop and,
+in a later block, four crossing node ids that it sorts and writes back to `first_node`. Both
+temporaries start at the slot's base, so the slot is a union.
+
+```c
+typedef union U_int_or_ushort4 {             // 8 bytes; a stack slot two temporaries share
+    /* +0x00 */ int32_t slot_offset;         // [H] byte offset of an S_road_slot in its crossing
+    /* +0x00 */ uint16_t first_nodes[4];     // [H] a crossing's four first_node ids
+} U_int_or_ushort4;
+```
+
+### 1i. `U_road_scratch` — a stack slot of `roads_recompile_distances`
+
+Four stack slots of the function hold a byte offset in one loop and a length or a direction in another.
+
+```c
+typedef union U_road_scratch {               // 4 bytes; a stack slot two or more temporaries share
+    /* +0x00 */ int32_t  offset;             // [H] byte offset of a slot or node
+    /* +0x00 */ uint16_t id;                 // [H] a tagged id
+    /* +0x00 */ float    value;              // [H] a length or a direction component
+} U_road_scratch;
+```
+
+### 1j. `U_id_or_row` — a stack slot that holds an id, then a row number
+
+```c
+typedef union U_id_or_row {                  // 4 bytes; a stack slot two temporaries share
+    /* +0x00 */ uint16_t id;                 // [H] a tagged id
+    /* +0x00 */ uint32_t row;                // [H] a table row or the rows left
+} U_id_or_row;
+```
+
+### 1k. `U_vector_uint_or_diff` — a stack slot that holds a vector, then a difference
+
+```c
+typedef union U_vector_uint_or_diff {        // 0x10 bytes; a stack slot two temporaries share
+    /* +0x00 */ std::vector<uint32_t> nodes; // [H] the road nodes a chain walk has passed
+    /* +0x00 */ S_vector diff;               // [H] the difference of two positions
+} U_vector_uint_or_diff;
+```
+
+### 1l. `U_vector_ushort_or_diff` — the same with a vector of ids
+
+```c
+typedef union U_vector_ushort_or_diff {      // 0x10 bytes; a stack slot two temporaries share
+    /* +0x00 */ std::vector<uint16_t> ids;   // [H] a list of tagged ids
+    /* +0x00 */ S_vector diff;               // [H] the difference of two positions
+} U_vector_ushort_or_diff;
 ```
 
 ## 2. Field evidence
@@ -160,13 +228,13 @@ reads of the `roads_*`, `traffic_car_*`, `pursuit_event_*` and `police_manager_t
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
 | +0x00 | vtable | H | `roads_ctor`, `roads_dtor` | the vtable callers (§4b) | - |
-| +0x04 | cross_alloc | H | `roads_ctor` | - | the receiver of `roads_crossings_insert_n` and `roads_crossings_erase_range` |
-| +0x08 | cross_begin | H | `roads_ctor`, `roads_dtor`, `roads_crossings_insert_n` | every crossing lookup of §3c, `roads_crossings_insert_n` | - |
+| +0x04 | cross_alloc | H | `roads_ctor` | `traffic_car_ai` | the receiver of `roads_crossings_insert_n` and `roads_crossings_erase_range` |
+| +0x08 | cross_begin | H | `roads_ctor`, `roads_dtor`, `roads_crossings_insert_n` | every crossing lookup of §3c, `roads_crossings_insert_n`, `pursuit_event_dispatch_escape_vehicle`, `pursuit_event_dispatch_move_to_vehicle`, `pursuit_event_prepare_path`, `pursuit_event_recompile_path`, `pursuit_event_save_game_load`, `traffic_car_ai`, `traffic_car_clear_lane_blocking`, `traffic_car_deactivate_element`, `traffic_car_find_last_crossing`, `traffic_car_get_next_pos_info`, `traffic_car_lock_crossing`, `roads_recompile_distances`, `roads_find_car_path_from_node_to_crossing`, `roads_find_crossing_from_node`, `roads_get_node_or_crossing_pos` | - |
 | +0x0c | cross_end | H | `roads_ctor`, `roads_dtor`, `roads_crossings_insert_n`, `roads_crossings_erase_range` | `roads_save_data`, `roads_load_data`, `roads_merge_data`, `roads_recompile_distances`, `roads_find_path_between_crossings`, `roads_sort_nodes_by_x`, `roads_disconnect_unused_road_links`, the two helpers | - |
 | +0x10 | cross_cap | H | `roads_ctor`, `roads_dtor`, `roads_crossings_insert_n` | `roads_crossings_insert_n` | - |
 | +0x14 | node_alloc | H | `roads_ctor` | - | the receiver of `roads_nodes_clear`, `stl_insert_n_stride_0x18` and `std_vector18_erase_at` |
-| +0x18 | node_begin | H | `roads_ctor`, `roads_dtor`, `stl_insert_n_stride_0x18` | every node lookup of §3c, `roads_nodes_clear` | ¹ |
-| +0x1c | node_end | H | `roads_ctor`, `roads_dtor`, `roads_nodes_clear`, `stl_insert_n_stride_0x18`, `std_vector18_erase_at` | `roads_save_data`, `roads_load_data`, `roads_merge_data`, `roads_recompile_distances`, `roads_get_near_node`, `roads_sort_nodes_by_x`, `roads_is_sorted` | ¹ |
+| +0x18 | node_begin | H | `roads_ctor`, `roads_dtor`, `stl_insert_n_stride_0x18` | every node lookup of §3c, `roads_nodes_clear`, `pursuit_event_dispatch_escape_vehicle`, `pursuit_event_dispatch_move_to_vehicle`, `pursuit_event_prepare_path`, `pursuit_event_recompile_path`, `pursuit_event_save_game_load`, `traffic_car_game_init`, `traffic_car_get_next_pos_info`, `roads_sort_nodes_by_x`, `roads_find_crossing_from_node`, `roads_get_node_or_crossing_pos` | ¹ |
+| +0x1c | node_end | H | `roads_ctor`, `roads_dtor`, `roads_nodes_clear`, `stl_insert_n_stride_0x18`, `std_vector18_erase_at` | `roads_save_data`, `roads_load_data`, `roads_merge_data`, `roads_recompile_distances`, `roads_get_near_node`, `roads_sort_nodes_by_x`, `roads_is_sorted`, `police_manager_spawn_patrol_car_reinforcements_at_radius` | ¹ |
 | +0x20 | node_cap | H | `roads_ctor`, `roads_dtor`, `stl_insert_n_stride_0x18` | - | ¹ |
 
 ¹ `roads_load_data` and `roads_merge_data` size the node vector through two shared `0x18`-stride
@@ -180,41 +248,41 @@ crossing vector has its own instantiations, `roads_crossings_insert_n` and
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x00 | pos | H | `roads_load_data`, `roads_merge_data` | `roads_get_near_node`, `roads_sort_nodes_by_x`, `roads_is_sorted`, `roads_get_node_or_crossing_pos` | the table is sorted by X for `roads_get_near_node`'s binary search |
+| +0x00 | pos | H | `roads_load_data`, `roads_merge_data`, `roads_sort_nodes_by_x` | `roads_get_near_node`, `roads_sort_nodes_by_x`, `roads_is_sorted`, `roads_get_node_or_crossing_pos`, `pursuit_event_dispatch_escape_vehicle`, `pursuit_event_dispatch_move_to_vehicle`, `traffic_car_activate_elements`, `traffic_car_get_next_pos_info`, `police_manager_tick`, `police_manager_spawn_patrol_car_reinforcements_at_radius`, `roads_find_car_path_from_node_to_crossing`, `roads_find_crossing_from_node` | the table is sorted by X for `roads_get_near_node`'s binary search; `roads_get_node_or_crossing_pos` copies it whole into the caller's `S_vector` |
 | +0x0c | speed_limit | H | `roads_load_data` (rewrites a value within 1.0 of 16.666 to 13.3), `roads_merge_data` | `pursuit_event_recompile_path` | - |
-| +0x10 | end_a | H | `roads_load_data`, `roads_merge_data` (rebased), `roads_sort_nodes_by_x` (repaired) | `police_manager_tick` | - |
-| +0x12 | end_b | H | `roads_load_data`, `roads_merge_data` (rebased), `roads_sort_nodes_by_x` (repaired) | `police_manager_tick`, `roads_recompile_distances` | - |
-| +0x14 | crossing | H | `roads_load_data`, `roads_merge_data` (file), `roads_recompile_distances` (`0xffff`, then the start and end crossing of the node's road) | `pursuit_event_init` | §1b |
+| +0x10 | end_a | H | `roads_load_data`, `roads_merge_data` (rebased), `roads_sort_nodes_by_x` (repaired) | `police_manager_tick`, `pursuit_event_dispatch_escape_vehicle`, `pursuit_event_prepare_path`, `pursuit_event_save_game_load`, `traffic_car_get_next_pos_info` | - |
+| +0x12 | end_b | H | `roads_load_data`, `roads_merge_data` (rebased), `roads_sort_nodes_by_x` (repaired) | `police_manager_tick`, `roads_recompile_distances`, `pursuit_event_dispatch_escape_vehicle`, `pursuit_event_prepare_path`, `pursuit_event_save_game_load`, `traffic_car_get_next_pos_info` | - |
+| +0x14 | crossing | H | `roads_load_data`, `roads_merge_data` (file), `roads_recompile_distances` (`0xffff`, then the start and end crossing of the node's road) | `pursuit_event_init`, `traffic_car_activate_elements`, `traffic_car_game_init`, `traffic_car_get_next_pos_info` | §1b |
 
 ### 2b. `S_road_crossing_1`
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x00 | pos | H | `roads_load_data`, `roads_merge_data` | `roads_get_node_or_crossing_pos` | - |
-| +0x0c | signalled | H | `roads_load_data`, `roads_merge_data` | `police_manager_tick`, `pursuit_event_recompile_path` | §4a; Open item 1 |
+| +0x00 | pos | H | `roads_load_data`, `roads_merge_data`, `roads_crossings_erase_range`, `roads_crossings_insert_n` | `roads_get_node_or_crossing_pos`, `pursuit_event_dispatch_escape_vehicle`, `pursuit_event_dispatch_move_to_vehicle`, `pursuit_event_recompile_path`, `traffic_car_find_last_crossing`, `traffic_car_game_init`, `traffic_car_get_next_pos_info`, `traffic_car_lock_crossing`; `traffic_car_ai`, `roads_recompile_distances`, `roads_find_car_path_from_node_to_crossing`, `roads_find_crossing_from_node` | copied whole into the caller's `S_vector` |
+| +0x0c | signalled | H | `roads_load_data`, `roads_merge_data` | `police_manager_tick`, `pursuit_event_recompile_path`; `traffic_car_ai` | §4a; Open item 1 |
 | +0x10 | speed_limit | H | `roads_load_data` (rewrites a value within 1.0 of 16.666 to 13.3), `roads_merge_data` | `pursuit_event_recompile_path` | - |
-| +0x14 | first_node | H | `roads_load_data`, `roads_merge_data` (rebased), `roads_sort_nodes_by_x` (repaired) | `roads_recompile_distances` | - |
-| +0x1c | slot | H | `roads_load_data`, `roads_merge_data`, `roads_recompile_distances` (slot order, neighbours, lengths, gap angles) | §2c | - |
+| +0x14 | first_node | H | `roads_load_data`, `roads_merge_data` (rebased), `roads_sort_nodes_by_x` (repaired), `roads_recompile_distances` | `roads_recompile_distances`, `pursuit_event_prepare_path`, `pursuit_event_save_game_load`, `traffic_car_ai`, `traffic_car_deactivate_element`, `traffic_car_get_next_pos_info`, `traffic_car_prepare_next_direction` | - |
+| +0x1c | slot | H | `roads_load_data`, `roads_merge_data`, `roads_recompile_distances` (slot order, neighbours, lengths, gap angles), `traffic_car_lock_crossing`, `traffic_car_game_init`, `roads_disconnect_unused_road_links` | §2c, `traffic_car_ai`, `traffic_car_deactivate_element`, `traffic_car_find_last_crossing`, `traffic_car_lock_crossing` | - |
 
 ### 2c. `S_road_slot`
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x00 | neighbour | H | `roads_load_data`; `roads_merge_data` (copied as read: it rebases only `first_node`, `end_a` and `end_b`); `roads_recompile_distances` (the chain walk's end crossing, `0xffff` when the chain ends nowhere) | `roads_find_road_slot_to_crossing`, `traffic_car_lock_crossing` | - |
+| +0x00 | neighbour | H | `roads_load_data`; `roads_merge_data` (copied as read: it rebases only `first_node`, `end_a` and `end_b`); `roads_recompile_distances` (the chain walk's end crossing, `0xffff` when the chain ends nowhere), `roads_disconnect_unused_road_links` | `roads_find_road_slot_to_crossing`, `traffic_car_lock_crossing`, `traffic_car_find_last_crossing`; `traffic_car_ai`, `traffic_car_activate_elements`, `roads_disconnect_unused_road_links`, `roads_find_path_between_crossings`, `traffic_car_prepare_next_direction` | - |
 | +0x04 | length | H | `roads_load_data`, `roads_recompile_distances` | `roads_find_road_slot_to_crossing` (the tie-break) | - |
 | +0x08 | gap_angle | H | `roads_load_data`, `roads_recompile_distances` | `traffic_car_lock_crossing` | §1d; the reader compares the sum of two slots' values with π |
 | +0x0c | claim_flag | H | `roads_load_data` | `traffic_car_activate_elements` (copied into the car's path node `+0x54`, read as `crossing + 0x28 + k * 0x34`), `traffic_car_ai` (claims the crossing in its `S_LOCKCROSS` list only when set), `pursuit_event_recompile_path` (copied into every path node's `+0x54` through node `+0x64`) | 1 in 9 140 of the 20 557 used shipped slots, 0 in 11 417 |
 | +0x0e | capacity | H | `roads_load_data` | `traffic_car_prepare_next_direction` (ranks a road whose cars + 1 exceed it by `(cars + 1) / capacity`), `traffic_car_activate_elements` | - |
-| +0x10 | car_count | H | `roads_load_data`, `traffic_car_activate_elements` (+1), `traffic_car_deactivate_element` and `traffic_car_ai` (−1) | `traffic_car_prepare_next_direction`, `traffic_car_activate_elements` | - |
-| +0x14 | lane | H | `roads_load_data` | §2d | - |
+| +0x10 | car_count | H | `roads_load_data`, `traffic_car_activate_elements` (+1), `traffic_car_deactivate_element` and `traffic_car_ai` (−1), `traffic_car_game_init` | `traffic_car_prepare_next_direction`, `traffic_car_activate_elements` | - |
+| +0x14 | lane | H | `roads_load_data`, `traffic_car_lock_crossing`, `traffic_car_game_init` | §2d, `pursuit_event_recompile_path`, `traffic_car_lock_crossing`; `traffic_car_ai`, `roads_disconnect_unused_road_links` | - |
 
 ### 2d. `S_road_lane`
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x00 | turn_reservations | H | `roads_load_data`, `traffic_car_lock_crossing` (+), `traffic_car_clear_lane_blocking` (−) | `traffic_car_lock_crossing`; `driver_tick` and `driver_advance_checkpoint` through `S_car_node` `turn_lane_counter` (driver `flags` `0x300` set) | §1e |
-| +0x01 | straight_reservations | H | `roads_load_data`, `traffic_car_lock_crossing` (+), `traffic_car_clear_lane_blocking` (−) | `traffic_car_lock_crossing`; `driver_tick` and `driver_advance_checkpoint` through `S_car_node` `straight_lane_counter` (driver `flags` `0x300` clear) | §1e |
-| +0x02 | kind | H | `roads_load_data` | `roads_disconnect_unused_road_links`, `traffic_car_prepare_next_direction`, `traffic_car_lock_crossing` | §1e |
+| +0x00 | turn_reservations | H | `roads_load_data`, `traffic_car_lock_crossing` (+), `traffic_car_clear_lane_blocking` (−), `traffic_car_game_init` | `traffic_car_lock_crossing`; `driver_tick` and `driver_advance_checkpoint` through `S_car_node` `turn_lane_counter` (driver `flags` `0x300` set) | §1e |
+| +0x01 | straight_reservations | H | `roads_load_data`, `traffic_car_lock_crossing` (+), `traffic_car_clear_lane_blocking` (−), `traffic_car_game_init` | `traffic_car_lock_crossing`; `driver_tick` and `driver_advance_checkpoint` through `S_car_node` `straight_lane_counter` (driver `flags` `0x300` clear) | §1e |
+| +0x02 | kind | H | `roads_load_data` | `roads_disconnect_unused_road_links`, `traffic_car_prepare_next_direction`, `traffic_car_lock_crossing`, `pursuit_event_recompile_path`; `traffic_car_ai` | §1e |
 | +0x04 | width | H | `roads_load_data` | `pursuit_event_recompile_path`, `traffic_car_activate_elements` (both place the path node's entry points across the road, `offset += width * 0.5` per lane, through node `+0x64`) | 3.0 .. 5.2 in the shipped data |
 
 ### 2e. `S_pathfind`
@@ -223,6 +291,51 @@ crossing vector has its own instantiations, `roads_crossings_insert_n` and
 |---|---|---|---|---|---|
 | +0x00 | prev_id | H | `roads_pathfind_entry_ctor` (`0xffff`), `roads_find_path_between_crossings` | `roads_find_path_between_crossings` | - |
 | +0x04 | cost | H | `roads_pathfind_entry_ctor` (`1e+10`), `roads_find_path_between_crossings` | `roads_find_path_between_crossings` | `1e+10` is the infinity the relaxation compares against |
+
+### 2f. `C_roads_vtbl`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | sort_nodes_by_x | H | `g_roads_vt` | not attributed per slot | slot 0: `roads_sort_nodes_by_x` |
+| +0x04 | save_data | H | `g_roads_vt` | not attributed per slot | slot 1: `roads_save_data` |
+| +0x08 | merge_data | H | `g_roads_vt` | not attributed per slot | slot 2: `roads_merge_data` |
+| +0x0c | recompile_distances | H | `g_roads_vt` | `roads_load_data` | slot 3: `roads_recompile_distances` |
+
+### 2g. `U_int_or_ushort4`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | slot_offset | H | `roads_recompile_distances` | `roads_recompile_distances` | the loop's slot cursor |
+| +0x00 | first_nodes | H | `roads_recompile_distances` | `roads_recompile_distances` | copied from and back to `first_node` |
+
+### 2h. `U_road_scratch`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | offset | H | `roads_recompile_distances` | `roads_recompile_distances` | - |
+| +0x00 | id | H | `roads_recompile_distances` | `roads_recompile_distances` | - |
+| +0x00 | value | H | `roads_recompile_distances` | `roads_recompile_distances` | - |
+
+### 2i. `U_id_or_row`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | id | H | `roads_find_path`, `roads_recompile_distances` | `roads_find_path`, `roads_recompile_distances` | - |
+| +0x00 | row | H | `roads_find_path`, `roads_recompile_distances` | `roads_find_path`, `roads_recompile_distances` | - |
+
+### 2j. `U_vector_uint_or_diff`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | nodes | H | `roads_recompile_distances` | `roads_recompile_distances` | - |
+| +0x00 | diff | H | `roads_recompile_distances` | `roads_recompile_distances` | - |
+
+### 2k. `U_vector_ushort_or_diff`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | ids | H | `roads_find_car_path_from_node_to_crossing` | `roads_find_car_path_from_node_to_crossing` | - |
+| +0x00 | diff | H | `roads_find_car_path_from_node_to_crossing` | `roads_find_car_path_from_node_to_crossing` | - |
 
 ## 3. Method family
 
@@ -265,7 +378,7 @@ The class has no accessor.
 | 0x00619d20 | `roads_fill_path_from_node_to_crossing` | `FillPathFromNodeToCross__7C_roadsF…` | 0x003ab100 | CONFIRMED | appends a node-chain id list to a `vector<ushort>` |
 | 0x00619de0 | `roads_find_crossing_from_node` | `FindCrossingFromNode__7C_roadsFUsUsRf` | 0x003ab220 | CONFIRMED | walks to a crossing accumulating the squared distance |
 | 0x00619f20 | `roads_find_near_crossing_from_node` | `FindNearCrossingFromNode__7C_roadsFUsRib` | 0x003ab3a0 | CONFIRMED | the nearer of a road node's two crossings |
-| 0x0061a070 | `roads_find_path_between_crossings` | `FindPathBeweenCross__7C_roadsF…` | 0x003ab550 | CONFIRMED | Dijkstra over the crossings (the PS2 symbol spells "Between" without the t) |
+| 0x0061a070 | `roads_find_path_between_crossings` | `FindPathBeweenCross__7C_roadsF…` | 0x003ab550 | CONFIRMED | the cheapest route over the crossings, round by round: each round relaxes the neighbours of the crossings the last one improved, and a crossing gets a new cost whenever a later round finds a cheaper way (the PS2 symbol spells "Between" without the t) |
 | 0x0061a550 | `roads_fill_path_from_crossing_to_crossing` | `FillPathFromCrossToCross__7C_roadsF…` | 0x003aba70 | CONFIRMED | the `NodeToCross` sibling; no pre-insert, cursor rewind before the insert |
 | 0x0061a5f0 | `roads_find_path` | `FindPath__7C_roadsFUsUsR…` | 0x003abb70 | CONFIRMED | the public route query; snaps node endpoints to crossings first; 5 callsites (the chase driver and `pedestrian_wave_at_taxi`) |
 | 0x0061a9a0 | `roads_sort_nodes_by_x` | `SortNodesByX__7C_roadsFv` | 0x003ac000 | CONFIRMED | slot 0; selection sort on X, then repairs every stored tagged id |
@@ -334,6 +447,7 @@ so `roads_merge_data` is PC-only, a measurement over a closed set.
 * **`GetNearNode` second witness.** PS2 `cbRoadBlock` calls
   `GetNearNode__7C_roadsFRC8S_vector(act_mission + 0x30, frame + 0x70)` in exactly the statement
   position where `game_collect_road_block_node` calls `roads_get_near_node`, both discarding `-1`.
+* **`roads_recompile_distances`** makes the same three passes on the PS2, with the same wrong order for four roads (§1d).
 * **`S_pathfind` size.** Set at 8 bytes by the PS2's `__construct_new_array(..., 0, 8, count)`.
 * **The two `Mission.cpp` container helpers.** `erase__Q23std74__vector_imp<17S_road_crossing_1,…>`
   (`0x003ac5a0`, 368 B) copies the tail of `0xec`-byte records down over the erased range, lowers the

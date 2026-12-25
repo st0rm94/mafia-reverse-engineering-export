@@ -1,6 +1,6 @@
 # `GM_Carcyclopedia` — the main-menu Carcyclopedia screen
 
-**Created** 2026-08-23 20:50 +0200 · **Modified** 2026-11-04 16:45 +0100
+**Created** 2026-08-23 20:50 +0200 · **Modified** 2026-12-03 23:23 +0100
 
 The **Carcyclopedia**, the in-game car encyclopedia reached from the main menu: one car at a time on
 a rotating turntable with its name, colour name and description; the player pages through every car
@@ -27,7 +27,7 @@ class uses two base fields by name: `+0x18`, the PARENT screen, to which `carcyc
 forwards the rebuild ¹, and the framework flag word `+0x40`, whose bit `0x00010000` the ctor clears.
 
 ```c
-typedef struct GM_Carcyclopedia {             // 0x9c bytes; GM_Menu base +0x00..+0x44
+typedef struct GM_Carcyclopedia {             // : GM_Menu, 0x9c bytes; base +0x00..+0x44
     /* +0x48 */ uint32_t     selected;        // [H] the selected car, an index into both vectors
     /* +0x4c */ uint32_t     color;           // [H] the paint-colour index
     /* +0x50 */ I3D_model   *car_model;       // [H] the showroom car, driver object type 9

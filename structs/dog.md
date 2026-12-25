@@ -1,6 +1,6 @@
 # `C_dog` — the guard dog
 
-**Created** 2026-08-13 12:57 +0200 · **Modified** 2026-11-09 20:58 +0100
+**Created** 2026-08-13 12:57 +0200 · **Modified** 2026-12-25 19:42 +0100
 
 A patrolling guard dog. It walks a route of `C_web_node`s, remembers which connections
 it has found blocked, re-plans through `ai_wayfind` when it gets stuck, and switches to
@@ -38,44 +38,44 @@ typedef struct C_dog {                         /* 0x310 bytes */
     /* +0x084 */ float     acquire_range;      // [H] 20.0; dog_acquire_player_target chases a player closer than this
     /* +0x088 */ bool      starts_hostile;     // [H] 1; dog_game_init copies it into +0x30f
     /* +0x089 */ bool      print_flag;         // [H] set by dog_arm_bloody_paw_prints, cleared at 0 prints
-    /* +0x08c */ int       sound_id[5];        // [H] the sound id of each slot; saved and duplicated (§7)
+    /* +0x08c */ int32_t   sound_id[5];        // [H] the sound id of each slot; saved and duplicated (§7)
     /* +0x0a0 */ I3D_sound *sound[5];          // [H] the live object of each slot, lazily created (§7)
-    /* +0x0b4 */ int       state;              // [H] the behaviour state (§2a)
+    /* +0x0b4 */ E_dog_state state;            // [H] the behaviour state (§2a)
     /* +0x0b8 */ S_vector  forward;            // [H] unit heading (§2)
-    /* +0x0c4 */ byte      unused_c4[0xc];     // [U] no access (.text scan)
+    /* +0x0c4 */ uint8_t   unused_c4[12];      // [U] no access (.text scan)
     /* +0x0d0 */ float     health;             // [H] dog_hit subtracts damage; dog_on_collision subtracts 100
     /* +0x0d4 */ float     speed;              // [H] the current speed; accelerates to the cap
-    /* +0x0d8 */ int       unread_d8;          // [U] the ctor's 0; no reader (.text scan)
-    /* +0x0dc */ int       anim_cur;           // [H] last clip id pushed to the machine
-    /* +0x0e0 */ int       anim_pending;       // [H] clip id dog_apply_pending_anim plays next (§6)
+    /* +0x0d8 */ int32_t   unread_d8;          // [U] the ctor's 0; no reader (.text scan)
+    /* +0x0dc */ E_dog_anim anim_cur;          // [H] last clip id pushed to the machine (§2b)
+    /* +0x0e0 */ E_dog_anim anim_pending;      // [H] clip id dog_apply_pending_anim plays next (§2b)
     /* +0x0e4 */ bool      anim_play_once;     // [H] anim_machine_set_anim's play-once flag
     /* +0x0e5 */ bool      anim_use_track;     // [H] anim_machine_set_anim's track flag: loads <clip>.tck, forces play-once
     /* +0x0e6 */ bool      anim_tick_enabled;  // [H] dog_ai ticks the machine only while set; no store of 0
     /* +0x0e7 */ bool      overlay_active;     // [H] state 0x10: the bark overlay is playing
     /* +0x0e8 */ C_animations_machine_de_luxe anim; // [H] embedded, 0x128 bytes (structs/anim_machine.md)
     /* +0x210 */ I3D_animation_set *overlay_anim;   // [H] Dbark3, opened on entry to state 0x10
-    /* +0x214 */ uint      overlay_elapsed;    // [H] ms the overlay has played
-    /* +0x218 */ uint      overlay_duration;   // [H] the clip's length, from the object's virtual +8
-    /* +0x21c */ uint      unread_21c;         // [U] the ctor's 0; no reader (.text scan)
-    /* +0x220 */ uint      unread_220;         // [U] the ctor's 200; no reader (.text scan)
-    /* +0x224 */ uint      bleed_elapsed;      // [H] ms towards the next blood drop below a third of max_health
-    /* +0x228 */ uint      bleed_period;       // [H] 2000
-    /* +0x22c */ uint      wait_elapsed;       // [H] ms spent in state 9
-    /* +0x230 */ uint      wait_period;        // [H] 1000 + a random amount, set on entry to state 9
-    /* +0x234 */ tDynamicCollObject *dyn_coll_kind2; // [H] owned; word +0x08 = 0x100002; erased by Death / GameDone
-    /* +0x238 */ tDynamicCollObject *dyn_coll_kind1; // [H] owned; word +0x08 = 0x100001; erased by Death / GameDone
+    /* +0x214 */ uint32_t  overlay_elapsed;    // [H] ms the overlay has played
+    /* +0x218 */ uint32_t  overlay_duration;   // [H] the clip's length, from the object's virtual +8
+    /* +0x21c */ uint32_t  unread_21c;         // [U] the ctor's 0; no reader (.text scan)
+    /* +0x220 */ uint32_t  unread_220;         // [U] the ctor's 200; no reader (.text scan)
+    /* +0x224 */ uint32_t  bleed_elapsed;      // [H] ms towards the next blood drop below a third of max_health
+    /* +0x228 */ uint32_t  bleed_period;       // [H] 2000
+    /* +0x22c */ uint32_t  wait_elapsed;       // [H] ms spent in state 9
+    /* +0x230 */ uint32_t  wait_period;        // [H] 1000 + a random amount, set on entry to state 9
+    /* +0x234 */ tDynamicCollObject *coll_sphere;    // [H] owned; a sphere (type 0x42), word +0x08 = 0x100002; erased by Death / GameDone
+    /* +0x238 */ tDynamicCollObject *coll_box;       // [H] owned; an oriented box (type 0x40), word +0x08 = 0x100001; erased by Death / GameDone
     /* +0x23c */ S_vector  destination;        // [H] the route goal
     /* +0x248 */ S_vector  ground_normal;      // [H] out-param of dog_snap_to_ground's ray; saved
     /* +0x254 */ S_matrix  inverse_world;      // [H] inverse of the frame's world matrix; both collision objects' +0x40
     /* +0x294 */ S_matrix  world;              // [H] copy of the frame's world matrix
     /* +0x2d4 */ C_web_node *node_cur;         // [H] the current route node, record stride 0x1e
     /* +0x2d8 */ C_web_node *node_prev;        // [H] avoids doubling back
-    /* +0x2dc */ uint      ground_elapsed;     // [H] ms towards the next ground ray
-    /* +0x2e0 */ uint      ground_period;      // [H] 200
-    /* +0x2e4 */ uint      target_elapsed;     // [H] ms towards the next target test
-    /* +0x2e8 */ uint      target_period;      // [H] 2000, or 4000 after a lost chase
-    /* +0x2ec */ uint      idle_elapsed;       // [H] 0 on entry to state 0xc; no reader (.text scan)
-    /* +0x2f0 */ uint      idle_period;        // [H] 300 on entry to state 0xc; no reader (.text scan)
+    /* +0x2dc */ uint32_t  ground_elapsed;     // [H] ms towards the next ground ray
+    /* +0x2e0 */ uint32_t  ground_period;      // [H] 200
+    /* +0x2e4 */ uint32_t  target_elapsed;     // [H] ms towards the next target test
+    /* +0x2e8 */ uint32_t  target_period;      // [H] 2000, or 4000 after a lost chase
+    /* +0x2ec */ uint32_t  idle_elapsed;       // [H] 0 on entry to state 0xc; no reader (.text scan)
+    /* +0x2f0 */ uint32_t  idle_period;        // [H] 300 on entry to state 0xc; no reader (.text scan)
     /* +0x2f4 */ C_actor  *enemy;              // [H] the acquired player; cleared on return to patrol
     /* +0x2f8 */ ai_path  *path;               // [H] owned; destroyed on every re-plan
     /* +0x2fc */ char      blocked_alloc;      // [H] allocator byte of the blocked_con vector; the search's receiver
@@ -110,7 +110,7 @@ yelp, attack). `unread_21c` / `unread_220`, a timer pair the ctor sets to 0 / 20
 | +0x8c | sound_id | H | `dog_ctor` | `dog_create_sound_slot`, `dog_duplicate_from`, `dog_load_data`, `dog_save_data` | - |
 | +0xa0 | sound | H | `dog_create_sound_slot` | `dog_create_all_sounds`, `dog_ctor`, `dog_get_sound`, `dog_hit`, `dog_on_collision`, `dog_release_all_sounds`, `dog_stop_sound` | - |
 | +0xb4 | state | H | `dog_ai`, `dog_ctor`, `dog_enter_state`, `dog_game_init`, `dog_save_game_load` | `dog_ai`, `dog_move_toward_target`, `dog_save_game_load`, `dog_save_game_save`, `dog_snap_to_ground`, `dog_update` | §2a |
-| +0xb8 | forward | H | `dog_turn_toward_target`, `dog_update` | `dog_ai`, `dog_follow_path`, `dog_game_init`, `dog_turn_toward_target`, `dog_update` | copied from the frame by `dog_update`, rotated at 4 rad/s by `dog_turn_toward_target` |
+| +0xb8 | forward | H | `dog_turn_toward_target`, `dog_update`, `dog_game_init` | `dog_ai`, `dog_follow_path`, `dog_game_init`, `dog_turn_toward_target`, `dog_update` | copied from the frame by `dog_update`, rotated at 4 rad/s by `dog_turn_toward_target` |
 | +0xc4 | unused_c4 | U | - | - | no access (.text scan) |
 | +0xd0 | health | H | `dog_game_init`, `dog_hit`, `dog_on_collision`, `dog_save_game_load` | `dog_hit`, `dog_on_collision`, `dog_save_game_save`, `dog_update` | - |
 | +0xd4 | speed | H | `dog_ctor`, `dog_move_toward_target` | `dog_move_toward_target` | - |
@@ -131,10 +131,10 @@ yelp, attack). `unread_21c` / `unread_220`, a timer pair the ctor sets to 0 / 20
 | +0x228 | bleed_period | H | `dog_ctor`, `dog_game_init`, `dog_save_game_load`, `dog_update` | `dog_save_game_load`, `dog_update` | - |
 | +0x22c | wait_elapsed | H | `dog_ai`, `dog_ctor`, `dog_enter_state` | `dog_ai` | - |
 | +0x230 | wait_period | H | `dog_ctor`, `dog_enter_state` | `dog_ai` | - |
-| +0x234 | dyn_coll_kind2 | H | `dog_ctor`, `dog_death`, `dog_game_done`, `dog_game_init` | `dog_acquire_player_target`, `dog_ai`, `dog_death`, `dog_game_done`, `dog_game_init`, `dog_snap_to_ground`, `dog_update` | - |
-| +0x238 | dyn_coll_kind1 | H | `dog_ctor`, `dog_death`, `dog_game_done`, `dog_game_init` | `dog_death`, `dog_game_done`, `dog_game_init`, `dog_update` | - |
-| +0x23c | destination | H | `dog_ctor`, `dog_enter_state`, `dog_set_destination_and_plan` | `dog_ai`, `dog_game_init`, `dog_replan_path`, `dog_save_game_load`, `dog_save_game_save`, `dog_set_destination_and_plan` | - |
-| +0x248 | ground_normal | H | `dog_snap_to_ground` | `dog_save_game_load`, `dog_save_game_save`, `dog_update` | written through the ray's out-parameter |
+| +0x234 | coll_sphere | H | `dog_ctor`, `dog_death`, `dog_game_done`, `dog_game_init` | `dog_acquire_player_target`, `dog_ai`, `dog_death`, `dog_game_done`, `dog_game_init`, `dog_snap_to_ground`, `dog_update` | - |
+| +0x238 | coll_box | H | `dog_ctor`, `dog_death`, `dog_game_done`, `dog_game_init` | `dog_death`, `dog_game_done`, `dog_game_init`, `dog_update` | - |
+| +0x23c | destination | H | `dog_ctor`, `dog_enter_state`, `dog_set_destination_and_plan`, `dog_game_init`, `dog_save_game_load` | `dog_ai`, `dog_game_init`, `dog_replan_path`, `dog_save_game_load`, `dog_save_game_save`, `dog_set_destination_and_plan` | - |
+| +0x248 | ground_normal | H | `dog_snap_to_ground`, `dog_save_game_load` | `dog_save_game_load`, `dog_save_game_save`, `dog_update` | written through the ray's out-parameter |
 | +0x254 | inverse_world | H | `dog_game_init`, `dog_update` | - | - |
 | +0x294 | world | H | `dog_update` | - | no reader of the copy in the class |
 | +0x2d4 | node_cur | H | `dog_choose_next_web_node`, `dog_ctor`, `dog_enter_state`, `dog_game_init`, `dog_replan_path`, `dog_return_to_patrol`, `dog_save_game_load` | `dog_choose_next_web_node`, `dog_game_init`, `dog_is_segment_blocked`, `dog_replan_path`, `dog_save_game_save` | - |
@@ -159,26 +159,47 @@ yelp, attack). `unread_21c` / `unread_220`, a timer pair the ctor sets to 0 / 20
 ### 2a. `state`
 
 `dog_enter_state(state, range)` stores `state`, or `rand_range(range)` when `range` is not 0, so `(4, 2)` means walk or run at
-random and `(4, 4)` any of states 0 to 3. Clip ids are those of §6. State 4 has no arm in either function.
+random and `(4, 4)` any of states 0 to 3. State 4 has no arm in either function and no name. The names are the constants of the
+4-byte enum `E_dog_state`, the type of the field and of `dog_enter_state`'s parameter.
 
-| Value | Meaning | Evidence |
+| Value | Name | Meaning | Evidence |
+|---|---|---|---|
+| 0 | `DOG_RUN_ROUTE` | run the route, clip `Drun` | `dog_follow_path`; route done -> `(4, 4)`, blocked -> 5 |
+| 1 | `DOG_WALK_ROUTE` | walk the route, clip `Dwalk`, speed cap `walk_speed` | the same |
+| 2 | `DOG_BARK` | bark, clip `Dbark1` | clip end -> `(4, 2)` |
+| 3 | `DOG_SIT_DOWN` | sit down, clip `Dsit` | clip end -> `0x10` |
+| 5 | `DOG_REANCHOR` | re-anchor | `dog_enter_state` takes the nearest web node, then `(4, 2)` |
+| 6 | `DOG_CHASE` | chase `enemy`, clip `Dbreath` | re-plans when the enemy moved 0.3; within 1.3 with a clear line -> 8; a lost route -> `target_period` 4000 and back to patrol |
+| 7 | `DOG_ATTACK` | attack, clip `Datack` | clip end -> 6, or 3 when the target's `+0x5e` is set |
+| 8 | `DOG_TURN_TO_TARGET` | turn to the destination | turned -> 7: a random roll decides whether the target's `Hit` runs with `bite_damage`, and sound slot 4 plays |
+| 9 | `DOG_WAIT` | wait, clip `Dbreath` | `wait_period` elapsed -> 6 |
+| 10 (`0xa`) | `DOG_RETURN_TO_ENEMY_POINT` | go back to the point the enemy held | `dog_follow_path`; done -> `dog_acquire_player_target`, blocked -> 5 |
+| `0xc` | `DOG_INIT_IDLE` | the state `dog_game_init` leaves, clip `Dbreath` | the next tick -> `(4, 2)` |
+| `0xd` | `DOG_STAND_UP` | stand up, clip `Dstand` | clip end -> `(4, 2)` |
+| `0xe` | `DOG_HURT` | hurt, clip `Dhit` | clip end -> `dog_acquire_player_target` |
+| `0xf` | `DOG_DEAD` | dead, clip `Ddeath` | clip end -> virtual `+0x74`, `actor_set_act_state(2)` |
+| `0x10` | `DOG_SITTING` | sitting, clip `Dsitting`, with the `Dbark3` overlay | overlay end -> `0xd` |
+| `0x11` | `DOG_CLIP_DDRB` | clip `Ddrb` | clip end -> `0xd` |
+
+### 2b. `E_dog_anim` — the values of `anim_pending` and `anim_cur`
+
+A 4-byte enum: the clip ids `dog_apply_pending_anim` switches on. The names are the clip names.
+
+| Value | Name | Clip |
 |---|---|---|
-| 0 | run the route, clip `Drun` | `dog_follow_path`; route done -> `(4, 4)`, blocked -> 5 |
-| 1 | walk the route, clip `Dwalk`, speed cap `walk_speed` | the same |
-| 2 | bark, clip `Dbark1` | clip end -> `(4, 2)` |
-| 3 | sit down, clip `Dsit` | clip end -> `0x10` |
-| 5 | re-anchor | `dog_enter_state` takes the nearest web node, then `(4, 2)` |
-| 6 | chase `enemy`, clip `Dbreath` | re-plans when the enemy moved 0.3; within 1.3 with a clear line -> 8; a lost route -> `target_period` 4000 and back to patrol |
-| 7 | attack, clip `Datack` | clip end -> 6, or 3 when the target's `+0x5e` is set |
-| 8 | turn to the destination | turned -> 7: a random roll decides whether the target's `Hit` runs with `bite_damage`, and sound slot 4 plays |
-| 9 | wait, clip `Dbreath` | `wait_period` elapsed -> 6 |
-| 10 (`0xa`) | go back to the point the enemy held | `dog_follow_path`; done -> `dog_acquire_player_target`, blocked -> 5 |
-| `0xc` | the state `dog_game_init` leaves, clip `Dbreath` | the next tick -> `(4, 2)` |
-| `0xd` | stand up, clip `Dstand` | clip end -> `(4, 2)` |
-| `0xe` | hurt, clip `Dhit` | clip end -> `dog_acquire_player_target` |
-| `0xf` | dead, clip `Ddeath` | clip end -> virtual `+0x74`, `actor_set_act_state(2)` |
-| `0x10` | sitting, clip `Dsitting`, with the `Dbark3` overlay | overlay end -> `0xd` |
-| `0x11` | clip `Ddrb` | clip end -> `0xd` |
+| 0 | `DOG_ANIM_BREATH` | `Dbreath` |
+| 1 | `DOG_ANIM_WALK` | `Dwalk` |
+| 2 | `DOG_ANIM_RUN` | `Drun` |
+| 3 | `DOG_ANIM_SIT` | `Dsit` |
+| 4 | `DOG_ANIM_STAND` | `Dstand` |
+| 5 | `DOG_ANIM_HIT` | `Dhit` |
+| 6 | `DOG_ANIM_DEATH` | `Ddeath` |
+| 7 | `DOG_ANIM_SITTING` | `Dsitting` |
+| 8 | `DOG_ANIM_BARK1` | `Dbark1` |
+| 9 | `DOG_ANIM_TURN_L` | `DturnL` |
+| `0xa` | `DOG_ANIM_TURN_R` | `DturnR` |
+| `0xb` | `DOG_ANIM_ATTACK` | `Datack` |
+| `0xc` | `DOG_ANIM_DRB` | `Ddrb` |
 
 ## 3. Method family
 
@@ -295,16 +316,8 @@ search and cleared immediately after — the same install/plan/release shape
 
 ## 6. The animation table
 
-`dog_apply_pending_anim` maps `+0xe0` through a 13-case switch to a clip name. This table
-identifies the class on its own:
-
-| id | clip | id | clip | id | clip |
-|---|---|---|---|---|---|
-| 0 | `Dbreath` | 5 | `Dhit` | 10 | `DturnR` |
-| 1 | `Dwalk` | 6 | `Ddeath` | 11 | `Datack` |
-| 2 | `Drun` | 7 | `Dsitting` | 12 | `Ddrb` |
-| 3 | `Dsit` | 8 | `Dbark1` | - | - |
-| 4 | `Dstand` | 9 | `DturnL` | - | - |
+`dog_apply_pending_anim` maps `anim_pending` through a 13-case switch to a clip name; the table is in §2b, and its clip names identify
+the class on their own.
 
 The clips carry the events `dog_frame_notify_callback` reacts to, on the frame named `notify`.
 In the shipped `.5DS` files a notes block is the flag dword `0x10`, a 16-bit count, the 16-bit
@@ -409,7 +422,7 @@ is a role, not a twin.
 
 ## 11. Related
 
-`structs/entity_kind.md` §1 (the kind enum) · `structs/actor.md` (the base) ·
+`basic/artifacts/actor_kind.md` §1 (the kind enum) · `structs/actor.md` (the base) ·
 `structs/anim_machine.md` §4 (the embedded machine) · `structs/web_path.md` / `web_node.md` /
 `ai_wayfind.md` / `ai_path.md` (the navigation stack it consumes) · `structs/detector.md` (the
 previous TU) · `structs/door.md` (the next TU).

@@ -1,6 +1,6 @@
 # `C_using_object` — the usable-object registry behind the action menu
 
-**Created** 2026-09-04 00:21 +0200 · **Modified** 2026-11-09 10:35 +0100
+**Created** 2026-09-04 00:21 +0200 · **Modified** 2026-12-25 13:56 +0100
 
 Every prop the player can interact with on foot (a dropped weapon, a car door, a telephone, a body)
 registers a record here. When the action button is pressed, `player_do_action_button_on_foot` asks
@@ -64,7 +64,7 @@ an `S_GameItem` (`structs/inventory.md` §1a), copied whole into the action-menu
 
 ```c
 typedef struct S_using_object {                 // 0x38 bytes
-    /* +0x00 */ float      pos[3];              // [H] world position (x, y, z)
+    /* +0x00 */ S_vector   pos;                 // [H] world position (x, y, z)
     /* +0x0c */ float      radius_sq;           // [H] the horizontal reach, squared
     /* +0x10 */ S_matrix  *transform;           // [H] when set, pos is transformed by it first
     /* +0x14 */ uint32_t   flags;               // [H] 0x1 = the registry deletes the record, 0x2 = it owns the frame at +0x18
@@ -72,7 +72,8 @@ typedef struct S_using_object {                 // 0x38 bytes
     /* +0x1c */ C_actor   *owner;               // [H] the item actor to remove after a pickup, or 0
     /* +0x20 */ I3D_frame *frame_filter;        // [H] 0 = any; else the asker's parent frame must match
     /* +0x24 */ uint8_t    save_excluded;       // [H] 1 = the savegame filter skips the record
-    /* +0x28 */ uint16_t   item_id;             // [H] S_GameItem +0x00
+    /* +0x28 */ game_item_id item_id;           // [H] S_GameItem +0x00; 1 = a special action, no real item
+    /* +0x2a */ uint16_t   magazine_out;        // [M] S_GameItem +0x02, the spent magazine has been dropped
     /* +0x2c */ uint32_t   action_code;         // [H] S_GameItem +0x04 (§1b)
     /* +0x30 */ uint32_t   reserve_ammo;        // [H] S_GameItem +0x08
     /* +0x34 */ S_using_object *self;           // [H] S_GameItem +0x0c, back to the record
@@ -81,7 +82,7 @@ typedef struct S_using_object {                 // 0x38 bytes
 
 ### 1b. `action_code` is a code per item kind
 
-* `human_do_box_pick_up` fills the invalid-code list with `0x7d3, 0x7d4, 0x7d7, 0x7d9, 0x7da, 0x7dc,
+* `human_set_carried_box` fills the invalid-code list with `0x7d3, 0x7d4, 0x7d7, 0x7d9, 0x7da, 0x7dc,
   0x7dd, 0x7df` = **2003…2015**, inside the textdb action-label range 2000–2017
   (`basic/artifacts/player-interactions.md`), and does so exactly while the player is carrying a
   box: "these actions are unavailable right now".
@@ -92,7 +93,7 @@ typedef struct S_using_object {                 // 0x38 bytes
 
 ### 1c. Where records come from
 
-The 28 functions that call `using_object_add_object` register two kinds of record. Most are members
+The 27 functions that call `using_object_add_object` register two kinds of record. Most are members
 of their owner, filled in place before registration: `C_door` `+0x180`, `C_entity`'s own record at
 `+0x1230` and its body's at `+0x9c4` (offered once it is dead), `C_detector` `+0xe0`,
 `C_drop_in_weapon` `+0x3c0`, the railway switch `+0x10c`, `C_game` `+0x2ea0` (the carried-box
@@ -108,8 +109,9 @@ allocates: the car's seat block at `C_car + 0x210c` (stride `0xa0` from `+0x14`,
 `operator_new(0x38)`, then the ctor, then writes `item_id` = `argv[1]` (the Mafia Script Data
 Reference: *"xx = weapon ID"*), `action_code` = `argv[2]` (the magazine round count),
 `reserve_ammo` = `argv[3]` (the pocket count) and `self`, before calling `using_object_add_object`.
-The arm also sets `radius_sq` = 0.5, `flags` = 3, `frame` = the script's frame, `save_excluded` = 1
-and `frame_filter` = that frame's first ancestor of type 5.
+The arm also sets `radius_sq` = 0.5, `flags` = 3, `frame` = a copy of the script's
+frame (the script's own frame is hidden and unlinked), `save_excluded` = 1 and `frame_filter` = the copy's first
+ancestor of type 5.
 
 ### 1d. The reach test
 
@@ -117,11 +119,11 @@ Both query methods use the identical gate:
 
 ```
 |dy|² < 2.25                      // within 1.5 units vertically
-dx² + dz² < object->radius_sq     // within the object's own radius horizontally
+dx² + dz² <= object->radius_sq    // within the object's own radius horizontally
 ```
 
 The reach volume is a flat cylinder, so standing on a balcony directly above a prop does not offer
-it (Open item 3).
+it; confirmed in game by the player-tester.
 
 ## 2. Field evidence
 
@@ -130,10 +132,10 @@ Measured by a census of every access in the `using_object_*` functions and a bod
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
 | +0x00 | obj_alloc | H | `game_ctor` | - | allocator byte |
-| +0x04 | obj_begin | H | `game_ctor` (0), `using_object_add_object` | every member that walks the objects, `folded_vector_pair_free_at_0x04_0x14_00607500` | - |
-| +0x08 | obj_end | H | `game_ctor` (0), `using_object_add_object`, `using_object_del_object` (swap-and-pop), `using_object_clear_objects` | the same walkers | - |
+| +0x04 | obj_begin | H | `game_ctor` (0), `using_object_add_object` | `using_object_add_object`, `using_object_del_object`, `using_object_clear_objects`, `using_object_is_any_object_near`, `using_object_find_near_objects`, `using_object_save_game_get_size`, `using_object_save_game_save`, `folded_vector_pair_free_at_0x04_0x14_00607500` | - |
+| +0x08 | obj_end | H | `game_ctor` (0), `using_object_add_object`, `using_object_del_object` (swap-and-pop), `using_object_clear_objects` | `using_object_add_object`, `using_object_del_object`, `using_object_clear_objects`, `using_object_is_any_object_near`, `using_object_find_near_objects`, `using_object_save_game_get_size`, `using_object_save_game_save` | - |
 | +0x0c | obj_cap | H | `game_ctor` (0), `using_object_add_object` | `using_object_add_object` | - |
-| +0x10 | invalid_alloc | H | `std_vector_construct_empty` (from `game_ctor`) | - | allocator byte |
+| +0x10 | invalid_alloc | H | `std_vector_construct_empty` (from `game_ctor`) | `using_object_add_invalid_item` (by address: the vector whose count it takes) | allocator byte |
 | +0x14 | invalid_begin | H | `std_vector_construct_empty` (0), `using_object_add_invalid_item` | `using_object_clear_invalid_items`, `using_object_add_invalid_item`, `using_object_del_invalid_item`, `using_object_is_invalid_item`, `folded_vector_pair_free_at_0x04_0x14_00607500` | - |
 | +0x18 | invalid_end | H | `std_vector_construct_empty` (0), `using_object_clear_invalid_items`, `using_object_add_invalid_item`, `using_object_del_invalid_item` | `using_object_add_invalid_item`, `using_object_del_invalid_item`, `using_object_is_invalid_item` | - |
 | +0x1c | invalid_cap | H | `std_vector_construct_empty` (0), `using_object_add_invalid_item` | `using_object_add_invalid_item` | - |
@@ -142,18 +144,19 @@ Measured by a census of every access in the `using_object_*` functions and a bod
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x00 | pos | H | the registering owner (§1c), `using_object_save_game_load` | `using_object_is_any_object_near`, `using_object_find_near_objects` | transformed by `+0x10` when set |
-| +0x0c | radius_sq | H | the registering owner, `using_object_save_game_load` | `using_object_is_any_object_near`, `using_object_find_near_objects`, `using_object_save_game_save` | compared against `dx² + dz²` directly; 0.5 on the `createweaponfromframe` records |
-| +0x10 | transform | H | `using_object_record_ctor` (0), `using_object_save_game_load` (0), the registering owner | `using_object_is_any_object_near`, `using_object_find_near_objects` | - |
-| +0x14 | flags | H | the registering owner (3 on the heap paths) | `using_object_del_object`, `using_object_clear_objects`, `using_object_save_game_get_size`, `using_object_save_game_save` | the savegame keeps only flags == 3 (§4) |
-| +0x18 | frame | H | `using_object_record_ctor` (0), `using_object_save_game_load`, the registering owner | `using_object_del_object`, `using_object_clear_objects`, `using_object_save_game_save` (world position and rotation), `player_do_action_button_on_foot` (the box of action codes `0x7da`, `0x7db`) | invalidated, detached and released when flag 0x2 is set |
-| +0x1c | owner | H | `using_object_record_ctor` (0), `using_object_save_game_load` (0), the registering owner | `player_do_action_button_on_foot` | after a pickup: non-zero → `game_remove_temporary_actor(owner)`, zero → `using_object_del_object` (`structs/drop_in_weapon.md` §5) |
-| +0x20 | frame_filter | H | `using_object_record_ctor` (0), `using_object_save_game_load` (0), the `createweaponfromframe` arm, the registering owner | `using_object_is_any_object_near`, `using_object_find_near_objects` | both queries compare it with the frame their caller passes, the actor's parent (`I3D_frame +0x120`) |
-| +0x24 | save_excluded | H | `using_object_record_ctor`, `using_object_save_game_load`, `door_ctor`, `pedestrian_ctor`, `entity_ctor`, `detector_ctor`, `drop_in_weapon_on_act_state_changed`, `game_box_add` (all 0); the `createweaponfromframe` arm (1) | `using_object_save_game_get_size`, `using_object_save_game_save` | so the `createweaponfromframe` records are not saved. Writers by a byte-store scan of `.text` at this displacement; a record embedded in an owner has another displacement |
-| +0x28 | item_id | H | `using_object_record_ctor` (0), the `createweaponfromframe` arm, the registering owner | `using_object_save_game_get_size`, `using_object_save_game_save` (saved only when above 1), `using_object_find_near_objects` (the block copy), `player_do_action_button_on_foot` (the pickup sound) | - |
-| +0x2c | action_code | H | `using_object_record_ctor` (0), the `createweaponfromframe` arm, `detector_create_using_object`, the registering owner | `using_object_is_any_object_near`, `using_object_find_near_objects` (passed to `using_object_is_invalid_item`), `using_object_save_game_save` | §1b |
-| +0x30 | reserve_ammo | H | `using_object_record_ctor` (0), the `createweaponfromframe` arm, `human_drop_out_items`, `using_object_save_game_load` | `using_object_find_near_objects` (the block copy, read on by `inventory_insert_new_item`), `using_object_save_game_save` | only weapon records set it ¹ |
-| +0x34 | self | H | `using_object_record_ctor` (0), the `createweaponfromframe` arm, the registering owner | `player_do_action_button_on_foot` (through the menu copy), `using_object_save_game_save` | the loader replaces the saved value with the new record's address |
+| +0x00 | pos | H | the registering owner (§1c; `entity_game_init`, `entity_add_using_object`), `using_object_save_game_load`, `drop_in_weapon_on_act_state_changed`, `game_box_add`, `game_box_recompile`, `door_game_init` (by address: transformed in place by `S_vector::operator*=`), `car_game_init`, `railway_gen_entries`, `game_dying_human_tick`, `human_change_state`, `human_do_dead_body_pick_up`, `program_process_command` | `using_object_is_any_object_near`, `using_object_find_near_objects`, `game_box_add`, `car_game_init`, `car_init`, `car_on_body_surface_contact`, `car_on_collision_apply_damage`, `railway_gen_entries`, `game_dying_human_tick`, `human_change_state`, `human_do_dead_body_pick_up` | both queries copy it whole into a local `S_vector` and, when `+0x10` is set, transform that copy with `S_vector::operator*=` |
+| +0x0c | radius_sq | H | the registering owner (`entity_game_init`, `entity_add_using_object`), `using_object_save_game_load`, `game_box_recompile`, `car_game_init`, `railway_gen_entries`, `game_dying_human_tick`, `human_change_state`, `program_process_command` | `using_object_is_any_object_near`, `using_object_find_near_objects`, `using_object_save_game_save` | compared against `dx² + dz²` directly; 0.5 on the `createweaponfromframe` records |
+| +0x10 | transform | H | `using_object_record_ctor`, `entity_ctor`, `using_object_save_game_load` (all 0), the registering owner (`entity_game_init`, `entity_add_using_object`), `railway_gen_entries` | `using_object_is_any_object_near`, `using_object_find_near_objects`, `game_box_add`, `game_box_recompile`, `car_game_init`, `game_dying_human_tick`, `human_change_state` | - |
+| +0x14 | flags | H | the registering owner (3 on the heap paths; 0 from `entity_game_init`, `entity_add_using_object`), `game_box_recompile`, `car_game_init`, `railway_gen_entries`, `game_dying_human_tick`, `human_change_state`, `using_object_save_game_load`, `program_process_command` | `using_object_del_object`, `using_object_clear_objects`, `using_object_save_game_get_size`, `using_object_save_game_save` | the savegame keeps only flags == 3 (§4) |
+| +0x18 | frame | H | `using_object_record_ctor`, `entity_ctor` (both 0), `using_object_save_game_load`, the registering owner (`entity_game_init`, `entity_add_using_object`), `railway_gen_entries` | `using_object_del_object`, `using_object_clear_objects`, `using_object_save_game_save` (world position and rotation), `player_do_action_button_on_foot` (the box of action codes `0x7da`, `0x7db`), `game_box_add`, `game_box_recompile`, `car_game_init`, `game_dying_human_tick`, `human_change_state`, `human_ctor` | invalidated, detached and released when flag 0x2 is set |
+| +0x1c | owner | H | `using_object_record_ctor`, `entity_ctor`, `using_object_save_game_load` (all 0), the registering owner (`entity_game_init`, `entity_add_using_object`), `railway_gen_entries` | `player_do_action_button_on_foot`, `game_box_add`, `game_box_recompile`, `car_game_init`, `game_dying_human_tick`, `human_change_state` | after a pickup: non-zero → `game_remove_temporary_actor(owner)`, zero → `using_object_del_object` (`structs/drop_in_weapon.md` §5) |
+| +0x20 | frame_filter | H | `using_object_record_ctor`, `entity_ctor`, `using_object_save_game_load` (all 0), the `createweaponfromframe` arm, the registering owner | `using_object_is_any_object_near`, `using_object_find_near_objects`, `game_box_add`, `game_box_recompile`, `program_process_command` | both queries compare it with the frame their caller passes, the actor's parent (`I3D_frame +0x120`) |
+| +0x24 | save_excluded | H | `using_object_record_ctor`, `using_object_save_game_load`, `door_ctor`, `pedestrian_ctor`, `entity_ctor`, `detector_ctor`, `drop_in_weapon_on_act_state_changed`, `game_box_add` (all 0); `program_process_command` (`CREATEWEAPONFROMFRAME`, 1) | `using_object_save_game_get_size`, `using_object_save_game_save` | so the `createweaponfromframe` records are not saved. Writers by a byte-store scan of `.text` at this displacement; a record embedded in an owner has another displacement |
+| +0x28 | item_id | H | `using_object_record_ctor`, `entity_ctor` (both 0; `entity_ctor` with one dword store over the field and `magazine_out`), the `createweaponfromframe` arm, the registering owner (`entity_game_init`, `entity_add_using_object`), `using_object_save_game_load`, `game_box_recompile`, `car_game_init`, `railway_gen_entries`, `detector_ctor`, `door_ctor`, `drop_in_weapon_ctor`, `game_box_add`, `game_ctor`, `railway_switch_ctor`, `game_dying_human_tick`, `human_change_state`, `program_process_command` | `using_object_save_game_get_size`, `using_object_save_game_save` (saved only when above 1), `using_object_find_near_objects` (the block copy), `player_do_action_button_on_foot` (the pickup sound) | - |
+| +0x2a | magazine_out | M | `entity_ctor` (0), `detector_ctor`, `door_ctor`, `drop_in_weapon_ctor`, `drop_in_weapon_game_init`, `drop_in_weapon_on_act_state_changed`, `game_box_add`, `game_ctor`, `railway_switch_ctor`, `using_object_record_ctor`, `using_object_save_game_load` | `using_object_save_game_save`, `using_object_find_near_objects` (the block copy) | - |
+| +0x2c | action_code | H | `using_object_record_ctor`, `entity_ctor` (both 0), the `createweaponfromframe` arm, `detector_create_using_object`, the registering owner (`entity_game_init`, `entity_add_using_object`), `game_box_add`, `game_box_recompile`, `car_game_init`, `car_reset`, `car_reset_seats_and_routes`, `car_set_enter_protect`, `car_set_owner`, `car_update`, `railway_gen_entries`, `game_dying_human_tick`, `human_change_state`, `using_object_save_game_load`, `program_process_command` | `using_object_is_any_object_near`, `using_object_find_near_objects` (passed to `using_object_is_invalid_item`), `using_object_save_game_save` | §1b |
+| +0x30 | reserve_ammo | H | `using_object_record_ctor`, `entity_ctor` (both 0), the `createweaponfromframe` arm, `human_drop_out_items`, `using_object_save_game_load`, `game_box_add`, `program_process_command` | `using_object_find_near_objects` (the block copy, read on by `inventory_insert_new_item`), `using_object_save_game_save` | only weapon records set it ¹ |
+| +0x34 | self | H | `using_object_record_ctor`, `entity_ctor` (both 0), the `createweaponfromframe` arm, the registering owner (`entity_game_init`, `entity_add_using_object`), `railway_gen_entries`, `using_object_save_game_load` | `player_do_action_button_on_foot` (through the menu copy), `using_object_save_game_save`, `game_box_add`, `game_box_recompile`, `car_game_init`, `game_dying_human_tick`, `human_change_state` | the loader replaces the saved value with the new record's address |
 
 ¹ A census of the writes at record `+0x30` of every registrar finds writers only for weapon records:
 `human_drop_out_items` and the `createweaponfromframe` arm, through the dropped weapon's embedded
@@ -183,15 +186,15 @@ The class has no accessor.
 | 0x0061bb30 | `using_object_add_object` | `AddObject__14C_using_objectFPQ214C_using_object14S_using_object` | 0x003ade00 | CONFIRMED | registers a record unless the pointer is present (backward duplicate scan); 33 callsites |
 | 0x0061bce0 | `using_object_del_object` | `DelObject__14C_using_objectFPQ214C_using_object14S_using_object` | 0x003ae5a0 | CONFIRMED | unregisters one record, tears down its frame on flag 0x2, deletes it on flag 0x1, swap-and-pop; 45 callsites |
 | 0x0061bdb0 | `using_object_clear_objects` | `ClearObjects__14C_using_objectFv` | 0x003ae700 | CONFIRMED | the same teardown for every record, then empties the vector; called by `game_init` and `game_done` |
-| 0x0061be50 | `using_object_is_any_object_near` | `IsAnyObjectNear__14C_using_objectFRC8S_vectorRC8S_vectorP9I3D_frame` | 0x003aeae0 | CONFIRMED | is any record not suppressed inside the reach cylinder (§1d)? Its only caller is `player_ai_walk` |
-| 0x0061bf50 | `using_object_find_near_objects` | `FindNearObjects__14C_using_objectFRC8S_vectorRC8S_vectorRQ23gif22vector<10S_GameItem,8>P9I3D_frame` | 0x003aec50 | CONFIRMED | builds the action-menu list of `S_GameItem` blocks, nearest first; its only caller is `player_do_action_button_on_foot` |
+| 0x0061be50 | `using_object_is_any_object_near` | `IsAnyObjectNear__14C_using_objectFRC8S_vectorRC8S_vectorP9I3D_frame` | 0x003aeae0 | CONFIRMED | is any record whose action code is not suppressed inside the reach cylinder (§1d)? Its only caller is `player_ai_walk` |
+| 0x0061bf50 | `using_object_find_near_objects` | `FindNearObjects__14C_using_objectFRC8S_vectorRC8S_vectorRQ23gif22vector<10S_GameItem,8>P9I3D_frame` | 0x003aec50 | CONFIRMED | builds the action-menu list of `S_GameItem` blocks, nearest first (a selection sort by the squared distance in the xz plane); its only caller is `player_do_action_button_on_foot` |
 | 0x0061c1b0 | `using_object_clear_invalid_items` | `ClearInvalidItems__14C_using_objectFv` | 0x003af450 | CONFIRMED | empties the suppressed list; called by `game_init` and `game_done` |
-| 0x0061c1e0 | `using_object_add_invalid_item` | `AddInvalidItem__14C_using_objectFUi` | 0x003af460 | CONFIRMED | suppresses one action code; 16 callsites in `human_do_box_pick_up` and `human_do_dead_body_pick_up` |
-| 0x0061c390 | `using_object_del_invalid_item` | `DelInvalidItem__14C_using_objectFUi` | 0x003af4f0 | CONFIRMED | lifts one suppression; 24 callsites, those two plus `human_do_box_cancel` |
+| 0x0061c1e0 | `using_object_add_invalid_item` | `AddInvalidItem__14C_using_objectFUi` | 0x003af460 | CONFIRMED | suppresses one action code; 16 callsites in `human_set_carried_box` and `human_do_dead_body_pick_up` |
+| 0x0061c390 | `using_object_del_invalid_item` | `DelInvalidItem__14C_using_objectFUi` | 0x003af4f0 | CONFIRMED | lifts one suppression; 24 callsites, those two plus `human_relocate_box_dropped_in_car` |
 | 0x0061c3f0 | `using_object_is_invalid_item` | `IsInvalidItem__14C_using_objectFUi` | 0x003af550 | CONFIRMED | is this code suppressed? Called by the two queries |
 | 0x0061c430 | `using_object_save_game_get_size` | `SaveGameGetSize__14C_using_objectFv` | 0x003af5a0 | CONFIRMED | `4 + 0x30` per restorable record and dropped weapon (§4) |
-| 0x0061c4b0 | `using_object_save_game_save` | `SaveGameSave__14C_using_objectFPPv` | 0x003af6a0 | CONFIRMED | writes one `0x30`-byte record each |
-| 0x0061c750 | `using_object_save_game_load` | `SaveGameLoad__14C_using_objectFPPv` | 0x003afa80 | CONFIRMED | rebuilds each object and re-registers it |
+| 0x0061c4b0 | `using_object_save_game_save` | `SaveGameSave__14C_using_objectFPPv` | 0x003af6a0 | CONFIRMED | writes the count and one `S_using_object_save_record` (`structs/savegame_records.md` §1r) each; always returns true |
+| 0x0061c750 | `using_object_save_game_load` | `SaveGameLoad__14C_using_objectFPPv` | 0x003afa80 | CONFIRMED | makes a new model frame and a new record for each saved one, with `flags` 3, and registers it; it looks for no existing object. Always returns true |
 
 ### 3d. Free helpers
 
@@ -204,19 +207,24 @@ The class has no accessor.
 Two populations are saved: registered records whose `flags` are 3 (the registry owns the record and
 its frame), whose `save_excluded` byte is clear and whose `item_id` is greater than 1; and every live
 actor of **kind `0x25`** (`C_drop_in_weapon`) with a frame, the dropped weapons lying in the world.
-The loader rebuilds each from the item table and hands it back to `using_object_add_object`.
+The loader takes the model from the item table, makes a new frame and a new record and hands it to
+`using_object_add_object`. A record is skipped when its item id is not in the table or its model does
+not open.
 
 For a dropped weapon the saver probes straight **down** with a vertical line test from one unit
 above the sampled position and lifts the stored Y by **0.2** on a hit, so a weapon resting on
-geometry is not reloaded inside it. The PC savegame record writes ids at `[0..3]` and the quaternion
-at `[7..10]`.
+geometry is not reloaded inside it. The record is
+`S_using_object_save_record` (`structs/savegame_records.md` §1r).
 
 ### 4a. Consumers
 
 * **`player_do_action_button_on_foot`**, the sole caller of `using_object_find_near_objects`; after
   a pickup it follows each taken item back to its record and routes the teardown on `+0x1c`.
-* **`player_ai_walk`**, the sole caller of `using_object_is_any_object_near`.
-* **`human_do_box_pick_up` / `human_do_dead_body_pick_up` / `human_do_box_cancel`**, the suppressed
+* **`player_ai_walk`**, the sole caller of `using_object_is_any_object_near`. The PC has no
+  auto-pickup and no pickup highlight: an item is taken only through the action button, and a
+  usable object sits still, neither pulsing nor spinning. Both are confirmed in game by the
+  player-tester (the PS2 behaviour is §5a).
+* **`human_set_carried_box` / `human_do_dead_body_pick_up` / `human_relocate_box_dropped_in_car`**, the suppressed
   list: an item being carried hides its actions from the menu, and cancel restores them.
 * **`game_init` / `game_done`** call `using_object_clear_objects` immediately followed by
   `using_object_clear_invalid_items`.
@@ -271,6 +279,10 @@ elsewhere.
 ² The five references are the two query members of §3c (one caller each) and two `ai_path`
 functions.
 
+**Both absences are confirmed in game by the player-tester:** on the PS2 a usable object pulses and
+rotates and an item is picked up as the player walks over it; on the PC the object sits still and
+the action button is required.
+
 ## 6. Related
 
 - `structs/game.md` — the owner, `C_game + 0x29ec`.
@@ -281,9 +293,4 @@ functions.
 
 ## 7. Open items
 
-1. **In game, pickup highlight:** a usable object should pulse and rotate on the PS2 and sit still on
-   the PC, the visible consequence of the missing `Tick`.
-2. **In game, auto-pickup:** the PS2 should pick items up while the player walks over them; the PC
-   should require the action button.
-3. **In game, reach cylinder:** standing on a balcony directly above a prop should not offer it
-   (§1d).
+None.

@@ -1,6 +1,6 @@
 # The Mafia PC executables — SafeDisc, the two cracks, and what is authentic
 
-**Created** 2026-08-20 12:18 +0200 · **Modified** 2026-11-01 22:25 +0100
+**Created** 2026-08-20 12:18 +0200 · **Modified** 2026-12-25 19:27 +0100
 
 Read this before any byte-level claim about `Game.exe`, before any "the original binary does X"
 statement, and before diffing the PC exes against each other.
@@ -230,7 +230,7 @@ into `return 1`.
 
 #### 🔴 THE REGISTER OF DECOMP↔`Game.exe` DIVERGENCES — one entry, and it must stay one
 
-The annotated decomp describes the **original** function at this VA, not the cracked bytes. This is
+The decomp describes the **original** function at this VA, not the cracked bytes. This is
 the *only* place in the decomp where that is true.
 
 | VA | decomp says | `Game.exe` says | source of the original |
@@ -409,7 +409,7 @@ For each drive letter `'C'` (`0x43`) … `'Z'` (`0x5a`):
 Sole caller `cd_require_disc` @ `0x00624070`: loops on 0 with
 `MessageBoxA("Please insert MAFIA CD 1", 0x15 = MB_RETRYCANCEL|MB_ICONHAND)`, gives up on `IDCANCEL`.
 
-**How the decomp carries it.** The annotated decomp holds **one** definition at `0x006240e0`,
+**How the decomp carries it.** The decomp holds **one** definition at `0x006240e0`,
 `cd_scan_drives_for_disc`, covering the whole 171-byte function. Its body is Ghidra's own text over
 the bytes at and after `0x006240e6`; only the docblock and the signature are hand-written, and the
 docblock states that the four prologue bytes are **copied byte-for-byte** from

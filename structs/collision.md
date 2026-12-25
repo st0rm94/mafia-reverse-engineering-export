@@ -1,6 +1,6 @@
 # `g_collision` — the global collision system
 
-**Created** 2026-07-26 13:53 +0200 · **Modified** 2026-11-08 12:38 +0100
+**Created** 2026-07-26 13:53 +0200 · **Modified** 2026-12-25 19:27 +0100
 
 The game's collision service: one **singleton** in static storage that owns the world collision tree
 (static geometry) and a **uniform 2-D grid of dynamic collision objects** (`tDynamicCollObject`),
@@ -30,17 +30,17 @@ The singleton is `g_collision` @ `0x0067a588`; recovered by an ECX back-trace at
 typedef struct g_collision {                   // 0x2e8 bytes; the singleton @ 0x0067a588
     /* +0x000 */ S_collision_contact contacts[20];    // [H] the slide solver's contacts (§1a)
     /* +0x280 */ int32_t             contact_count;   // [H] live entries of contacts[]
-    /* +0x284 */ tCollisionLevel    *static_level;    // [H] the static collision tree (§7)
+    /* +0x284 */ tCollisionLevel    *static_level;    // [H] the static collision tree (§1b)
     /* +0x288 */ uint32_t            level_data_size; // [M] byte size of the static level block; no reader (.text scan)
-    /* +0x28c */ void               *dyn_grid;        // [H] the dynamic-object grid (§4)
+    /* +0x28c */ S_dyn_grid         *dyn_grid;        // [H] the dynamic-object grid (§1c)
     /* +0x290 */ uint8_t             free_cells_alloc;   // [H] allocator byte, free-cell vector
-    /* +0x294 */ void              **free_cells_begin;   // [H] recycled cell buckets
-    /* +0x298 */ void              **free_cells_end;     // [H] one past the last recycled bucket
-    /* +0x29c */ void              **free_cells_cap;     // [H] end of the free-cell vector's storage
+    /* +0x294 */ S_dyn_cell        **free_cells_begin;   // [H] recycled cell buckets
+    /* +0x298 */ S_dyn_cell        **free_cells_end;     // [H] one past the last recycled bucket
+    /* +0x29c */ S_dyn_cell        **free_cells_cap;     // [H] end of the free-cell vector's storage
     /* +0x2a0 */ uint8_t             pending_alloc;      // [H] allocator byte, pending-empty vector
-    /* +0x2a4 */ void              **pending_begin;      // [H] cells that became empty
-    /* +0x2a8 */ void              **pending_end;        // [H] one past the last pending cell
-    /* +0x2ac */ void              **pending_cap;        // [H] end of the pending-empty vector's storage
+    /* +0x2a4 */ S_dyn_cell        **pending_begin;      // [H] cells that became empty
+    /* +0x2a8 */ S_dyn_cell        **pending_end;        // [H] one past the last pending cell
+    /* +0x2ac */ S_dyn_cell        **pending_cap;        // [H] end of the pending-empty vector's storage
     /* +0x2b0 */ gcCallbackRet     (*next_owner_callback)(tDynamicCollObject *, tCSphereParam *); // [H] hit callback of the next query
     /* +0x2b4 */ tDynamicCollObject *next_owner_single;  // [H] storage for the one-owner form
     /* +0x2b8 */ tDynamicCollObject **next_owners;       // [H] -> +0x2b4, or the caller's array
@@ -99,6 +99,94 @@ typedef struct S_collision_contact {          // 0x20 bytes
 `hit_obj` is set only when the hit object's type byte has bit `0x40` (a dynamic object, §5c); a
 static hit stores 0.
 
+### 1b. `tCollisionLevel` — the static level's header, `0x68` bytes
+
+The developers' name (§9). `collision_load_level` reads the level file's third block into one
+allocation, points `static_level` at it and then turns the array fields into pointers into that same
+block; the header is followed by the arrays it points at.
+
+```c
+typedef struct tCollisionLevel {               // 0x68 bytes, then the arrays
+    /* +0x00 */ float             min_x;          // [H] the level's minimum x, from the file
+    /* +0x04 */ float             min_z;          // [H] the level's minimum z, from the file
+    /* +0x08 */ float             max_x;          // [H] the level's maximum x, from the file
+    /* +0x0c */ float             max_z;          // [H] the level's maximum z, from the file
+    /* +0x10 */ float             cell_width;     // [H] a static cell's x extent
+    /* +0x14 */ float             cell_depth;     // [H] a static cell's z extent
+    /* +0x18 */ int32_t           columns;        // [H] static cells per row
+    /* +0x1c */ int32_t           rows;           // [H] rows of static cells
+    /* +0x20 */ int32_t           dyn_cell_size;  // [H] the dynamic grid's cell edge (§1c)
+    /* +0x24 */ float            *column_bounds;  // [H] columns + 1 floats, at +0x68
+    /* +0x28 */ float            *row_bounds;     // [H] rows + 1 floats, after column_bounds
+    /* +0x2c */ tCollTreeLevel  **cells;          // [H] one cell per (column, row)
+    /* +0x30 */ uint32_t          triangle_count; // [H] entries of triangles
+    /* +0x34 */ g_volume_triface *triangles;      // [H] 0x20 bytes each
+    /* +0x38 */ uint32_t          kind80_count;   // [H] primitives of kind 0x80
+    /* +0x3c */ void             *kind80;         // [H] 0xb8 bytes each; 0 when the count is 0
+    /* +0x40 */ uint32_t          kind81_count;   // [H] primitives of kind 0x81
+    /* +0x44 */ void             *kind81;         // [H] 0x20 bytes each; 0 when the count is 0
+    /* +0x48 */ uint32_t          kind82_count;   // [H] primitives of kind 0x82
+    /* +0x4c */ void             *kind82;         // [H] 0x18 bytes each; 0 when the count is 0
+    /* +0x50 */ uint32_t          kind83_count;   // [H] primitives of kind 0x83
+    /* +0x54 */ void             *kind83;         // [H] 0xa0 bytes each; 0 when the count is 0
+    /* +0x58 */ uint32_t          kind84_count;   // [H] primitives of kind 0x84
+    /* +0x5c */ void             *kind84;         // [H] 0x14 bytes each; 0 when the count is 0
+    /* +0x60 */ uint32_t          vertex_count;   // [H] entries of vertices
+    /* +0x64 */ S_vector         *vertices;       // [H] 0xc bytes each; 0 when the count is 0
+} tCollisionLevel;
+```
+
+A query maps a position to its static cell as `column = (x - min_x) * (1 / cell_width)` and the same
+for z, clamps both to `columns` / `rows` and reads `cells[columns * row + column]`, a `tCollTreeLevel`
+(`structs/collision_records.md`). The five kind arrays hold the non-triangle primitives; each one's
+`+0x04` is its owning `I3D_frame`, and a triangle has none. `collision_free_level_data` frees the
+`cells` allocation and then the level.
+
+### 1c. `S_dyn_grid` — the dynamic-object grid's header, `0x1c` bytes
+
+A project name; the PS2 build has no type name for it.
+
+```c
+typedef struct S_dyn_grid {                    // 0x1c bytes
+    /* +0x00 */ float     origin_x;    // [H] the level's minimum x
+    /* +0x04 */ float     origin_z;    // [H] the level's minimum z
+    /* +0x08 */ float     cell_width;  // [H] the level's x extent / columns
+    /* +0x0c */ float     cell_depth;  // [H] the level's z extent / rows
+    /* +0x10 */ uint32_t  columns;     // [H] cells per row
+    /* +0x14 */ uint32_t  rows;        // [H] rows of cells
+    /* +0x18 */ S_dyn_cell **cells;    // [H] one bucket pointer per cell, 0 = empty (§4)
+} S_dyn_grid;
+```
+
+`collision_load_level` allocates it with the static level: `columns` / `rows` are the level's extent
+divided by `tCollisionLevel.dyn_cell_size`, and `cell_width` / `cell_depth` the extent divided by
+them. The cell at (column, row) is `cells[columns * row + column]`.
+
+### 1d. `S_dyn_cell` — one bucket of the dynamic-object grid, `0x18` bytes
+
+A project name. `collision_dyn_insert` and `collision_dyn_update` take one from the free-cell vector or allocate
+it, with room for 8 objects, when the first object enters a cell.
+
+```c
+typedef struct S_dyn_cell {                    // 0x18 bytes
+    /* +0x00 */ uint32_t  column;  // [H] column of the cell in the grid
+    /* +0x04 */ uint32_t  row;     // [H] row of the cell in the grid
+    /* +0x08 */ std::vector<tDynamicCollObject *> objects; // [H] the objects whose centre lies in the cell
+} S_dyn_cell;
+```
+
+### 1e. `g_collision_header` — the head every collision primitive starts with
+
+`collision_find_hits_for_frame` returns pointers to these heads; a caller switches a primitive off through
+its flag word.
+
+```c
+typedef struct g_collision_header {      // 0x8 bytes
+    /* +0x00 */ uint32_t flags;                 // [H] flag word; bit 0x20 switches the primitive off
+    /* +0x04 */ I3D_frame *frame;               // [H] the frame the primitive belongs to
+} g_collision_header;
+```
+
 ## 2. Field evidence
 
 Measured by a census of every `this + N` access in the `collision_*` functions, a census of every
@@ -108,9 +196,9 @@ absolute reference into `[0x0067a588, 0x0067a8a0)` in `.text`, and body reads.
 |---|---|---|---|---|---|
 | +0x000 | contacts | H | `collision_slide_sphere` | `box_ai_tick` (through `collision_test_sphere_slide`) | §6 |
 | +0x280 | contact_count | H | `collision_slide_sphere` | `collision_slide_sphere`, `collision_test_sphere_slide` (by its absolute address) | - |
-| +0x284 | static_level | H | `collision_ctor`, `collision_load_level`, `collision_free_level_data` | `collision_load_level`, `collision_free_level_data`, the static queries (`collision_test_line_*`, `collision_test_moving_box`, `collision_test_sphere_swept`, `collision_collect_static_hits_in_sphere`, `collision_find_hits_for_frame`) | §7 |
+| +0x284 | static_level | H | `collision_ctor`, `collision_load_level`, `collision_free_level_data` | `collision_load_level`, `collision_free_level_data`, the static queries (`collision_test_line_*`, `collision_test_moving_box`, `collision_test_sphere_swept`, `collision_collect_static_hits_in_sphere`, `collision_find_hits_for_frame`) | §1b |
 | +0x288 | level_data_size | M | `collision_load_level` | - | the file size minus the position after the two index blocks; no reader (.text scan), §1 |
-| +0x28c | dyn_grid | H | `collision_ctor`, `collision_load_level`, `collision_free_level_data` | the `collision_dyn_*` family and every dynamic query | §4 |
+| +0x28c | dyn_grid | H | `collision_ctor`, `collision_load_level`, `collision_free_level_data` | the `collision_dyn_*` family and every dynamic query | §1c, §4 |
 | +0x290 | free_cells_alloc | H | `collision_ctor` | - | the allocator byte `std_vector4_insert_n` receives (`lea ecx, [esi+0x290]` in `collision_dyn_optimize_tick`) |
 | +0x294 | free_cells_begin | H | `collision_ctor`, `collision_dtor` | `collision_dtor`, `collision_free_level_data`, `collision_load_level`, `collision_dyn_insert`, `collision_dyn_update`, `collision_dyn_clear_all` | - |
 | +0x298 | free_cells_end | H | `collision_ctor`, `collision_dtor`, `collision_free_level_data`, `collision_load_level`, `collision_dyn_insert`, `collision_dyn_update`, `collision_dyn_clear_all` | `collision_dyn_optimize_tick`, `collision_dyn_insert`, `collision_dyn_update`, `collision_dyn_clear_all` | - |
@@ -139,6 +227,77 @@ absolute reference into `[0x0067a588, 0x0067a8a0)` in `.text`, and body reads.
 | +0x0c | plane_d | H | `collision_slide_sphere` | `box_ai_tick` | - |
 | +0x10 | point | H | `collision_slide_sphere` | `box_ai_tick` | - |
 | +0x1c | hit_obj | H | `collision_slide_sphere` | `box_ai_tick` | - |
+
+### 2b. `tCollisionLevel`
+
+Measured on the typed decomp: every access through `static_level` or a `tCollisionLevel *`.
+The header fields with no writer come from the level file (`collision_load_level` reads the block).
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | min_x | H | - | `collision_load_level`, the static walkers ¹ | the file |
+| +0x04 | min_z | H | - | `collision_load_level`, the static walkers ¹ | the file |
+| +0x08 | max_x | H | - | `collision_load_level` | the file; the extent for the dynamic grid |
+| +0x0c | max_z | H | - | `collision_load_level` | the file; the extent for the dynamic grid |
+| +0x10 | cell_width | H | - | the static walkers ¹ | the file |
+| +0x14 | cell_depth | H | - | the static walkers ¹ | the file |
+| +0x18 | columns | H | - | `collision_load_level`, `collision_classify_static_primitives`, the static walkers ¹ | the file |
+| +0x1c | rows | H | - | `collision_load_level`, `collision_classify_static_primitives`, the static walkers ¹ | the file |
+| +0x20 | dyn_cell_size | H | - | `collision_load_level` | the file; the divisor of the dynamic grid's columns / rows |
+| +0x24 | column_bounds | H | `collision_load_level` | `collision_load_level`, `collision_test_line_horizontal`, `collision_test_line_horizontal_static`, `thunk_collision_test_line_horizontal` | set to the level + `0x68` |
+| +0x28 | row_bounds | H | `collision_load_level` | `collision_load_level`, `collision_test_line_horizontal`, `collision_test_line_horizontal_static`, `thunk_collision_test_line_horizontal` | right after `column_bounds` |
+| +0x2c | cells | H | `collision_load_level` | `collision_load_level`, `collision_free_level_data`, `collision_classify_static_primitives`, the static walkers ¹ | - |
+| +0x30 | triangle_count | H | - | `collision_load_level` | the file |
+| +0x34 | triangles | H | `collision_load_level` | `collision_load_level` | - |
+| +0x38 | kind80_count | H | - | `collision_load_level`, `collision_find_hits_for_frame` | the file |
+| +0x3c | kind80 | H | `collision_load_level` | `collision_load_level`, `collision_find_hits_for_frame` | - |
+| +0x40 | kind81_count | H | - | `collision_load_level`, `collision_find_hits_for_frame` | the file |
+| +0x44 | kind81 | H | `collision_load_level` | `collision_load_level`, `collision_find_hits_for_frame` | - |
+| +0x48 | kind82_count | H | - | `collision_load_level`, `collision_find_hits_for_frame` | the file |
+| +0x4c | kind82 | H | `collision_load_level` | `collision_load_level`, `collision_find_hits_for_frame` | - |
+| +0x50 | kind83_count | H | - | `collision_load_level`, `collision_find_hits_for_frame` | the file |
+| +0x54 | kind83 | H | `collision_load_level` | `collision_load_level`, `collision_find_hits_for_frame` | - |
+| +0x58 | kind84_count | H | - | `collision_load_level`, `collision_find_hits_for_frame` | the file |
+| +0x5c | kind84 | H | `collision_load_level` | `collision_load_level`, `collision_find_hits_for_frame` | - |
+| +0x60 | vertex_count | H | - | `collision_load_level` | the file |
+| +0x64 | vertices | H | `collision_load_level` | `collision_load_level` | - |
+
+### 2c. `S_dyn_grid`
+
+Measured on the typed decomp: every access through `dyn_grid`.
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | origin_x | H | `collision_load_level` | the dynamic queries ² | - |
+| +0x04 | origin_z | H | `collision_load_level` | the dynamic queries ² | - |
+| +0x08 | cell_width | H | `collision_load_level` | the dynamic queries ² | - |
+| +0x0c | cell_depth | H | `collision_load_level` | the dynamic queries ² | - |
+| +0x10 | columns | H | `collision_load_level` | `collision_load_level`, `collision_dyn_clear_all`, `collision_dyn_optimize_tick`, the dynamic queries ² | - |
+| +0x14 | rows | H | `collision_load_level` | `collision_load_level`, `collision_dyn_clear_all`, the dynamic queries ² | - |
+| +0x18 | cells | H | `collision_load_level` | `collision_load_level`, `collision_free_level_data`, `collision_dyn_clear_all`, `collision_dyn_optimize_tick`, the dynamic queries ² | §4 |
+
+¹ The static walkers: `collision_collect_static_hits_in_sphere`, `collision_test_line_horizontal`, `collision_test_line_horizontal_static`, `collision_test_line_vertical`,
+`collision_test_line_vertical_inner_dyn`, `collision_test_moving_box`, `collision_test_sphere_swept`,
+`thunk_collision_test_line_horizontal`, `thunk_collision_test_moving_box`. The two thunks print their targets inlined (§9).
+
+² The dynamic queries: `collision_box_in_dynamics`, `collision_dyn_insert`, `collision_dyn_update`,
+`collision_find_dynamic_line_hits`, `collision_line_in_dynamics`, `collision_line_in_dynamics_inner`,
+`collision_sphere_in_dynamics`.
+
+### 2d. `S_dyn_cell`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | column | H | `collision_dyn_insert`, `collision_dyn_update` | `collision_dyn_optimize_tick` | - |
+| +0x04 | row | H | `collision_dyn_insert`, `collision_dyn_update` | `collision_dyn_optimize_tick` | - |
+| +0x08 | objects | H | `collision_dyn_insert`, `collision_dyn_update`, `collision_dyn_clear_all`, `collision_dyn_erase` | `collision_dyn_insert`, `collision_dyn_clear_all`, `collision_dyn_erase`, `collision_dyn_optimize_tick`, `collision_find_dynamic_line_hits`, `collision_line_in_dynamics`, `collision_line_in_dynamics_inner`, `collision_sphere_in_dynamics` | an object's centre picks the cell |
+
+### 2e. `g_collision_header`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | flags | H | `crash_obj_disable_frame_colls`, `program_process_command`, `thunk_crash_obj_disable_frame_colls` | `bridge_game_init`, `crash_obj_disable_frame_colls`, `program_process_command`, `thunk_crash_obj_disable_frame_colls` | - |
+| +0x04 | frame | H | - | - | - |
 
 ## 3. Method family
 
@@ -238,15 +397,10 @@ The class has no accessor.
 
 ## 4. The dynamic-object grid
 
-`dyn_grid` (`+0x28c`) is a uniform 2-D grid keyed by two integer cell coordinates, held in a
-`0x1c`-byte record that `collision_load_level` allocates: `grid+0x00` / `+0x04` = the origin x / z
-(the level's minimum), `grid+0x08` / `+0x0c` = the cell width / depth (the level extent divided by
-the columns / rows), `grid+0x10` = columns, `grid+0x14` = rows, `grid+0x18` = the cell array, one
-dword per cell. The cell at
-(col, row) is `*(grid+0x18 + (cols*row + col) * 4)`. A non-zero cell points at a `0x18`-byte bucket
-that `collision_dyn_insert` allocates: the cell's (col, row) in its first two words, an allocator
-byte at `+0x08`, and a vector of `tDynamicCollObject *` at `+0x0c..+0x14`. A `tDynamicCollObject`
-keeps its type in word 0 (§5c) and the back-link to its bucket at `+0x0c`.
+`dyn_grid` (`+0x28c`) is a uniform 2-D grid keyed by two integer cell coordinates, held in an
+`S_dyn_grid` (§1c) that `collision_load_level` allocates. A non-zero cell points at its bucket, an
+`S_dyn_cell` (§1d). A `tDynamicCollObject` keeps its type in word 0 (§5c) and the back-link to its
+bucket at `+0x0c`.
 
 ### 4a. How the `Dyn*` family fits together
 
@@ -268,45 +422,12 @@ keeps its type in word 0 (§5c) and the back-link to its bucket at `+0x0c`.
 
 ### 5a. The query parameter structs
 
-Every query family passes one parameter struct. The offsets below are byte-proven on the box,
-sphere, line and character-proxy workers; they are what separates two workers whose bodies are otherwise identical
-(`collision_box_in_tree_level` vs `collision_sphere_in_tree_level` differ only in which of these
-they read).
-
-| Struct | Offset | Field | Proven by |
-|---|---|---|---|
-| `tCBoxParam` | +0x00 / +0x0c | box min corner / max corner (the AABB tested) | `collision_box_in_tree_level`, `collision_box_in_primitive_volume` |
-| `tCBoxParam` | +0x08, +0x10, +0x14 | the corner components the 6-way overlap test reads | `collision_box_in_primitive_volume` |
-| `tCLineParam` | +0x00 | line start | the line testers (`collision_test_line_*`), `collision_find_dynamic_line_hits` |
-| `tCLineParam` | +0x0c | line delta | the line testers, `collision_find_dynamic_line_hits` |
-| `tCLineParam` | +0x1c..+0x28 | x / z bounds (min x, min z, max x, max z) | the line testers, `collision_find_dynamic_line_hits` |
-| `tCLineParam` | +0x2c | line end | the line testers, `collision_find_dynamic_line_hits` |
-| `tCLineParam` | +0x38 | static mask (the caller's mask `\| 0x20`) | the line testers, `collision_find_dynamic_line_hits` |
-| `tCLineParam` | +0x3c | dynamic mask | the line testers, `collision_find_dynamic_line_hits` |
-| `tCLineParam` | +0x40 | best t so far (1.0 at entry) | the line testers, `collision_find_dynamic_line_hits` |
-| `tCLineParam` | +0x44 | \|delta\|² | the line testers, `collision_find_dynamic_line_hits` |
-| `tCLineParam` | +0x48 | hit normal | the line testers, `collision_find_dynamic_line_hits` |
-| `tCLineParam` | +0x54 | hit object; the `0x40` arms copy the struct's first `0x5c` bytes | the line testers, `collision_find_dynamic_line_hits` |
-| `tCSphereParam` | +0x00 | sphere centre (sweep start) | `collision_sphere_vs_triangle`, `collision_sphere_in_dynamics` |
-| `tCSphereParam` | +0x0c | sweep delta (end = centre + delta) | `collision_sphere_vs_aabb` |
-| `tCSphereParam` | +0x18 | sphere radius | `collision_sphere_vs_triangle`, `collision_sphere_vs_edge`, `collision_sphere_vs_aabb` |
-| `tCSphereParam` | +0x1c / +0x24 | query bounds of the tree-level rejection | `collision_sphere_in_tree_level` |
-| `tCSphereParam` | +0x38 | sweep direction | `collision_sphere_vs_triangle`, `collision_sphere_vs_edge` |
-| `tCSphereParam` | +0x44 | static mask | `collision_sphere_in_tree_level` |
-| `tCSphereParam` | +0x48 | dynamic mask | `collision_sphere_in_dynamics`, `collision_sphere_in_vehicle` |
-| `tCSphereParam` | +0x50 | the best hit's squared time so far; a candidate must beat it | `collision_sphere_vs_edge` |
-| `tCSphereParam` | +0x68 | hit position | `collision_test_sphere_swept`, `collision_test_sphere_in_vehicle` |
-| `tCSphereParam` | +0x74 | hit normal | `collision_test_sphere_swept`, `collision_test_sphere_in_vehicle` |
-| `tCSphereParam` | +0x80 | hit object, which `collision_test_sphere_swept` returns; the `0x40` arms copy the struct's first `0x88` bytes | `collision_test_sphere_swept` |
-| `tgcPanak2` | +0x00..+0x08 | the three sphere radii | `collision_test_character_proxy`, `collision_test_character_proxy_in_vehicle` |
-| `tgcPanak2` | +0x0c / +0x18 / +0x24 | the three sphere centres | `collision_test_character_proxy`, `collision_test_character_proxy_in_vehicle` |
-| `tgcPanak2` | +0x30 | motion | `collision_test_character_proxy`, `collision_test_character_proxy_in_vehicle` |
-| `tgcPanak2` | +0x3c | static mask | `collision_test_character_proxy`, `collision_test_character_proxy_in_vehicle` |
-| `tgcPanak2` | +0x40 | dynamic mask | `collision_test_character_proxy`, `collision_test_character_proxy_in_vehicle` |
-| `tgcPanak2` | +0x44 | result position | `collision_test_character_proxy`, `collision_test_character_proxy_in_vehicle` |
-| `tgcPanak2` | +0x50 | hit normal | `collision_test_character_proxy`, `collision_test_character_proxy_in_vehicle` |
-| `tgcPanak2` | +0x60 | one hit object per iteration; the vehicle form writes none | `collision_test_character_proxy` |
-| `tgcPanak2` | +0x88 | iterations minus 1 (at most 10; 4 in the vehicle form) | `collision_test_character_proxy`, `collision_test_character_proxy_in_vehicle` |
+Every query family passes one parameter struct: `tCLineParam`, `tCSphereParam`, `tCBoxParam`,
+and `tgcDummy2` for the character proxy. Their layouts, the stored records `tDynamicCollObject`,
+`tCollTreeLevel` and `g_volume_triface`, and the evidence for every field are in
+`structs/collision_records.md`. The offsets are what separates two workers whose bodies are
+otherwise identical: `collision_box_in_tree_level` and `collision_sphere_in_tree_level` differ
+only in which fields they read.
 
 **Kind dispatch.** Every dynamic-object query switches on the low byte of the object's first word,
 written as `switch((*obj & 0xff) - 0x40)`, so `case 0` is type `0x40`. The static volume primitives
@@ -405,25 +526,8 @@ which copies each contact into its own contact list.
 
 ## 7. The static level and the file-scope globals
 
-**`static_level` (`+0x284`)** is a `tCollisionLevel`. `collision_load_level`, the line, sphere and
-box walkers, `collision_find_hits_for_frame` and `collision_classify_static_primitives` prove its
-header:
-
-| Offset | Field |
-|---|---|
-| +0x00..+0x0c | x / z bounds (min x, min z, max x, max z) |
-| +0x18 / +0x1c | columns / rows |
-| +0x24 / +0x28 | the column and row boundary arrays (columns + 1 and rows + 1 floats, stored from `+0x68` on) |
-| +0x2c | the cell array |
-| +0x30 / +0x34 | triangle count / array, `0x20` bytes each |
-| +0x38 / +0x3c | kind `0x80` count / array, `0xb8` bytes each |
-| +0x40 / +0x44 | kind `0x81` count / array, `0x20` bytes each |
-| +0x48 / +0x4c | kind `0x82` count / array, `0x18` bytes each |
-| +0x50 / +0x54 | kind `0x83` count / array, `0xa0` bytes each |
-| +0x58 / +0x5c | kind `0x84` count / array, `0x14` bytes each |
-| +0x60 / +0x64 | vertex count / array, `0xc` bytes each |
-
-Each non-triangle primitive's `+0x04` is its owning `I3D_frame`; a triangle has none. `collision_free_level_data` frees the `+0x2c` allocation and then the level.
+**`static_level` (`+0x284`)** is a `tCollisionLevel`, whose header, arrays and readers are in §1b and
+§2b.
 
 | Global | VA | Role | Writer(s) | Reader(s) |
 |---|---|---|---|---|
@@ -491,8 +595,10 @@ before reading a rank-order comparison against the PS2 symbol order: it shifts e
   level is PS2 `+0x3e4` ↔ PC `+0x284`, pinned by the inner offsets `+0x38` / `+0x3c` of
   `FindCollsByFrame`. Match by structure and the cell-index formula, never by one constant delta.
   `LoadedLevel` and `lastSphereDistance` are unmangled file-scope globals on the PS2 too.
-* **Parameter-struct rebase.** `tCBoxParam` maps PC `+0x00` ↔ PS2 `+0x50`, proven on `BoxInTreeLevel`
-  and `BoxInNonFace`; the sphere struct's fields sit at different offsets entirely.
+* **`tCollisionLevel` is the parameter type of `GrantCoherence__FP15tCollisionLevel`**, the twin of
+  `collision_classify_static_primitives`, which `collision_load_level` calls with `static_level`; that
+  names the static level's header (§1b). The dynamic grid's header has no PS2 type name.
+* **Parameter-struct rebase.** `structs/collision_records.md` §6.
 * **The grid bucket is 4 bytes larger on PC** — `operator_new(0x18)` vs `__nw__(0x14)`, both in
   `DynInsert`: the PS2 bucket is `{col, row, vector}` with the vector at `+0x08`; the PC one puts an
   allocator byte there and the vector at `+0x0c`.
@@ -580,7 +686,8 @@ primitive `0x80..0x84`, vehicle `0x40` / `0x41` / `0x42` / `0x44` plus `0x84` (s
 `Game-ghidra.exe.functions.md` (the `collision_*` rows) · `structs/box.md` (`box_ai_tick`, the slide
 solver's consumer) · `structs/bendable_plant.md` (type `0x47`) · `structs/blood.md` (type `0x48`) ·
 `structs/human.md` (`human_create_dyn_colls`, the character proxy's consumer) · `structs/car.md` and
-`structs/vehicle.md` (the vehicle object vectors) · `structs/net_event_msg.md` (the collision event
+`structs/vehicle.md` (the vehicle object vectors) · `structs/collision_records.md` (the query parameter structs and the stored records) ·
+`structs/net_event_msg.md` (the collision event
 payload) · `structs/line_batch.md` (the next block of statics).
 
 ## 11. Open items

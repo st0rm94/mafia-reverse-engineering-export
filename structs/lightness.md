@@ -1,6 +1,6 @@
 # The lightness subsystem — `C_game`'s per-object shading, shoot lights and light cache
 
-**Created** 2026-09-02 19:51 +0200 · **Modified** 2026-11-15 18:46 +0100
+**Created** 2026-09-02 19:51 +0200 · **Modified** 2026-11-17 22:38 +0100
 
 Not a class: three related **features of `C_game`**, built from two record types, one engine class and nine PC functions in
 `[0x005f10d0, 0x005f1b10)`, which follow `game_savegame_load_before` and precede the media family. It has its own document because
@@ -52,7 +52,7 @@ typedef struct S_lightness_record {
     /* +0x0c */ S_vector offset;       // [H] added to the owner frame's world position to give the sample point
     /* +0x18 */ float current;         // [H] the value applied to the frame, eased toward `target`; seeded 1.0
     /* +0x1c */ float target;          // [H] the last sampled ambient value; seeded 1.0
-    /* +0x20 */ int last_sample_ms;    // [H] game clock at the last sample, drives the 250 ms gate; seeded 0
+    /* +0x20 */ int32_t last_sample_ms;    // [H] game clock at the last sample, drives the 250 ms gate; seeded 0
 } S_lightness_record;
 ```
 

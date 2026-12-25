@@ -1,6 +1,6 @@
 # `G_IndicatorsClass` — the HUD singleton (`hud_state` @ `0x00658330`)
 
-**Created** 2026-07-22 11:22 +0200 · **Modified** 2026-11-16 09:13 +0100
+**Created** 2026-07-22 11:22 +0200 · **Modified** 2026-12-24 11:58 +0100
 
 It owns *every* 2D screen element: the element-visibility flag word, the stopwatch, the in-car
 instrument cluster, player and wingman indicators, weapon ammo, subtitles, mission help, intro
@@ -29,16 +29,16 @@ The class has no vtable: `+0x00` is the first font table.
 typedef struct G_IndicatorsClass {               // 0x96ec bytes, the singleton
     /* +0x0000 */ uint8_t font_table_a[4];             // [H] four 0x1400 blocks, 256 glyph records of 0x14 bytes
     /* +0x5000 */ S_gmf_font font_table_b[4];          // [H] four .gmf bodies (§1a)
-    /* +0x9070 */ void *font_textures[4];              // [H] font%d_%s.tga, one per font
-    /* +0x9080 */ void *interface_sheet;               // [H] 1int.tga: the pointer, the gear panel
-    /* +0x9084 */ void *dial_texture;                  // [H] 2int*.tga by unit and night flag
-    /* +0x9088 */ void *numbers_texture;               // [H] 1numbers.tga
-    /* +0x908c */ void *race_texture;                  // [H] 0textura.tga
-    /* +0x9090 */ void *map_texture;                   // [H] 0mapar.bmp, lazily loaded
-    /* +0x9094 */ void *logoplay_texture;              // [H] logoplay.bmp
-    /* +0x9098 */ void *sight_texture;                 // [H] 2sight.bmp
-    /* +0x909c */ void *racestart_texture;             // [H] racestart.bmp
-    /* +0x90a0 */ void *racewrong_texture;             // [H] racewrong.bmp
+    /* +0x9070 */ ITexture *font_textures[4];          // [H] font%d_%s.tga, one per font
+    /* +0x9080 */ ITexture *interface_sheet;               // [H] 1int.tga: the pointer, the gear panel
+    /* +0x9084 */ ITexture *dial_texture;              // [H] 2int*.tga by unit and night flag
+    /* +0x9088 */ ITexture *numbers_texture;               // [H] 1numbers.tga
+    /* +0x908c */ ITexture *race_texture;                  // [H] 0textura.tga
+    /* +0x9090 */ ITexture *map_texture;               // [H] 0mapar.bmp, lazily loaded
+    /* +0x9094 */ ITexture *logoplay_texture;              // [H] logoplay.bmp
+    /* +0x9098 */ ITexture *sight_texture;                 // [H] 2sight.bmp
+    /* +0x909c */ ITexture *racestart_texture;             // [H] racestart.bmp
+    /* +0x90a0 */ ITexture *racewrong_texture;             // [H] racewrong.bmp
     /* +0x90a4 */ uint32_t element_flags;              // [H] the visibility word, = g_hud_flags
     /* +0x90a8 */ uint8_t flags_stack_alloc;           // [H] allocator byte
     /* +0x90ac */ uint32_t *flags_stack_begin;         // [H] save / restore stack of element_flags
@@ -48,10 +48,10 @@ typedef struct G_IndicatorsClass {               // 0x96ec bytes, the singleton
     /* +0x90bc */ float screen_height;                 // [H] the engine's screen height, vtable +0x70
     /* +0x90c0 */ float scale_x;                       // [H] instance twin of g_hud_scale_x
     /* +0x90c4 */ float scale_y;                       // [H] instance twin of g_hud_scale_y
-    /* +0x90c8 */ uint8_t unused_90c8[0xc];            // [U] no access; no reader (.text scan)
+    /* +0x90c8 */ uint8_t unused_90c8[12];             // [U] no access; no reader (.text scan)
     /* +0x90d4 */ S_vector2 stopwatch_origin;          // [H] top-left of the stopwatch dial, (694, 20) x scale
     /* +0x90dc */ uint8_t unused_90dc[8];              // [U] no access; no reader (.text scan)
-    /* +0x90e4 */ G_RafickaValue stopwatch_hands[3];   // [H] hours, minutes, seconds; 0x24 bytes each
+    /* +0x90e4 */ G_NeedleValue stopwatch_hands[3];    // [H] hours, minutes, seconds (§1g)
     /* +0x9150 */ uint32_t timer_hours;                // [H] stopwatch value
     /* +0x9154 */ uint32_t timer_minutes;              // [H] stopwatch value
     /* +0x9158 */ uint32_t timer_seconds;              // [H] stopwatch value
@@ -59,7 +59,7 @@ typedef struct G_IndicatorsClass {               // 0x96ec bytes, the singleton
     /* +0x9160 */ float interval_end_second_frac;      // [H] end of the interval as a fraction of a turn, second hand
     /* +0x9164 */ uint32_t timer_accumulator;          // [H] milliseconds into the current second
     /* +0x9168 */ uint32_t timer_interval;             // [H] milliseconds
-    /* +0x916c */ G_RafickaValue needles[3];           // [H] speed (km/h), RPM, fuel; 0x24 bytes each
+    /* +0x916c */ G_NeedleValue needles[3];            // [H] speed (km/h), RPM, fuel (§1g)
     /* +0x91d8 */ uint32_t unused_91d8;                // [U] no access; no reader (.text scan)
     /* +0x91dc */ float gear_displayed;                // [H] eased toward gear_target at 0.02 per ms
     /* +0x91e0 */ float gear_target;                   // [H] `gear * 11.0`
@@ -85,7 +85,7 @@ typedef struct G_IndicatorsClass {               // 0x96ec bytes, the singleton
     /* +0x9264 */ float crosshair_pos[2];              // [H] the screen centre, screen size / 2; bit 0x20
     /* +0x926c */ uint32_t unused_926c;                // [U] no access; no reader (.text scan)
     /* +0x9270 */ I3D_frame *compass_frame;            // [H] the compass destination
-    /* +0x9274 */ char console_text[5][0x40];          // [H] the console ring
+    /* +0x9274 */ char console_text[5][64];            // [H] the console ring
     /* +0x93b4 */ uint32_t console_color[5];           // [H] text colour per ring slot
     /* +0x93c8 */ uint32_t console_ttl[5];             // [H] 5000 ms
     /* +0x93dc */ uint32_t console_head;               // [H] the ring's head slot
@@ -122,7 +122,7 @@ typedef struct G_IndicatorsClass {               // 0x96ec bytes, the singleton
     /* +0x947c */ float tint_alpha;                    // [H] 0..255; a viewport quad while > 0
     /* +0x9480 */ uint32_t tint_rgb;                   // [H] RGB of the full-screen tint
     /* +0x9484 */ char *overlay_texture_name;          // [H] compared to skip a reload
-    /* +0x9488 */ void *overlay_texture;               // [H] released on change
+    /* +0x9488 */ ITexture *overlay_texture;           // [H] released on change
     /* +0x948c */ uint8_t overlay_unmodulated;         // [H] set: texture in white + tint quad
     /* +0x9490 */ uint8_t radar_cars_alloc;            // [H] allocator byte
     /* +0x9494 */ S_radar_car *radar_cars_begin;       // [H] {C_car *, rgba}
@@ -139,15 +139,15 @@ typedef struct G_IndicatorsClass {               // 0x96ec bytes, the singleton
     /* +0x94c0 */ uint32_t race_start_prev;            // [H] the previous start-light step
     /* +0x94c4 */ float race_start_alpha;              // [H] fade of the current step
     /* +0x94c8 */ float race_start_prev_alpha;         // [H] fade of the previous step
-    /* +0x94cc */ char race_time_text[0x40];           // [H] the formatted race time
-    /* +0x950c */ char race_laptime_text[0x40];        // [H] the formatted lap time
-    /* +0x954c */ char race_besttime_text[0x40];       // [H] the formatted best time
-    /* +0x958c */ char race_position_text[0x40];       // [H] the formatted position
-    /* +0x95cc */ char race_lap_text[0x40];            // [H] the formatted lap count
-    /* +0x960c */ char race_banner_text[0x80];         // [H] strncpy 0x80, bit 0x400000
+    /* +0x94cc */ char race_time_text[64];             // [H] the formatted race time
+    /* +0x950c */ char race_laptime_text[64];          // [H] the formatted lap time
+    /* +0x954c */ char race_besttime_text[64];         // [H] the formatted best time
+    /* +0x958c */ char race_position_text[64];         // [H] the formatted position
+    /* +0x95cc */ char race_lap_text[64];              // [H] the formatted lap count
+    /* +0x960c */ char race_banner_text[128];          // [H] strncpy 0x80, bit 0x400000
     /* +0x968c */ float race_banner_time;              // [H] banner display time left; the setter stores it, hud_tick steps it
     /* +0x9690 */ uint32_t freeride_score;             // [H] 0x7fffffff = hide
-    /* +0x9694 */ char freeride_score_text[0x40];      // [H] "$%d"
+    /* +0x9694 */ char freeride_score_text[64];        // [H] "$%d"
     /* +0x96d4 */ uint32_t ms_accumulator;             // [H] += dt at the top of hud_tick
     /* +0x96d8 */ uint32_t police_symbol;              // [H] 1..4
     /* +0x96dc */ uint32_t police_symbol_rgba;         // [H] (alpha << 24) | 0xffffff
@@ -159,16 +159,17 @@ typedef struct G_IndicatorsClass {               // 0x96ec bytes, the singleton
 
 **Why four fonts:** `hud_load_font` takes an index 0..3 and four `font%d.gmf` files ship; a text draw
 selects one with its last argument. **Why three hands and three needles:** each is one
-`G_RafickaValue` (`0x24` bytes) that `hud_build_needle_quad` turns into a rotated quad against a
-file-scope `G_RafickaDef`: `g_speedo_needle_def_speed`, `_rpm`, `_fuel` for the needles, and hours,
-minutes, seconds for the stopwatch. **Why four wingman slots:** the setters test `slot < 4`, and
+`G_NeedleValue` (§1g) that `hud_build_needle_quad` turns into a rotated quad against a
+file-scope `G_NeedleDef` (§1f): `g_speedo_needle_def_speed`, `_rpm`, `_fuel` for the needles, and
+`g_hud_timer_hand_def_hour`, `_minute`, `_second` for the stopwatch. **Why four wingman slots:** the setters test `slot < 4`, and
 `hud_render_all` reads the four entries by constant offset. **Why five console and ten blood-splat
 slots:** the ring modulus of `hud_console_push_message` and the cap of `hud_push_blood_splat`.
 
 **The element records.** `G_MISubtitleStruct` (§1b) is the line record of the subtitle and the
 mission-help vectors, `S_intro_line` (§1c) the line record of the intro-subtitle vector;
 `G_MIIntroSubtitlesWaiting` is `{uint id; int wait_ms}`, and both radar lists have stride 8: a pointer
-and an rgba.
+and an rgba. `S_radar_object` (§1d) is the element of the object list, `S_radar_car` (§1e) the
+element of the car list.
 
 ### 1a. `S_gmf_font` — one `.gmf` body
 
@@ -182,7 +183,7 @@ typedef struct S_gmf_font {                   // 0x101c bytes
     /* +0x10 */ float glyph_v_extent;         // [H] added to a glyph's v0 to give v1
     /* +0x14 */ float advance_overlap;        // [H] times the size, taken off every advance
     /* +0x18 */ float baseline;               // [H] subtracted from y, times the size
-    /* +0x1c */ uint8_t glyphs[256][0x10];    // [H] one record per character code
+    /* +0x1c */ uint8_t glyphs[256][16];      // [H] one record per character code
 } S_gmf_font;
 ```
 
@@ -219,6 +220,93 @@ typedef struct S_intro_line {                 // 0x1c bytes, the stride of the i
 `hud_intro_subtitles_add_intern` parses the text header `<wait_ms>,<duration_ms>,<x %>,<y %>,<C|R|other>~line~line`
 into one record per `~`-separated line, `x %` and `y %` of the 800 x 600 virtual screen.
 
+### 1d. `S_radar_object` — one radar object blip, `0x8` bytes
+
+```c
+typedef struct S_radar_object {              // 0x8 bytes, the stride of the radar object vector
+    /* +0x00 */ tDynamicCollObject *object;  // [H] the collision object the blip follows; the list's key
+    /* +0x04 */ uint32_t rgba;               // [H] the blip's vertex colour, alpha forced to 0xff
+} S_radar_object;
+```
+
+`hud_radar_add_object_with_color` sets the colour of an object that is in the list and appends it
+otherwise; `hud_radar_remove_object` erases by shifting the later elements down. The trams are the
+only objects measured in the list (§7b).
+
+### 1e. `S_radar_car` — one radar car blip, `0x8` bytes
+
+```c
+typedef struct S_radar_car {                 // 0x8 bytes, the stride of the radar car vector
+    /* +0x00 */ C_car *car;                  // [H] the car the blip follows; the list's key
+    /* +0x04 */ uint32_t rgba;               // [H] the blip's vertex colour, alpha forced to 0xff
+} S_radar_car;
+```
+
+`hud_radar_add_car_with_color` and `hud_radar_remove_car` keep the list the same way as the object
+pair (§1d); `hud_render_all` sizes each car's rectangle with `vehicle_get_size`.
+
+### 1f. `G_NeedleDef` — one needle or stopwatch-hand definition, `0x2c` bytes
+
+```c
+typedef struct G_NeedleDef {                 // 44 bytes, static .data, 0x2c apart
+    /* +0x00 */ float start_angle;          // [H] radians at value_min
+    /* +0x04 */ float sweep;                // [H] radians from value_min to value_min + value_range
+    /* +0x08 */ float value_min;            // [H] the value at start_angle
+    /* +0x0c */ float value_range;          // [H] the value span; the fraction is clamped to 0..1
+    /* +0x10 */ float pivot_x;              // [H] pivot from the dial origin, unscaled pixels
+    /* +0x14 */ float pivot_y;              // [H] pivot from the dial origin, unscaled pixels
+    /* +0x18 */ float tip_length;           // [H] tip distance from the pivot along the needle
+    /* +0x1c */ float tail_length;          // [H] tail distance from the pivot (negative)
+    /* +0x20 */ float tip_half_width;       // [H] half-width at the tip
+    /* +0x24 */ float tail_half_width;      // [H] half-width at the tail
+    /* +0x28 */ uint32_t colour;            // [H] ARGB of all six vertices
+} G_NeedleDef;
+```
+
+Six instances: `g_speedo_needle_def_speed` (`0x0064cce8`), `_rpm`, `_fuel` and
+`g_hud_timer_hand_def_minute` (`0x0064cd6c`), `_hour`, `_second`. The needle angle is
+`start_angle + clamp((value - value_min) / value_range, 0, 1) * sweep`.
+
+### 1g. `G_NeedleValue` — one needle's value and its rotated quad, `0x24` bytes
+
+```c
+typedef struct G_NeedleValue {               // 36 bytes, embedded in G_IndicatorsClass
+    /* +0x00 */ float value;                // [H] the displayed value
+    /* +0x04 */ S_vector2 corners[4];       // [H] tail-, tip-, tail+, tip+ in screen pixels (§2g)
+} G_NeedleValue;
+```
+
+### 1h. `TLVERTEX` — one pre-transformed Direct3D vertex, `0x20` bytes
+
+```c
+typedef struct TLVERTEX {                    // 32 bytes, the D3D TLVERTEX record
+    /* +0x00 */ float sx;                   // [H] screen x
+    /* +0x04 */ float sy;                   // [H] screen y
+    /* +0x08 */ float sz;                   // [H] depth, 0.0 for HUD quads
+    /* +0x0c */ float rhw;                  // [H] reciprocal w, 1.0 for HUD quads
+    /* +0x10 */ uint32_t color;             // [H] diffuse ARGB
+    /* +0x14 */ uint32_t specular;          // [U] specular ARGB; not written by hud_build_needle_quad
+    /* +0x18 */ float tu;                   // [H] texture u
+    /* +0x1c */ float tv;                   // [H] texture v
+} TLVERTEX;
+```
+
+`hud_build_needle_quad` writes six of them (two triangles) per needle; the console's vertex
+buffer `g_console_vert_buffer` holds 1000 of the same record (`structs/console.md`).
+
+### 1i. `S_language_record` — one `tables\lang_<xx>.def` body, `0x238` bytes
+
+A project name. Two file-scope records hold the game's language and the Czech one; `hud_load_font` picks one of
+them by its first argument.
+
+```c
+typedef struct S_language_record {          // 0x238 bytes
+    /* +0x00 */ uint8_t  unread_00[40];     // [U] no reader
+    /* +0x28 */ char     font_suffix[16];   // [H] suffix of the font file names
+    /* +0x38 */ uint8_t  translation[512];  // [H] character table of the text functions
+} S_language_record;
+```
+
 ## 2. Field evidence
 
 Measured by a register-tag census of `.text` over the whole singleton (ECX on entry to a `hud_`
@@ -232,15 +320,15 @@ through a register cursor, so an offset search alone misses it.
 | +0x5000 | font_table_b | H | `hud_load_font` | `hud_text_draw_line`, `hud_text_find_line_break`, `hud_text_measure` | `dtaRead` from `tables\font%d_%s.gmf` |
 | +0x9070 | font_textures | H | `hud_destroy`, `hud_load_font` | `hud_destroy` | released and reloaded per slot |
 | +0x9080 | interface_sheet | H | `hud_create`, `hud_destroy` | `hud_create`, `hud_destroy`, `hud_draw_mouse_cursor`, `hud_render_all` | - |
-| +0x9084 | dial_texture | H | `hud_create`, `hud_destroy`, `hud_load_speedometer_odometer_texture` | `hud_destroy`, `hud_load_speedometer_odometer_texture`, `hud_render_all` | loaded by `hud_load_speedometer_odometer_texture` |
+| +0x9084 | dial_texture | H | `hud_create`, `hud_destroy`, `hud_load_speedometer_odometer_texture` | `hud_destroy`, `hud_load_speedometer_odometer_texture`, `hud_render_all` | loaded by `hud_load_speedometer_odometer_texture` through the out pointer of the engine's texture loader (`g_engine` slot `+0x04`), the call that fills `g_transmission_indicator_texture`; released through its table's slot 0 |
 | +0x9088 | numbers_texture | H | `hud_create`, `hud_destroy` | `hud_create`, `hud_destroy`, `hud_render_all` | - |
 | +0x908c | race_texture | H | `hud_create`, `hud_destroy` | `hud_create`, `hud_destroy`, `hud_render_all` | - |
-| +0x9090 | map_texture | H | `hud_create`, `hud_destroy`, `hud_game_done`, `hud_tick` | `hud_destroy`, `hud_game_done`, `hud_render_all`, `hud_tick` | bound by `hud_render_all` (texture slot `+0xc`, a 2-triangle strip) |
+| +0x9090 | map_texture | H | `hud_create`, `hud_destroy`, `hud_game_done`, `hud_tick` | `hud_destroy`, `hud_game_done`, `hud_render_all`, `hud_tick` | bound by `hud_render_all` (texture slot `+0xc`, a 2-triangle strip); loaded by `hud_tick` through the same texture loader as `dial_texture` |
 | +0x9094 | logoplay_texture | H | `hud_create`, `hud_destroy` | `hud_create`, `hud_destroy`, `hud_render_all` | - |
 | +0x9098 | sight_texture | H | `hud_create`, `hud_destroy` | `hud_create`, `hud_destroy`, `hud_render_all` | - |
 | +0x909c | racestart_texture | H | `hud_create`, `hud_destroy` | `hud_create`, `hud_destroy`, `hud_render_all` | - |
 | +0x90a0 | racewrong_texture | H | `hud_create`, `hud_destroy` | `hud_create`, `hud_destroy`, `hud_render_all` | - |
-| +0x90a4 | element_flags | H | `airplane_hud_damage_toggle`, `camera_begin_mode`, `camera_end_mode`, `engine_new_mission`, `entity_process_command`, `game_done`, `game_save_game_load`, `gui_menu_execute_modal`, `gui_notice_panel_present_once`, `hud_fade_set`, `hud_hide_element`, `hud_mission_help_add`, `hud_pop_element_flags`, `hud_push_blood_splat`, `hud_render_all`, `hud_reset_values`, `hud_set_element_flags`, `hud_set_race_banner_text`, `hud_set_race_start_flag`, `hud_show_element`, `hud_subtitles_add`, `hud_subtitles_add_from_record`, `hud_tick`, `hud_widescreen_fade_bars`, `human_ai`, `human_change_weapon_model`, `human_climb_out_of_car`, `human_dispatch_weapon_action_at_target`, `human_do_box_pick_up`, `human_do_change_weapon`, `human_do_climb`, `human_do_climb_in_car_lr`, `human_do_dead_body_pick_up`, `human_do_jump`, `human_do_play_anim`, `human_do_throw_grenade`, `human_drop_out_items`, `human_eject_out_of_car`, `human_hit`, `human_intern_from_car`, `human_intern_throw_self_from_car`, `human_intern_use_car`, `human_movement`, `human_put_in_vehicle_at_seat`, `human_save_game_load`, `human_update`, `human_use_actor`, `loadsave_init`, `player_ai`, `player_ai_car_fire`, `player_ai_drive`, `player_ai_walk`, `player_indicator_set_aimed`, `player_invalidate_car_damage_bar`, `player_lock_controls`, `player_show_car_damage_bar`, `player_try_use_car`, `police_manager_tick`, `race_winners_replay_begin`, `race_winners_replay_end`, `racing_activate_racers`, `racing_tick`, `recorder_end_sequence_and_restore_scene`, `recorder_load_replay_file` | `camera_begin_mode`, `camera_end_mode`, `camera_free_look_base`, `engine_new_mission`, `entity_process_command`, `game_save_game_load`, `game_save_game_save`, `gui_menu_execute_modal`, `gui_notice_panel_present_once`, `hud_element_is_visible`, `hud_fade_get_state`, `hud_fade_is_active`, `hud_fade_set`, `hud_hide_element`, `hud_mission_help_add`, `hud_pop_element_flags`, `hud_push_blood_splat`, `hud_push_element_flags`, `hud_render_all`, `hud_set_race_banner_text`, `hud_set_race_start_flag`, `hud_show_element`, `hud_subtitles_add`, `hud_subtitles_add_from_record`, `hud_tick`, `hud_widescreen_fade_bars`, `human_ai`, `human_change_weapon_model`, `human_climb_out_of_car`, `human_dispatch_weapon_action_at_target`, `human_do_box_pick_up`, `human_do_change_weapon`, `human_do_climb`, `human_do_dead_body_pick_up`, `human_do_jump`, `human_do_play_anim`, `human_do_throw_grenade`, `human_drop_out_items`, `human_hit`, `human_intern_throw_self_from_car`, `human_intern_use_car`, `human_movement`, `human_put_in_vehicle_at_seat`, `human_save_game_load`, `human_update`, `human_use_actor`, `pedestrian_manager_generate_passenger_for_taxi`, `player_ai`, `player_ai_car_fire`, `player_ai_drive`, `player_ai_walk`, `player_indicator_set_aimed`, `player_lock_controls`, `player_try_use_car`, `police_manager_tick`, `racing_activate_racers`, `racing_tick`, `recorder_end_sequence_and_restore_scene`, `recorder_load_replay_file` | `hud_show_element` / `hud_hide_element` set and clear single bits, `hud_element_is_visible` tests one, `hud_set_element_flags` overwrites it (`basic/artifacts/hud_elements.md` §4) |
+| +0x90a4 | element_flags | H | `airplane_hud_damage_toggle`, `camera_begin_mode`, `camera_end_mode`, `engine_new_mission`, `entity_process_command`, `game_done`, `game_save_game_load`, `gui_menu_execute_modal`, `gui_notice_panel_present_once`, `hud_fade_set`, `hud_hide_element`, `hud_mission_help_add`, `hud_pop_element_flags`, `hud_push_blood_splat`, `hud_render_all`, `hud_reset_values`, `hud_set_element_flags`, `hud_set_race_banner_text`, `hud_set_race_start_flag`, `hud_show_element`, `hud_subtitles_add`, `hud_subtitles_add_from_record`, `hud_tick`, `hud_widescreen_fade_bars`, `human_ai`, `human_change_weapon_model`, `human_leave_overturned_car`, `human_do_attack`, `human_set_carried_box`, `human_do_change_weapon`, `human_do_climb`, `human_climb_to_neighbour_seat`, `human_do_dead_body_pick_up`, `human_do_jump`, `human_do_play_anim`, `human_do_throw_grenade`, `human_drop_out_items`, `human_leave_car_at_front_or_rear`, `human_hit`, `human_intern_from_car`, `human_intern_throw_self_from_car`, `human_intern_use_car`, `human_movement`, `human_put_in_car_at_seat`, `human_save_game_load`, `human_update`, `human_use_actor`, `loadsave_init`, `player_ai`, `player_ai_car_fire`, `player_ai_drive`, `player_ai_walk`, `player_indicator_set_aimed`, `player_invalidate_car_damage_bar`, `player_lock_controls`, `player_show_car_damage_bar`, `player_start_car_break_in`, `police_manager_tick`, `race_winners_replay_begin`, `race_winners_replay_end`, `racing_activate_racers`, `racing_tick`, `recorder_end_sequence_and_restore_scene`, `recorder_load_replay_file` | `camera_begin_mode`, `camera_end_mode`, `camera_free_look_base`, `engine_new_mission`, `entity_process_command`, `game_save_game_load`, `game_save_game_save`, `gui_menu_execute_modal`, `gui_notice_panel_present_once`, `hud_element_is_visible`, `hud_fade_get_state`, `hud_fade_is_active`, `hud_fade_set`, `hud_hide_element`, `hud_mission_help_add`, `hud_pop_element_flags`, `hud_push_blood_splat`, `hud_push_element_flags`, `hud_render_all`, `hud_set_race_banner_text`, `hud_set_race_start_flag`, `hud_show_element`, `hud_subtitles_add`, `hud_subtitles_add_from_record`, `hud_tick`, `hud_widescreen_fade_bars`, `human_ai`, `human_change_weapon_model`, `human_leave_overturned_car`, `human_do_attack`, `human_set_carried_box`, `human_do_change_weapon`, `human_do_climb`, `human_do_dead_body_pick_up`, `human_do_jump`, `human_do_play_anim`, `human_do_throw_grenade`, `human_drop_out_items`, `human_hit`, `human_intern_throw_self_from_car`, `human_intern_use_car`, `human_movement`, `human_put_in_car_at_seat`, `human_save_game_load`, `human_update`, `human_use_actor`, `pedestrian_manager_generate_passenger_for_taxi`, `player_ai`, `player_ai_car_fire`, `player_ai_drive`, `player_ai_walk`, `player_indicator_set_aimed`, `player_lock_controls`, `player_start_car_break_in`, `police_manager_tick`, `racing_activate_racers`, `racing_tick`, `recorder_end_sequence_and_restore_scene`, `recorder_load_replay_file` | `hud_show_element` / `hud_hide_element` set and clear single bits, `hud_element_is_visible` tests one, `hud_set_element_flags` overwrites it (`basic/artifacts/hud_elements.md` §4) |
 | +0x90a8 | flags_stack_alloc | H | `hud_ctor` | `hud_push_element_flags` | - |
 | +0x90ac | flags_stack_begin | H | `hud_ctor` | `gui_notice_panel_present_once`, `hud_dtor`, `hud_pop_element_flags`, `hud_reset_values`, `race_winners_replay_end` | exists for the script language: both accessors have one caller, `program_process_command` |
 | +0x90b0 | flags_stack_end | H | `gui_notice_panel_present_once`, `hud_ctor`, `hud_pop_element_flags`, `hud_reset_values` | `gui_notice_panel_present_once`, `hud_dtor`, `hud_pop_element_flags`, `hud_push_element_flags`, `hud_reset_values`, `race_winners_replay_begin`, `race_winners_replay_end` | - |
@@ -288,7 +376,7 @@ through a register cursor, so an offset search alone misses it.
 | +0x9270 | compass_frame | H | `hud_compass_set_destination_frame`, `hud_reset_values` | `hud_render_all` | - |
 | +0x9274 | console_text | H | `hud_console_push_message` | `hud_render_all` | five slots of 0x40 characters: the modulus in `hud_console_push_message` |
 | +0x93b4 | console_color | H | `hud_console_push_message` | `hud_render_all` | - |
-| +0x93c8 | console_ttl | H | `hud_console_push_message`, `hud_tick` | `hud_tick` | - |
+| +0x93c8 | console_ttl | H | `hud_console_push_message`, `hud_tick` | `hud_tick`, `hud_render_all` | - |
 | +0x93dc | console_head | H | `hud_console_push_message`, `hud_reset_values`, `hud_tick` | `hud_console_push_message`, `hud_render_all`, `hud_tick` | - |
 | +0x93e0 | console_count | H | `hud_console_clear`, `hud_console_push_message`, `hud_reset_values`, `hud_tick` | `hud_console_push_message`, `hud_render_all`, `hud_tick` | - |
 | +0x93e4 | subtitles_alloc | H | `hud_ctor` | `hud_render_all`, `hud_subtitles_add`, `hud_subtitles_add_from_record` | - |
@@ -323,7 +411,7 @@ through a register cursor, so an offset search alone misses it.
 | +0x947c | tint_alpha | H | `hud_reset_values`, `hud_set_screen_tint` | `hud_render_all` | set only by `hud_set_screen_tint`, from the PC-only `.tck` replay recorder |
 | +0x9480 | tint_rgb | H | `hud_set_screen_tint` | `hud_render_all` | - |
 | +0x9484 | overlay_texture_name | H | `hud_reset_values`, `hud_set_overlay_texture` | `hud_set_overlay_texture` | - |
-| +0x9488 | overlay_texture | H | `hud_reset_values` | `hud_render_all`, `hud_set_overlay_texture` | - |
+| +0x9488 | overlay_texture | H | `hud_reset_values` | `hud_render_all`, `hud_set_overlay_texture` | `hud_set_overlay_texture` releases it through its table's slot 0 and loads the new one through the texture loader of `dial_texture` |
 | +0x948c | overlay_unmodulated | H | `hud_set_overlay_texture` | `hud_render_all` | clear: one quad, modulated |
 | +0x9490 | radar_cars_alloc | H | `hud_ctor` | `hud_radar_add_car_with_color` | - |
 | +0x9494 | radar_cars_begin | H | `hud_ctor`, `hud_dtor` | `hud_dtor`, `hud_radar_add_car_with_color`, `hud_radar_clear`, `hud_radar_remove_car`, `hud_render_all`, `hud_reset_values` | - |
@@ -356,6 +444,8 @@ through a register cursor, so an offset search alone misses it.
 | +0x96e4 | map_enabled | H | `hud_map_enable`, `hud_reset_values` | `hud_render_all`, `hud_tick` | - |
 | +0x96e8 | map_caption | H | `hud_map_enable`, `hud_reset_values` | `hud_render_all` | - |
 
+### 2a. `S_gmf_font`
+
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
 | +0x00 | unread_00 | U | `hud_load_font` (file) | - | no read body of the class loads it |
@@ -386,6 +476,64 @@ through a register cursor, so an offset search alone misses it.
 | +0x10 | text_end | H | `hud_intro_subtitles_add_centered`, `hud_intro_subtitles_add_intern` | `hud_render_all` | the next `~`, found by `strchr` |
 | +0x14 | time_left_s | H | `hud_intro_subtitles_add_centered`, `hud_intro_subtitles_add_intern`, `hud_tick` | `hud_tick` | `hud_tick` subtracts dt and erases the line below 0 |
 | +0x18 | age_s | M | `hud_intro_subtitles_add_centered`, `hud_intro_subtitles_add_intern`, `hud_tick` | `hud_render_all`, `hud_tick` | `hud_tick` adds dt; `hud_render_all` converts it with `__ftol` before the draw, and that use is not decoded |
+
+### 2d. `S_radar_object`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | object | H | `hud_radar_add_object_with_color`, `hud_radar_remove_object` | `hud_radar_add_object_with_color`, `hud_radar_remove_object`, `hud_render_all` | both list methods compare it with their argument; `hud_render_all` reads the object's `world` matrix at `+0x3c` (`structs/collision_records.md`) |
+| +0x04 | rgba | H | `hud_radar_add_object_with_color`, `hud_radar_remove_object` | `hud_render_all` | stored as `color \| 0xff000000`; `hud_render_all` copies it into the diffuse of the blip quad's four vertices |
+
+### 2e. `S_radar_car`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | car | H | `hud_radar_add_car_with_color`, `hud_radar_remove_car` | `hud_radar_add_car_with_color`, `hud_radar_remove_car`, `hud_render_all` | both list methods compare it with their argument; `hud_render_all` passes the car's `C_Vehicle` part (`+0x70`) to `vehicle_get_pivot_pos` and `vehicle_get_size` |
+| +0x04 | rgba | H | `hud_radar_add_car_with_color`, `hud_radar_remove_car` | `hud_render_all` | stored as `color \| 0xff000000`; `hud_render_all` copies it into the diffuse of the blip's eight vertices |
+
+### 2f. `G_NeedleDef`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | start_angle | H | - | `hud_build_needle_quad` | speed needle 3.613 |
+| +0x04 | sweep | H | - | `hud_build_needle_quad` | speed needle 5.341, so the scale spans 306 degrees |
+| +0x08 | value_min | H | - | `hud_build_needle_quad` | 0 for all three needles |
+| +0x0c | value_range | H | - | `hud_build_needle_quad` | speed needle 240 (km/h), RPM and fuel 1 |
+| +0x10 | pivot_x | H | - | `hud_build_needle_quad` | speed needle 90.5; scaled by `needle_scale_x` and added to the origin |
+| +0x14 | pivot_y | H | - | `hud_build_needle_quad` | speed needle 91.5; scaled by `needle_scale_y` |
+| +0x18 | tip_length | H | - | `hud_build_needle_quad` | speed needle 80; multiplies the sine for x and the negated cosine for y |
+| +0x1c | tail_length | H | - | `hud_build_needle_quad` | speed needle -10 |
+| +0x20 | tip_half_width | H | - | `hud_build_needle_quad` | speed needle 0.9; multiplies the cosine for x and the sine for y |
+| +0x24 | tail_half_width | H | - | `hud_build_needle_quad` | speed needle 1.8 |
+| +0x28 | colour | H | - | `hud_build_needle_quad` | `0xff74130d` in the three needles; copied into `TLVERTEX.color` of all six vertices |
+
+### 2g. `G_NeedleValue`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | value | H | `hud_speedometer_set_values`, `hud_tick`, `hud_timer_set_time` | `hud_build_needle_quad`, `hud_speedometer_set_values` | the setter stores `speed * 3.6` and rebuilds the quad only when the value changed; `hud_timer_set_time` seeds -1.0 |
+| +0x04 | corners | H | `hud_build_needle_quad` | `hud_build_needle_quad` | the corners (tail, -w), (tip, -w), (tail, +w), (tip, +w) at `+0x04`, `+0x0c`, `+0x14`, `+0x1c`; copied into the six vertices in the order 0, 1, 2, 3, 2, 1 |
+
+### 2h. `TLVERTEX`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | sx | H | `hud_build_needle_quad`, `hud_radar_set_left_edge`, `hud_radar_set_right_edge`, `hud_render_all`, `gui_draw_rect_filled`, `gui_draw_rect_filled_partial`, `gui_draw_rect_gradient_h`, `gui_draw_rect_gradient_v`, `gui_draw_rect_outline`, `gui_draw_triangle_dir`, `hud_draw_mouse_cursor`, `gui_draw_line`, `gui_draw_rect_double_bevel`, `hud_text_draw_line`, `hud_text_draw_line_alt_font` | `gui_draw_rect_filled`, `gui_draw_rect_filled_partial`, `gui_draw_rect_gradient_h`, `gui_draw_rect_gradient_v`, `gui_draw_rect_outline`, `hud_draw_mouse_cursor`, `gui_draw_rect_double_bevel` | a vertex's screen x |
+| +0x04 | sy | H | `hud_build_needle_quad`, `hud_radar_set_left_edge`, `hud_radar_set_right_edge`, `hud_render_all`, `gui_draw_rect_filled`, `gui_draw_rect_filled_partial`, `gui_draw_rect_gradient_h`, `gui_draw_rect_gradient_v`, `gui_draw_rect_outline`, `gui_draw_triangle_dir`, `hud_draw_mouse_cursor`, `gui_draw_line`, `gui_draw_rect_double_bevel`, `hud_text_draw_line`, `hud_text_draw_line_alt_font` | `gui_draw_rect_filled`, `gui_draw_rect_filled_partial`, `gui_draw_rect_gradient_h`, `gui_draw_rect_gradient_v`, `gui_draw_rect_outline`, `hud_draw_mouse_cursor`, `gui_draw_rect_double_bevel` | a vertex's screen y |
+| +0x08 | sz | H | `hud_build_needle_quad`, `hud_radar_set_left_edge`, `hud_radar_set_right_edge`, `gui_draw_rect_filled`, `gui_draw_rect_filled_partial`, `gui_draw_rect_gradient_h`, `gui_draw_rect_gradient_v`, `gui_draw_rect_outline`, `gui_draw_triangle_dir`, `hud_draw_mouse_cursor`, `hud_render_all`, `gui_draw_line`, `gui_draw_rect_double_bevel`, `hud_text_draw_line`, `hud_text_draw_line_alt_font` | - | 0.0 |
+| +0x0c | rhw | H | `hud_build_needle_quad`, `hud_radar_set_left_edge`, `hud_radar_set_right_edge`, `gui_draw_rect_filled`, `gui_draw_rect_filled_partial`, `gui_draw_rect_gradient_h`, `gui_draw_rect_gradient_v`, `gui_draw_rect_outline`, `gui_draw_triangle_dir`, `hud_draw_mouse_cursor`, `hud_render_all`, `gui_draw_line`, `gui_draw_rect_double_bevel`, `hud_text_draw_line`, `hud_text_draw_line_alt_font` | - | 1.0 |
+| +0x10 | color | H | `hud_build_needle_quad`, `hud_radar_set_left_edge`, `hud_radar_set_right_edge`, `gui_draw_rect_filled`, `gui_draw_rect_filled_partial`, `gui_draw_rect_gradient_h`, `gui_draw_rect_gradient_v`, `gui_draw_rect_outline`, `gui_draw_triangle_dir`, `hud_draw_mouse_cursor`, `hud_render_all`, `gui_draw_line`, `gui_draw_rect_double_bevel`, `hud_text_draw_line`, `hud_text_draw_line_alt_font` | `hud_render_all`, `gui_draw_rect_double_bevel` | `G_NeedleDef.colour` |
+| +0x14 | specular | U | - | - | the D3D record's specular slot; this code leaves it as it was |
+| +0x18 | tu | H | `hud_build_needle_quad`, `hud_radar_set_left_edge`, `hud_radar_set_right_edge`, `gui_draw_rect_filled`, `gui_draw_rect_filled_partial`, `gui_draw_rect_gradient_h`, `gui_draw_rect_gradient_v`, `gui_draw_rect_outline`, `gui_draw_triangle_dir`, `hud_draw_mouse_cursor`, `hud_render_all`, `gui_draw_line`, `gui_draw_rect_double_bevel`, `hud_text_draw_line`, `hud_text_draw_line_alt_font` | `hud_render_all` | 0 or 1 per corner |
+| +0x1c | tv | H | `hud_build_needle_quad`, `hud_radar_set_left_edge`, `hud_radar_set_right_edge`, `gui_draw_rect_filled`, `gui_draw_rect_filled_partial`, `gui_draw_rect_gradient_h`, `gui_draw_rect_gradient_v`, `gui_draw_rect_outline`, `gui_draw_triangle_dir`, `hud_draw_mouse_cursor`, `hud_render_all`, `gui_draw_line`, `gui_draw_rect_double_bevel`, `hud_text_draw_line`, `hud_text_draw_line_alt_font` | `hud_render_all` | 0 or 1 per corner |
+
+### 2i. `S_language_record`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | unread_00 | U | `hud_language_select` (file read), `hud_ctor` (zeroed) | - | - |
+| +0x28 | font_suffix | H | `hud_language_select` (file read), `hud_ctor` (zeroed) | `hud_load_font` | `font<i><suffix>.tga` and `tables\font<i><suffix>.gmf` |
+| +0x38 | translation | H | `hud_language_select` (file read), `hud_ctor` (zeroed) | `hud_load_font` | its address goes into the font's table slot; the text functions index it by character |
 
 ## 3. Method family
 
@@ -438,7 +586,7 @@ row have status `-`: PC-only members, the unit's static-init rows, and its helpe
 | 0x00549630 | `hud_timer_set_interval` | `TimerSetInterval__17G_IndicatorsClassFUi` | 0x0029fb50 | CONFIRMED | stopwatch interval (s) + derived hand angles |
 | 0x005496e0 | `hud_timer_get_time` | `TimerGetTime__17G_IndicatorsClassFPUiPUiPUi` | 0x0029fc90 | CONFIRMED | read h/m/s back out |
 | 0x00549710 | `hud_timer_get_interval` | `TimerGetInterval__17G_IndicatorsClassFPUi` | 0x0029fcb0 | CONFIRMED | read the interval back out |
-| 0x00549770 | `hud_build_needle_quad` | `_SpocitejRafiku2__17G_IndicatorsClassFP12G_RafickaDefP14G_RafickaValueR9S_vector2P8TLVERTEX` | 0x0029fce0 | CONFIRMED | rotate one needle -> 4-corner quad; types `G_RafickaDef`/`G_RafickaValue` |
+| 0x00549770 | `hud_build_needle_quad` | `_SpocitejRafiku2__17G_IndicatorsClassFP12G_RafickaDefP14G_RafickaValueR9S_vector2P8TLVERTEX` | 0x0029fce0 | CONFIRMED | rotate one needle -> 4-corner quad; types `G_NeedleDef` / `G_NeedleValue` (§1f, §1g) |
 | 0x00549a80 | `hud_build_indicator_icon_quads` | `_PridejWingPodklad__17G_IndicatorsClassFP8TLVERTEXPUiUiUi` | 0x002a01a0 | CONFIRMED | wingman/health icon backing quad |
 | 0x00549bc0 | `hud_build_ammo_icon_quads` | `_PridejAmmoPodklad__17G_IndicatorsClassFP8TLVERTEXPUi` | 0x002a0340 | CONFIRMED | ammo icon quad |
 | 0x00549cb0 | `hud_build_indicator_value_digits` | `_PridejWingLives__17G_IndicatorsClassFP8TLVERTEXPUiUiUi` | 0x002a0450 | CONFIRMED | indicator value digits |
@@ -731,6 +879,13 @@ ages the lifetimes at `+0x4b6c` and decrements the count `+0x4b94`, and `DrawAll
 under bit `0x2000000` with `2blood.bmp`, held in the PS2 global `textureCrew`. Nothing on the PS2
 increments `+0x4b94`, and `Hit__7C_human` has no call at the position where `human_hit` pushes a
 splat.
+
+### 7d. Type names
+
+`G_NeedleDef` and `G_NeedleValue` are the PS2 `G_RafickaDef` and `G_RafickaValue`; the Czech word in
+the developers' names means the hand of a dial. The PS2 symbol of `hud_build_needle_quad`,
+`_SpocitejRafiku2__17G_IndicatorsClassFP12G_RafickaDefP14G_RafickaValueR9S_vector2P8TLVERTEX`,
+names all three parameter types.
 
 ## 8. Related
 

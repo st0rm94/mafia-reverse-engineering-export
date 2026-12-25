@@ -1,6 +1,6 @@
 # `C_PhThing` — the physics-body base ("**Ph**ysical **Thing**")
 
-**Created** 2026-08-05 17:00 +0200 · **Modified** 2026-11-02 17:43 +0100
+**Created** 2026-08-05 17:00 +0200 · **Modified** 2026-12-25 19:42 +0100
 
 The shared rigid-body base behind everything in the game that falls, rolls, tumbles and collides
 on its own: dropped car parts, crash debris, boxes, dropped weapons and scripted physics props. The
@@ -31,28 +31,28 @@ world position, `+0x30` forward axis (the world matrix's third row), `+0x68` the
 `physical_object_update` tests before a state message (`structs/actor.md`).
 
 ```c
-typedef struct C_PhThing {                       // 0x3b0 bytes; extends C_actor
+typedef struct C_PhThing {                       // : C_actor, 0x3b0 bytes
     /* +0x070 */ uint32_t body_type;             // [H] 1 = wheel, 2 = box, 0 = not configured
     /* +0x074 */ uint8_t  probe_all_points;      // [H] box: test every probe point this step
     /* +0x075 */ uint8_t  reset_rest_on_wake;    // [H] waking zeroes the two rest timers
     /* +0x076 */ uint8_t  full_inertia;          // [H] 1 = full world tensor +0x1a0, 0 = diagonal
     /* +0x077 */ uint8_t  box_configured;        // [H] physical_object_init_box has run
-    /* +0x078 */ float    local_centre[3];       // [H] bounding-box centre in body space
-    /* +0x084 */ float    world_centre[3];       // [H] centre of mass in world space
-    /* +0x090 */ float    rest_test_pos[3];      // [H] position latched for the "has it moved?" test
+    /* +0x078 */ S_vector local_centre;          // [H] bounding-box centre in body space
+    /* +0x084 */ S_vector world_centre;          // [H] centre of mass in world space
+    /* +0x090 */ S_vector rest_test_pos;         // [H] position latched for the "has it moved?" test
     /* +0x09c */ uint32_t motion_age_ms;         // [H] ms since the last significant motion
-    /* +0x0a0 */ float    axis_x[3];             // [H] world matrix row 0
-    /* +0x0ac */ float    axis_y[3];             // [H] world matrix row 1 (row 2 is C_actor +0x30)
+    /* +0x0a0 */ S_vector axis_x;                // [H] world matrix row 0
+    /* +0x0ac */ S_vector axis_y;                // [H] world matrix row 1 (row 2 is C_actor +0x30)
     /* +0x0b8 */ tDynamicCollObject coll;        // [H] 0x48 bytes, the body's collision proxy
-    /* +0x100 */ float    ground_normal[3];      // [H] normal of the last ground contact, (0,1,0) idle
+    /* +0x100 */ S_vector ground_normal;         // [H] normal of the last ground contact, (0,1,0) idle
     /* +0x10c */ S_matrix world_matrix;          // [H] copy of the frame's world matrix
     /* +0x14c */ S_matrix world_matrix_inv;      // [H] its inverse
     /* +0x18c */ float    max_substep_s;         // [H] longest integration sub-step, 0.028 s
     /* +0x190 */ float    mass;                  // [H] the body's mass, descriptor +0x00
-    /* +0x194 */ float    inv_inertia_diag[3];   // [H] body-space inverse inertia, diagonal form
+    /* +0x194 */ S_vector inv_inertia_diag;      // [H] body-space inverse inertia, diagonal form
     /* +0x1a0 */ S_matrix inv_inertia_world;     // [H] world-space inverse inertia tensor
-    /* +0x1e0 */ float    linear_velocity[3];    // [H] the body's linear velocity
-    /* +0x1ec */ float    angular_velocity[3];   // [H] the body's angular velocity
+    /* +0x1e0 */ S_vector linear_velocity;       // [H] the body's linear velocity
+    /* +0x1ec */ S_vector angular_velocity;      // [H] the body's angular velocity
     /* +0x1f8 */ float    friction;              // [H] descriptor friction coefficient
     /* +0x1fc */ float    restitution_factor;    // [H] 1 + restitution: 1.05 wheel, 1.01 box
     /* +0x200 */ float    contact_skin;          // [H] contact distance: 0.03 wheel, 0.04 box
@@ -63,17 +63,17 @@ typedef struct C_PhThing {                       // 0x3b0 bytes; extends C_actor
     /* +0x21c */ float    wheel_width;           // [H] S_THING_WHEEL +0x04
     /* +0x220 */ float    wheel_radius;          // [H] S_THING_WHEEL +0x00
     /* +0x224 */ float    wheel_damping;         // [H] S_THING_WHEEL +0x1c
-    /* +0x228 */ float    probe_point[14][3];    // [H] box: 8 corners + 6 face centres, body space
+    /* +0x228 */ float   probe_point[14][3];     // [H] box: 8 corners + 6 face centres, body space
     /* +0x2d0 */ uint16_t probe_contact_mask;    // [H] bit i = probe point i touched this step
     /* +0x2d4 */ float    contact_force;         // [H] wheel: (skin - gap) * stiffness
-    /* +0x2d8 */ float    contact_point[3];      // [H] wheel: world contact point
+    /* +0x2d8 */ S_vector contact_point;         // [H] wheel: world contact point
     /* +0x2e4 */ float    contact_gap;           // [H] distance of the contact above the ground
     /* +0x2e8 */ uint32_t unused_2e8;            // [U] no access; no reader (.text scan)
     /* +0x2ec */ float    rest_lifetime_s;       // [H] time spent nearly at rest
     /* +0x2f0 */ float    rest_lifetime_limit_s; // [H] 0.6 s by default
     /* +0x2f4 */ float    frame_clamp_ratio;     // [H] 83.0 / frame ms, 1.0 when idle
     /* +0x2f8 */ I3D_sound *impact_sound;        // [H] the impact sound object
-    /* +0x2fc */ float    hit_pos[3];            // [H] position of the strongest hit this frame
+    /* +0x2fc */ S_vector hit_pos;               // [H] position of the strongest hit this frame
     /* +0x308 */ int32_t  impact_sound_column;   // [H] -1 = silent
     /* +0x30c */ int32_t  collision_material;    // [H] material an actor collision reports, -1 = none
     /* +0x310 */ uint16_t probe_material[14];    // [H] surface material under each probe point
@@ -83,11 +83,11 @@ typedef struct C_PhThing {                       // 0x3b0 bytes; extends C_actor
     /* +0x338 */ uint8_t  impact_sound_may_restart; // [H] a playing impact sound may be restarted
     /* +0x33c */ uint8_t  riders_alloc;          // [M] the riders vector's MSVC allocator byte; never read (.text scan)
     /* +0x340 */ std::vector<S_SURR_ACT> riders; // [H] {begin, end, cap}: actors standing on it
-    /* +0x34c */ float    net_pos[3];            // [H] last received / latched world position
-    /* +0x358 */ float    net_linear_velocity[3];  // [H] last received / latched linear velocity
-    /* +0x364 */ float    net_latched_ground_normal[3]; // [H] ground_normal when it was last reported
-    /* +0x370 */ float    net_correction_velocity[3]; // [H] derived on receive (§6a)
-    /* +0x37c */ float    net_angular_velocity[3]; // [H] last received / latched angular velocity
+    /* +0x34c */ S_vector net_pos;               // [H] last received / latched world position
+    /* +0x358 */ S_vector net_linear_velocity;     // [H] last received / latched linear velocity
+    /* +0x364 */ S_vector net_latched_ground_normal;    // [H] ground_normal when it was last reported
+    /* +0x370 */ S_vector net_correction_velocity;    // [H] derived on receive (§6a)
+    /* +0x37c */ S_vector net_angular_velocity;    // [H] last received / latched angular velocity
     /* +0x388 */ float    net_rotation[4];       // [H] last received / latched quaternion
     /* +0x398 */ uint32_t ms_since_state_msg;    // [H] time since the last state message
     /* +0x39c */ uint32_t state_msg_holdoff_ms;  // [H] hold-off before the next urgent message
@@ -149,6 +149,38 @@ Four walks agree on the layout: `physical_object_update` (TTL tick and expiry),
 `physical_object_update_rest_state` (count), `physical_object_remove_surrounding_actor`
 (swap-with-last) and `physical_object_move_box` (append, `ttl_ms` = 1000).
 
+### 1b. `S_THING_WHEEL` — the wheel-shape descriptor, 0x20 bytes
+
+```c
+typedef struct S_THING_WHEEL {   // 0x20 bytes
+    /* +0x00 */ float    radius;    // [H] copied to wheel_radius
+    /* +0x04 */ float    width;     // [H] copied to wheel_width
+    /* +0x08 */ float    mass;      // [H] copied to mass
+    /* +0x0c */ S_vector velocity;  // [H] copied to linear_velocity; below 1e-05 squared the body starts asleep
+    /* +0x18 */ float    friction;  // [H] copied to friction
+    /* +0x1c */ float    damping;   // [H] copied to wheel_damping
+} S_THING_WHEEL;
+```
+
+### 1c. `S_THING_BOX` — the box-shape descriptor, 0x14 bytes
+
+```c
+typedef struct S_THING_BOX {     // 0x14 bytes
+    /* +0x00 */ float    mass;      // [H] copied to mass
+    /* +0x04 */ S_vector velocity;  // [H] copied to linear_velocity; below 1e-05 squared the body starts asleep
+    /* +0x10 */ float    friction;  // [H] copied to friction
+} S_THING_BOX;
+```
+
+Every caller builds the descriptor on its stack and passes its address to `physical_object_init_wheel` /
+`physical_object_init_box`, which copy it into the body and derive the rest (§1). The car's drop-out paths
+build theirs in `car_prepare_wheel_dropout` and `car_prepare_body_part_dropout` and pass them through
+`car_drop_out_part`; the panel descriptor carries one more dword after the `S_THING_BOX` head, which
+`dropout_init_box` stores into the drop-out's `part_kind` (`structs/dropout.md`). A remote machine
+initialises a dropped wheel from the descriptor copy carried by the part-dropout message
+(`structs/net_event_msg.md` §1m), in `car_apply_net_event_msg`. `box_new.md` §4 maps `C_box_new`'s
+fields onto both descriptors.
+
 ## 2. Field evidence
 
 Measured by a census of every `this+N` access in the `physical_object_*` functions, by body reads
@@ -162,22 +194,22 @@ vector), and by a census of the five subclasses' accesses to the band.
 | +0x075 | reset_rest_on_wake | H | `physical_object_game_init`, `physical_object_on_act_state_changed` (1), `physical_object_update_rest_state` (0 while riders hold the body awake) | `physical_object_on_act_state_changed` | when set, waking zeroes `rest_lifetime_s` and `motion_age_ms` |
 | +0x076 | full_inertia | H | `physical_object_ctor` (0), `physical_object_init_wheel` (0), `physical_object_init_box`, `physical_object_save_game_load` | `physical_object_game_init`, `physical_object_move_box`, `physical_object_on_collision`, `physical_object_get_contact_terms`, `physical_object_apply_impulse_at_point`, `physical_object_save_game_save`, `physical_object_net_restart_local_sim` | selects between the two contact solvers (§7c) |
 | +0x077 | box_configured | H | `physical_object_ctor` (0), `physical_object_init_box` (1) | `physical_object_move_box`, `physical_object_integrate_transform` | - |
-| +0x078 | local_centre | H | `physical_object_ctor` (0), `physical_object_init_box`, `physical_object_save_game_load` | `physical_object_game_init`, `physical_object_refresh_world_transform`, `physical_object_save_game_save` | transformed into `world_centre` on every refresh |
-| +0x084 | world_centre | H | `physical_object_game_init`, `physical_object_refresh_world_transform`, `physical_object_move_wheel`, `physical_object_move_box`, `physical_object_save_game_load`, `physical_object_net_restart_local_sim` | `physical_object_move_box`, `physical_object_integrate_transform`, `physical_object_accumulate_contact_impulse_diag`, `physical_object_accumulate_contact_impulse_matrix`, `physical_object_on_collision`, `physical_object_hit`, `physical_object_get_contact_terms`, `physical_object_apply_impulse_at_point` | the origin every contact arm is measured from |
-| +0x090 | rest_test_pos | H | `physical_object_game_init`, `physical_object_update` | `physical_object_update` | - |
+| +0x078 | local_centre | H | `physical_object_ctor` (0), `physical_object_init_box`, `physical_object_save_game_load` | `physical_object_game_init`, `physical_object_refresh_world_transform`, `physical_object_save_game_save` | transformed into `world_centre` on every refresh. An `S_vector`: its address is the vector operand of `S_vector::operator*` (the body-to-world transform) in `physical_object_game_init`, `physical_object_refresh_world_transform` and `physical_object_move_box` |
+| +0x084 | world_centre | H | `physical_object_game_init`, `physical_object_refresh_world_transform`, `physical_object_move_wheel`, `physical_object_move_box`, `physical_object_save_game_load`, `physical_object_net_restart_local_sim` | `physical_object_move_box`, `physical_object_integrate_transform`, `physical_object_accumulate_contact_impulse_diag`, `physical_object_accumulate_contact_impulse_matrix`, `physical_object_on_collision`, `physical_object_hit`, `physical_object_get_contact_terms`, `physical_object_apply_impulse_at_point` | the origin every contact arm is measured from. An `S_vector`: `physical_object_move_box` copies `cached_world_pos` (`C_actor+0x24`) into it whole |
+| +0x090 | rest_test_pos | H | `physical_object_game_init`, `physical_object_update` | `physical_object_update` | An `S_vector`: `physical_object_game_init` copies `cached_world_pos` (`C_actor+0x24`) into it whole |
 | +0x09c | motion_age_ms | H | `physical_object_game_init`, `physical_object_update_rest_state` (0; `0xfa1` while riders hold it), `physical_object_update`, `physical_object_on_act_state_changed`, `physical_object_on_collision`, `physical_object_hit`, `physical_object_apply_impulse_at_point`, `physical_object_net_restart_local_sim` | `physical_object_ai_tick`, `physical_object_update` | the body sleeps at 4000 |
-| +0x0a0 | axis_x | H | `physical_object_init`, `physical_object_game_init`, `physical_object_refresh_world_transform`, `physical_object_move_wheel`, `physical_object_move_box`, `physical_object_save_game_load` | `physical_object_move_wheel` (the axle), `physical_object_move_box`, `physical_object_hit` | - |
-| +0x0ac | axis_y | H | the writers of `axis_x`, and `physical_object_integrate_transform` | `physical_object_move_wheel`, `physical_object_move_box`, `physical_object_integrate_transform`, `physical_object_hit` | - |
+| +0x0a0 | axis_x | H | `physical_object_init`, `physical_object_game_init`, `physical_object_refresh_world_transform`, `physical_object_move_wheel`, `physical_object_move_box`, `physical_object_save_game_load`, `physical_object_integrate_transform` | `physical_object_move_wheel` (the axle), `physical_object_move_box`, `physical_object_hit` | An `S_vector`: `physical_object_game_init` copies `world_matrix` row 0 into it whole, and `physical_object_integrate_transform` passes its address to `S_quat::Make` |
+| +0x0ac | axis_y | H | the writers of `axis_x`, and `physical_object_integrate_transform`, `physical_object_game_init`, `physical_object_init`, `physical_object_move_box`, `physical_object_move_wheel`, `physical_object_refresh_world_transform`, `physical_object_save_game_load` | `physical_object_move_wheel`, `physical_object_move_box`, `physical_object_integrate_transform`, `physical_object_hit` | An `S_vector`: `physical_object_game_init` copies `world_matrix` row 1 into it whole, and `physical_object_move_wheel` passes its address to `i3d_frame_set_direction` |
 | +0x0b8 | coll | H | `physical_object_ctor` (zeroed), `physical_object_game_init` (frame `+0xbc`, flags `+0xc0` = `0x800`, position), `physical_object_update`, `physical_object_save_game_load` (position) | `collision_dyn_set_next_owner` from `physical_object_game_done`, `physical_object_update`, `physical_object_move_wheel`, `physical_object_move_box`, `physical_object_save_game_load`, `physical_object_net_restart_local_sim` | the `tDynamicCollObject` the collision world tests against |
-| +0x100 | ground_normal | H | `physical_object_ctor` (0, 1, 0), `physical_object_move_wheel` (out-parameter of `collision_test_line_vertical_thunk`) | `physical_object_move_wheel`, `physical_object_move_box` | §1 |
-| +0x10c | world_matrix | H | `physical_object_refresh_world_transform` (copied from the frame), `physical_object_game_init` | `physical_object_refresh_world_transform`, `physical_object_game_init`, `physical_object_move_wheel` | rows 0 / 1 / 2 feed `axis_x`, `axis_y` and `C_actor` `+0x30` |
-| +0x14c | world_matrix_inv | H | `physical_object_refresh_world_transform`, `physical_object_game_init` | `physical_object_build_world_inertia_tensor` (from `physical_object_game_init`, `physical_object_move_box`, `physical_object_net_restart_local_sim`) | - |
+| +0x100 | ground_normal | H | `physical_object_ctor` (0, 1, 0), `physical_object_move_wheel` (out-parameter of `collision_test_line_vertical_thunk`) | `physical_object_move_wheel`, `physical_object_move_box` | §1. An `S_vector`: `physical_object_move_wheel` passes its address to `physical_object_accumulate_contact_impulse_diag` as an `S_vector *` |
+| +0x10c | world_matrix | H | `physical_object_refresh_world_transform` (copied from the frame), `physical_object_game_init` | `physical_object_refresh_world_transform`, `physical_object_game_init`, `physical_object_move_wheel`, `physical_object_get_contact_terms` (passed as the second matrix of `S_matrix::operator*=`) | rows 0 / 1 / 2 feed `axis_x`, `axis_y` and `C_actor` `+0x30` |
+| +0x14c | world_matrix_inv | H | `physical_object_refresh_world_transform`, `physical_object_game_init` | `physical_object_build_world_inertia_tensor` (from `physical_object_game_init`, `physical_object_move_box`, `physical_object_net_restart_local_sim`), `physical_object_integrate_transform` | - |
 | +0x18c | max_substep_s | H | `physical_object_ctor` (0.028), `physical_object_save_game_load` | `physical_object_ai_tick`, `physical_object_save_game_save` | - |
 | +0x190 | mass | H | `physical_object_init_wheel`, `physical_object_init_box` (descriptor `+0x00`), `physical_object_save_game_load` | every solver and both initialisers; `physical_object_update` (`mass * 0.4` impact threshold) | - |
-| +0x194 | inv_inertia_diag | H | `physical_object_init_wheel`, `physical_object_init_box`, `physical_object_save_game_load` | `physical_object_build_world_inertia_tensor`, `physical_object_move_wheel`, `physical_object_accumulate_contact_impulse_diag`, `physical_object_on_collision`, `physical_object_get_contact_terms`, `physical_object_apply_impulse_at_point`, `physical_object_save_game_save` | §1 |
+| +0x194 | inv_inertia_diag | H | `physical_object_init_wheel`, `physical_object_init_box`, `physical_object_save_game_load`, `thunk_physical_object_init_wheel` | `physical_object_build_world_inertia_tensor`, `physical_object_move_wheel`, `physical_object_accumulate_contact_impulse_diag`, `physical_object_on_collision`, `physical_object_get_contact_terms`, `physical_object_apply_impulse_at_point`, `physical_object_save_game_save` | §1. An `S_vector`: its address goes to `physical_object_build_world_inertia_tensor` from all three callsites |
 | +0x1a0 | inv_inertia_world | H | `physical_object_build_world_inertia_tensor` (its receiver is this field: `lea ecx,[ebp+0x1a0]` at all three callsites) | `physical_object_get_contact_terms`, `physical_object_accumulate_contact_impulse_matrix` | read only while `full_inertia` is set |
-| +0x1e0 | linear_velocity | H | `physical_object_ctor`, `physical_object_init_wheel`, `physical_object_init_box` (descriptor `+0x04`), `physical_object_update`, `physical_object_move_wheel`, `physical_object_move_box`, `physical_object_on_collision`, `physical_object_apply_impulse_at_point`, `physical_object_save_game_load`, `physical_object_net_restart_local_sim` | every solver, `physical_object_update_rest_state`, `physical_object_save_game_save`, `physical_object_post_state_net_event_msg`, `physical_object_net_snapshot_state` | below `1e-05` squared at init the body starts asleep |
-| +0x1ec | angular_velocity | H | `physical_object_ctor`, `physical_object_game_init`, `physical_object_update`, `physical_object_move_wheel`, `physical_object_on_collision`, `physical_object_apply_impulse_at_point`, `physical_object_save_game_load`, `physical_object_net_restart_local_sim` | every solver, `physical_object_save_game_save`, `physical_object_post_state_net_event_msg`, `physical_object_net_snapshot_state` | - |
+| +0x1e0 | linear_velocity | H | `physical_object_ctor`, `physical_object_init_wheel`, `physical_object_init_box` (descriptor `+0x04`), `physical_object_update`, `physical_object_move_wheel`, `physical_object_move_box`, `physical_object_on_collision`, `physical_object_apply_impulse_at_point`, `physical_object_save_game_load`, `physical_object_net_restart_local_sim`, `thunk_physical_object_init_wheel` | every solver, `physical_object_update_rest_state`, `physical_object_save_game_save`, `physical_object_post_state_net_event_msg`, `physical_object_net_snapshot_state` | below `1e-05` squared at init the body starts asleep. An `S_vector`: `physical_object_move_wheel` passes its address to `physical_object_accumulate_contact_impulse_diag` as an `S_vector *`; `physical_object_update` copies `net_linear_velocity` into it whole |
+| +0x1ec | angular_velocity | H | `physical_object_ctor`, `physical_object_game_init`, `physical_object_update`, `physical_object_move_wheel`, `physical_object_on_collision`, `physical_object_apply_impulse_at_point`, `physical_object_save_game_load`, `physical_object_net_restart_local_sim` | every solver, `physical_object_save_game_save`, `physical_object_post_state_net_event_msg`, `physical_object_net_snapshot_state` | An `S_vector`: `physical_object_move_wheel` passes its address to `physical_object_accumulate_contact_impulse_diag` as an `S_vector *` |
 | +0x1f8 | friction | H | `physical_object_init_wheel`, `physical_object_init_box` (descriptor `+0x10`), `physical_object_save_game_load` | `physical_object_move_wheel` (`-friction * mass * gravity`), both `physical_object_accumulate_contact_impulse_*` (tangential term), `physical_object_save_game_save` | `structs/box_new.md` §4 |
 | +0x1fc | restitution_factor | H | `physical_object_init_wheel` (1.05), `physical_object_init_box` (1.01), `physical_object_save_game_load` | both `physical_object_accumulate_contact_impulse_*`, `physical_object_save_game_save` | - |
 | +0x200 | contact_skin | H | `physical_object_init_wheel` (0.03), `physical_object_init_box` (0.04), `physical_object_save_game_load` | `physical_object_move_wheel` (the contact test and the contact-point offset), `physical_object_save_game_save` (twice: also in the slot the load restores into `contact_gap`) | §1 |
@@ -191,15 +223,15 @@ vector), and by a census of the five subclasses' accesses to the band.
 | +0x228 | probe_point | H | `physical_object_init_box` | `physical_object_move_box` (the backwards walk from `+0x2d0`) | §1 |
 | +0x2d0 | probe_contact_mask | H | `physical_object_move_box` | `physical_object_move_box` | §1 |
 | +0x2d4 | contact_force | H | `physical_object_game_init`, `physical_object_move_wheel`, `physical_object_save_game_load`, `physical_object_net_restart_local_sim` | `physical_object_move_wheel`, `physical_object_save_game_save` | - |
-| +0x2d8 | contact_point | H | the writers of `contact_force` | `physical_object_move_wheel`, `physical_object_save_game_save` | - |
+| +0x2d8 | contact_point | H | the writers of `contact_force`, `physical_object_game_init`, `physical_object_move_wheel`, `physical_object_net_restart_local_sim`, `physical_object_save_game_load` | `physical_object_move_wheel`, `physical_object_save_game_save` | An `S_vector`: `physical_object_move_wheel` copies its local contact vector into it whole and transforms it in place with `S_vector::operator*=` |
 | +0x2e4 | contact_gap | H | `physical_object_move_wheel`, `physical_object_move_box`, `physical_object_save_game_load` | `physical_object_move_wheel` | the save stores `contact_skin` in this field's slot |
 | +0x2e8 | unused_2e8 | U | - | - | no access in this family; its 17 `.text` hits are `this` of `C_dog`, `C_game`, `C_vehicle` |
 | +0x2ec | rest_lifetime_s | H | `physical_object_game_init`, `physical_object_update_rest_state`, `physical_object_update`, `physical_object_on_act_state_changed`, `physical_object_on_collision`, `physical_object_hit`, `physical_object_apply_impulse_at_point`, `physical_object_save_game_load`, `physical_object_net_restart_local_sim` | `physical_object_ai_tick`, `physical_object_update`, `physical_object_save_game_save` | - |
 | +0x2f0 | rest_lifetime_limit_s | H | `physical_object_game_init` (0.6), `physical_object_net_restart_local_sim` | `physical_object_update_rest_state`, `physical_object_ai_tick`, `physical_object_update` | - |
 | +0x2f4 | frame_clamp_ratio | H | `physical_object_game_init`, `physical_object_ai_tick` | `physical_object_post_state_net_event_msg` | - |
 | +0x2f8 | impact_sound | H | `physical_object_game_init` (through `g_i3d_driver` slot `0x4c`) | `physical_object_game_init`, `physical_object_game_done`, `physical_object_update` (`IsPlaying` `+0x54`, `SetOn` `+0x24`, `sound_table_construct_sound`) | - |
-| +0x2fc | hit_pos | H | both `physical_object_accumulate_contact_impulse_*`, `physical_object_on_collision` | `physical_object_update` | copied to the sound's position |
-| +0x308 | impact_sound_column | H | `physical_object_ctor` (−1), `crash_obj_init` (the `I` tag), `box_new_load_data` | `physical_object_update`, `box_new_save_data` | §1 |
+| +0x2fc | hit_pos | H | both `physical_object_accumulate_contact_impulse_*`, `physical_object_on_collision`, `physical_object_accumulate_contact_impulse_diag`, `physical_object_accumulate_contact_impulse_matrix` | `physical_object_update` | copied to the sound's position. An `S_vector`: `physical_object_accumulate_contact_impulse_diag` copies its `S_vector *` contact argument into it whole, and `physical_object_update` copies it whole into the sound's position |
+| +0x308 | impact_sound_column | H | `physical_object_ctor` (−1), `crash_obj_init` (the `I` tag), `box_new_load_data`, `human_drop_out_items` | `physical_object_update`, `box_new_save_data` | §1 |
 | +0x30c | collision_material | H | `physical_object_ctor` (−1), `box_new_load_data` | `physical_object_on_collision`, `box_new_save_data` | −1 = an actor collision records no hit |
 | +0x310 | probe_material | H | `physical_object_move_box` (per probe), `physical_object_move_wheel` (entry 0), `physical_object_on_collision` (entry 0) | `physical_object_update` | §1 |
 | +0x32c | hit_probe_index | H | `physical_object_game_init`, `physical_object_update` (0), both `physical_object_accumulate_contact_impulse_*`, `physical_object_on_collision` (0) | `physical_object_update` | - |
@@ -208,11 +240,11 @@ vector), and by a census of the five subclasses' accesses to the band.
 | +0x338 | impact_sound_may_restart | H | `physical_object_ctor` (= 1), `crash_obj_init` (the `T` tag), `box_new_load_data` | `physical_object_update`, `box_new_save_data` | §1 |
 | +0x33c | riders_alloc | M | `physical_object_ctor` | - | an empty allocator, never read (`.text` scan); `physical_object_move_box` takes this address as the vector object for `std_vector20_insert` |
 | +0x340 | riders | H | `physical_object_ctor`, `physical_object_dtor`, `physical_object_game_done`, `physical_object_update`, `physical_object_move_box`, `physical_object_remove_surrounding_actor` | `physical_object_update_rest_state`, `physical_object_update`, `physical_object_move_box`, `physical_object_remove_surrounding_actor` | §1a |
-| +0x34c | net_pos | H | `physical_object_net_snapshot_state`, `physical_object_apply_net_event_msg` | `physical_object_apply_net_event_msg`, `physical_object_net_apply_remote_state` | the 5.0-unit snap-back target (§6a) |
-| +0x358 | net_linear_velocity | H | `physical_object_init_wheel`, `physical_object_init_box` (remote body), `physical_object_apply_net_event_msg`, `physical_object_net_snapshot_state` | `physical_object_update`, `physical_object_net_restart_local_sim`, `physical_object_apply_net_event_msg`, `physical_object_net_apply_remote_state` | - |
-| +0x364 | net_latched_ground_normal | H | `physical_object_update`, `physical_object_net_snapshot_state` (= 0), `physical_object_move_wheel`, `physical_object_move_box` (= `ground_normal`) | `physical_object_move_wheel`, `physical_object_move_box` | a change of `ground_normal` raises `net_flags` bit `0x1` (§2a) |
-| +0x370 | net_correction_velocity | H | `physical_object_apply_net_event_msg`, `physical_object_net_snapshot_state`, `physical_object_net_apply_remote_state` | `physical_object_net_apply_remote_state` | §6a |
-| +0x37c | net_angular_velocity | H | `physical_object_apply_net_event_msg`, `physical_object_net_snapshot_state` | `physical_object_update`, `physical_object_net_restart_local_sim`, `physical_object_net_apply_remote_state` | - |
+| +0x34c | net_pos | H | `physical_object_net_snapshot_state`, `physical_object_apply_net_event_msg` | `physical_object_apply_net_event_msg`, `physical_object_net_apply_remote_state` | the 5.0-unit snap-back target (§6a). An `S_vector`: `physical_object_net_snapshot_state` copies the frame's position into it whole |
+| +0x358 | net_linear_velocity | H | `physical_object_init_wheel`, `physical_object_init_box` (remote body), `physical_object_apply_net_event_msg`, `physical_object_net_snapshot_state`, `thunk_physical_object_init_wheel` | `physical_object_update`, `physical_object_net_restart_local_sim`, `physical_object_apply_net_event_msg`, `physical_object_net_apply_remote_state` | An `S_vector`: `physical_object_update` copies it whole into `linear_velocity` |
+| +0x364 | net_latched_ground_normal | H | `physical_object_update`, `physical_object_net_snapshot_state` (= 0), `physical_object_move_wheel`, `physical_object_move_box` (= `ground_normal`) | `physical_object_move_wheel`, `physical_object_move_box` | a change of `ground_normal` raises `net_flags` bit `0x1` (§2a). An `S_vector`: `physical_object_move_box` copies `ground_normal` into it whole |
+| +0x370 | net_correction_velocity | H | `physical_object_apply_net_event_msg`, `physical_object_net_snapshot_state`, `physical_object_net_apply_remote_state`, `thunk_physical_object_net_apply_remote_state` | `physical_object_net_apply_remote_state` | §6a. An `S_vector`: `physical_object_net_apply_remote_state` scales it whole into one `vec3_set_xyz` vector |
+| +0x37c | net_angular_velocity | H | `physical_object_apply_net_event_msg`, `physical_object_net_snapshot_state` | `physical_object_update`, `physical_object_net_restart_local_sim`, `physical_object_net_apply_remote_state` | An `S_vector`: `physical_object_update` and `physical_object_net_restart_local_sim` copy it whole into `angular_velocity` |
 | +0x388 | net_rotation | H | `physical_object_apply_net_event_msg`, `physical_object_net_snapshot_state`, `physical_object_net_apply_remote_state` | `physical_object_update` | - |
 | +0x398 | ms_since_state_msg | H | `physical_object_update` (adds the frame time), `physical_object_post_state_net_event_msg` (0), `physical_object_net_snapshot_state` (0) | `physical_object_update` | a periodic message falls due once it exceeds the session update interval |
 | +0x39c | state_msg_holdoff_ms | H | `physical_object_update` (counts down; half the session interval after an urgent send), `physical_object_net_snapshot_state` | `physical_object_update` | - |
@@ -223,9 +255,28 @@ vector), and by a census of the five subclasses' accesses to the band.
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x00 | pos | H | `physical_object_move_box` (append) | `physical_object_update` | - |
+| +0x00 | pos | H | `physical_object_move_box` (append), `physical_object_remove_surrounding_actor` | `physical_object_update` | - |
 | +0x0c | actor | H | `physical_object_move_box` | `physical_object_update`, `physical_object_remove_surrounding_actor` | the removal key |
 | +0x10 | ttl_ms | H | `physical_object_move_box` (1000), `physical_object_update` (counts down) | `physical_object_update` | below 0 the entry is dropped |
+
+`S_THING_WHEEL`:
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | radius | H | `box_new_game_init`, `car_prepare_wheel_dropout` | `physical_object_init_wheel`, `thunk_physical_object_init_wheel` | on a remote machine `car_apply_net_event_msg` passes the part-dropout message's copy of the descriptor |
+| +0x04 | width | H | `box_new_game_init`, `car_prepare_wheel_dropout` | `physical_object_init_wheel`, `thunk_physical_object_init_wheel` | - |
+| +0x08 | mass | H | `box_new_game_init`, `car_prepare_wheel_dropout` | `physical_object_init_wheel`, `thunk_physical_object_init_wheel` | `car_prepare_wheel_dropout` stores 10.0 |
+| +0x0c | velocity | H | `box_new_game_init`, `car_prepare_wheel_dropout` | `physical_object_init_wheel`, `thunk_physical_object_init_wheel` | - |
+| +0x18 | friction | H | `box_new_game_init`, `car_prepare_wheel_dropout` | `physical_object_init_wheel`, `thunk_physical_object_init_wheel` | - |
+| +0x1c | damping | H | `box_new_game_init`, `car_prepare_wheel_dropout` | `physical_object_init_wheel`, `thunk_physical_object_init_wheel` | - |
+
+`S_THING_BOX`:
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | mass | H | `box_new_game_init`, `crash_obj_create_actor`, `dog_spawn_severed_head`, `human_drop_out_items`, `human_do_box_drop`, `human_free_hand`, `human_start_weapon_effect`, `pedestrian_drop_umbrella`, `program_process_command`, `car_prepare_body_part_dropout` | `physical_object_init_box` | - |
+| +0x04 | velocity | H | `box_new_game_init`, `crash_obj_create_actor`, `dog_spawn_severed_head`, `human_drop_out_items`, `human_do_box_drop`, `human_free_hand`, `human_start_weapon_effect`, `pedestrian_drop_umbrella`, `program_process_command`, `car_prepare_body_part_dropout` | `physical_object_init_box` | - |
+| +0x10 | friction | H | `box_new_game_init`, `crash_obj_create_actor`, `dog_spawn_severed_head`, `human_drop_out_items`, `human_do_box_drop`, `human_free_hand`, `human_start_weapon_effect`, `pedestrian_drop_umbrella`, `program_process_command`, `car_prepare_body_part_dropout` | `physical_object_init_box` | most callers store 0.45 |
 
 ### 2a. `net_flags` (`+0x3a0`) — bit map
 
@@ -325,7 +376,7 @@ The two dispatcher cases are byte-confirmed from the game's own keyword table
 in the Mafia Script Data Reference) always constructs a `C_public_physics` (`operator_new(0x3b0)`);
 none of the four arguments selects a class. It initialises the body through
 `physical_object_init_box` from an `S_THING_BOX` of mass `max(zz, 1.0)`, initial velocity
-`(0, -xx, 0)` and friction `0.45`, and when `yy` is non-zero applies a random impulse scaled by the
+`(0, -yy, 0)` and friction `0.45`, and when `xx` is non-zero applies a random impulse scaled by the
 mass.
 
 ## 5. The five subclasses — a closed set
@@ -379,7 +430,7 @@ correction = (remote_pos + peer_latency_ms * remote_vel * 0.001 - local_pos)
              / (session_update_interval_ms * 0.001)
 ```
 
-reading the latency from `net_session_get_peer_clock_ms` and the interval from
+reading the latency from `net_session_get_peer_latency_ms` and the interval from
 `net_session_game_settings_addr()+0x18`. `physical_object_net_apply_remote_state` then advances the
 body on `correction + remote_vel` while the message is fresh and on `remote_vel` alone once it is
 stale, snapping back to `net_pos` outright if the error ever exceeds **5.0** units.
@@ -513,7 +564,7 @@ of `physical_object_ai_tick`.
 - `structs/box.md` — the PC-only class that does the same job without this base.
 - `structs/bottle.md` §9a — the anchor of the `NetDirect` slot-15 role.
 - `structs/net_event_msg.md` — the type-`0x1b` message.
-- `structs/entity_kind.md` — the kind enum.
+- `basic/artifacts/actor_kind.md` — the kind enum.
 - `structs/i3d_frame.md` — `i3d_frame_set_direction`, the unit's foreign member.
 
 ## 9. Open items

@@ -1,9 +1,9 @@
 # `g_net_session` — the multiplayer session object
 
-**Created** 2026-08-16 18:02 +0200 · **Modified** 2026-11-17 10:40 +0100
+**Created** 2026-08-16 18:02 +0200 · **Modified** 2026-12-25 19:27 +0100
 
 A **712-byte heap singleton**, `operator_new(0x2c8)` in `engine_init`, destroyed by `engine_shutdown`, held in the global `g_net_session` (273 references in
-the annotated decomp). **It is not `C_game` and not a sub-object of one.** `C_game` is `*(g_act_mission+0x24)`, owned by `C_mission` (`structs/game.md`). The two are easy
+the decomp). **It is not `C_game` and not a sub-object of one.** `C_game` is `*(g_act_mission+0x24)`, owned by `C_mission` (`structs/game.md`). The two are easy
 to conflate because both have a meaningful `+0x204`: on `C_game` that is the current taxi-passenger candidate actor (`game_is_valid_taxi_passenger`), here it is the embedded local
 player record. Everything this object owns is networking.
 
@@ -30,9 +30,9 @@ typedef struct S_net_session {                    // 0x2c8 bytes, one heap insta
     /* +0x008 */ S_net_message **send_queue_end;  // [H] count = (end - begin) >> 2
     /* +0x00c */ S_net_message **send_queue_cap;  // [H] one past the allocation
     /* +0x010 */ uint8_t  grid_alloc;             // [H] the empty allocator of the position grid
-    /* +0x014 */ float  (*grid_begin)[3];         // [H] the position grid's points, stride 0xc
-    /* +0x018 */ float  (*grid_end)[3];           // [H] count = (end - begin) / 0xc
-    /* +0x01c */ float  (*grid_cap)[3];           // [H] one past the allocation
+    /* +0x014 */ S_vector *grid_begin;            // [H] the position grid's points, stride 0xc
+    /* +0x018 */ S_vector *grid_end;              // [H] count = (end - begin) / 0xc
+    /* +0x01c */ S_vector *grid_cap;              // [H] one past the allocation
     /* +0x020 */ C_console hidden_console;        // [H] 0x3c bytes; constructed and destroyed, never registered, so nothing draws it
     /* +0x05c */ C_console message_console;       // [H] 0x3c bytes; registered with flags 3, the on-screen message overlay
     /* +0x098 */ uint32_t frame_ms;               // [H] this frame's delta, stored by net_session_tick
@@ -111,12 +111,12 @@ round's final-positions array (`champ_circuit+0x0c`).
 
 ```c
 typedef struct S_net_settings {                   // 0x9c bytes; at session+0x110
-    /* +0x00 */ char     player_name[0x20];       // [H] when empty, net_session_init_provider copies in the active profile name
+    /* +0x00 */ char     player_name[32];         // [H] when empty, net_session_init_provider copies in the active profile name
     /* +0x20 */ uint32_t provider_type;           // [H] the connection-provider TYPE, 1 / 2 / 4
     /* +0x24 */ uint32_t provider_index;          // [H] the provider sub-selection
-    /* +0x28 */ char     ip_address[0x20];        // [H] the address field
-    /* +0x48 */ char     port[0x20];              // [H] the port field
-    /* +0x68 */ char     serial_port[0x20];       // [H] the serial port field
+    /* +0x28 */ char     ip_address[32];          // [H] the address field
+    /* +0x48 */ char     port[32];                // [H] the port field
+    /* +0x68 */ char     serial_port[32];         // [H] the serial port field
     /* +0x88 */ uint32_t com_port;                // [H] the COM port combo
     /* +0x8c */ uint32_t baud_rate;               // [H] the baud rate combo
     /* +0x90 */ uint32_t stop_bits;               // [H] the stop bits combo
@@ -159,7 +159,7 @@ The same `0x60`-byte record serves a peer and the local player: `operator_new(0x
 ```c
 typedef struct S_net_peer {                       // 0x60 bytes
     /* +0x00 */ uint32_t peer_id;                 // [H] net_session_find_peer_by_id compares it
-    /* +0x04 */ char     name[0x20];              // [H] the name the player typed
+    /* +0x04 */ char     name[32];                // [H] the name the player typed
     /* +0x24 */ uint32_t driver_model;            // [H] index into tables\playerindex.def; 0x3a by default
     /* +0x28 */ uint32_t mean_half_rtt;           // [H] the mean of the sample window
     /* +0x2c */ uint8_t  slot;                    // [H] the player's slot byte, the disconnect match key
@@ -187,7 +187,7 @@ typedef struct S_net_peer {                       // 0x60 bytes
 
 ```c
 typedef struct S_net_ai_slot {                    // 0x2c bytes
-    /* +0x00 */ char     name[0x20];              // [H] filled from the driver-name table, not typed
+    /* +0x00 */ char     name[32];                // [H] filled from the driver-name table, not typed
     /* +0x20 */ uint32_t driver_name_index;       // [H] written back by racing_add_racer_for_ai_slot so every machine draws the same name
     /* +0x24 */ uint32_t car_model;               // [H] chosen by whoever added the slot
     /* +0x28 */ uint8_t  slot_index;              // [H] the current vector length when added; the sort key for AI entrants
@@ -204,6 +204,37 @@ typedef struct S_net_provider {                   // 0xc bytes
 } S_net_provider;
 ```
 
+### 1g. `S_net_message` — one queued buffer, `0xc` bytes
+
+When a peer's send buffer passes `peer_buffer_limit`, `net_session_post_event_msg` copies it into one of
+these and appends the pointer to the send queue; `net_session_send_queued_messages` hands it to the
+connection and frees it.
+
+```c
+typedef struct S_net_message { // 0xc bytes
+    /* +0x00 */ uint8_t *data;   // [H] heap copy of the bytes to send, NULL for an empty buffer
+    /* +0x04 */ uint32_t size;   // [H] bytes in data
+    /* +0x08 */ uint32_t peer_id; // [H] the destination peer's id
+} S_net_message;
+```
+
+### 1h. `S_net_session_info` — one row of the session list
+
+`INet` fills it for `net_session_list_available`, one per session it found.
+
+```c
+typedef struct S_net_session_info {      // 0x38 bytes
+    /* +0x00 */ uint32_t flags;                 // [H] session flags
+    /* +0x04 */ uint8_t instance_guid[16];      // [H] GUID of the running session
+    /* +0x14 */ uint8_t application_guid[16];   // [H] GUID of the game
+    /* +0x24 */ uint32_t max_players;           // [H] player limit
+    /* +0x28 */ uint32_t current_players;       // [H] players in the session
+    /* +0x2c */ char *name;                     // [H] session name
+    /* +0x30 */ uint32_t unk_30;                // [U] not read
+    /* +0x34 */ uint32_t unk_34;                // [U] not read
+} S_net_session_info;
+```
+
 ## 2. Field evidence
 
 Cells come from a census of the class's functions over the receiver, read against the bodies, with the external users the old field map proved added by hand. The event-message arms of
@@ -216,7 +247,7 @@ Cells come from a census of the class's functions over the receiver, read agains
 | +0x8 | send_queue_end | H | `net_session_ctor`, `net_session_send_queued_messages` | `net_session_post_event_msg`, `net_session_send_queued_messages` | - |
 | +0xc | send_queue_cap | H | `net_session_ctor` | - | - |
 | +0x10 | grid_alloc | H | `net_session_ctor` | `net_session_build_position_grid`, `net_session_dtor` | an empty class |
-| +0x14 | grid_begin | H | `net_session_ctor` | `net_session_decode_position`, `net_session_encode_position` | - |
+| +0x14 | grid_begin | H | `net_session_ctor` | `net_session_decode_position`, `net_session_encode_position` | each point is an `S_vector`: `net_session_build_position_grid` pushes it whole (x, the scene's mid-height y, z) and `net_session_encode_position` measures it against `C_actor.cached_world_pos` |
 | +0x18 | grid_end | H | `net_session_ctor` | `net_session_build_position_grid`, `net_session_decode_position`, `net_session_encode_position` | - |
 | +0x1c | grid_cap | H | `net_session_ctor` | - | - |
 | +0x20 | hidden_console | H | `net_session_ctor` (by address, `console_ctor`), `net_session_dtor` (by address, `console_dtor`) | `net_session_ctor`, `net_session_dtor` | `net_session_ctor` `lea ecx,[esi+0x20]` to `console_ctor`; `net_session_dtor` mirrors it (`structs/console.md`) |
@@ -256,10 +287,10 @@ Cells come from a census of the class's functions over the receiver, read agains
 | +0x1ac | game_settings | H | `net_session_leave` | `net_session_ctor`, `net_session_dtor`, `net_session_game_settings_addr`, `net_session_local_player_is_configured`, `net_session_receive_messages`, `net_session_remove_peer` | §2c |
 | +0x1fc | last_error_id | H | `net_session_connect_selected_provider`, `net_session_create_as_host`, `net_session_create_connection`, `net_session_ctor`, `net_session_init_provider`, `net_session_join`, `net_session_list_available`, `net_session_ping_tick`, `net_session_receive_messages`, `net_session_remove_peer` | - | `0x38c` when the session dies |
 | +0x200 | is_host | H | `net_session_create_as_host`, `net_session_join` | `gui_mp_lobby_ctor`, `net_session_broadcast_setting`, `net_session_handle_event_msg`, `net_session_is_host`, `net_session_ping_tick`, `net_session_post_event_msg`, `net_session_remove_ai_racer`, `net_session_return_to_lobby`, `net_session_send_chat_message`, `race_net_load_sync`, `racing_set_damage_enabled`, `racing_tick` | ¹ |
-| +0x204 | local_player | H | `gui_mp_lobby_on_child_result`, `net_session_create_as_host`, `net_session_handle_event_msg`, `net_session_join`, `net_session_leave`, `net_session_set_ready_flag`, `race_net_load_sync` | `gui_mp_lobby_ctor`, `gui_mp_lobby_tick`, `net_session_average_remote_latency`, `net_session_broadcast_setting`, `net_session_create_as_host`, `net_session_ctor`, `net_session_dtor`, `net_session_get_peer_clock_ms`, `net_session_handle_event_msg`, `net_session_join`, `net_session_leave`, `net_session_local_player_is_configured`, `net_session_partition_peers_by_relevance`, `net_session_post_scene_done`, `net_session_remove_peer`, `net_session_request_ready_flag`, `net_session_send_chat_message`, `net_session_send_racing_setup_to_peer`, `net_session_set_ready_flag`, `net_session_start`, `net_session_transfer_actor_ownership`, `net_session_validate_car_for_championship`, `opponent_do_recover`, `race_net_load_sync`, `racing_do_gates` | §2d; `racing_do_gates` and `opponent_do_recover` compare the address |
+| +0x204 | local_player | H | `gui_mp_lobby_on_child_result`, `net_session_create_as_host`, `net_session_handle_event_msg`, `net_session_join`, `net_session_leave`, `net_session_set_ready_flag`, `race_net_load_sync` | `gui_mp_lobby_ctor`, `gui_mp_lobby_tick`, `net_session_average_remote_latency`, `net_session_broadcast_setting`, `net_session_create_as_host`, `net_session_ctor`, `net_session_dtor`, `net_session_get_peer_latency_ms`, `net_session_handle_event_msg`, `net_session_join`, `net_session_leave`, `net_session_local_player_is_configured`, `net_session_partition_peers_by_relevance`, `net_session_post_scene_done`, `net_session_remove_peer`, `net_session_request_ready_flag`, `net_session_send_chat_message`, `net_session_send_racing_setup_to_peer`, `net_session_set_ready_flag`, `net_session_start`, `net_session_transfer_actor_ownership`, `net_session_validate_car_for_championship`, `opponent_do_recover`, `race_net_load_sync`, `racing_do_gates` | §2d; `racing_do_gates` and `opponent_do_recover` compare the address |
 | +0x264 | players_alloc | H | `net_session_ctor` | `net_session_create_as_host`, `net_session_dtor`, `net_session_handle_event_msg`, `net_session_receive_messages` | an empty class |
-| +0x268 | players_begin | H | `net_session_ctor`, `net_session_dtor` | `net_session_add_ai_racer`, `net_session_all_peers_ready`, `net_session_average_remote_latency`, `net_session_build_actor_guid_table`, `net_session_can_start`, `net_session_disable_timeout_watchdog`, `net_session_dtor`, `net_session_find_peer_by_id`, `net_session_find_peer_by_slot`, `net_session_get_peer_clock_ms`, `net_session_handle_event_msg`, `net_session_leave`, `net_session_partition_peers_by_relevance`, `net_session_ping_tick`, `net_session_post_event_msg`, `net_session_receive_messages`, `net_session_remove_peer`, `net_session_return_to_lobby`, `net_session_send_event_msg_direct`, `net_session_send_queued_messages`, `racing_activate_racers`, `racing_place_cars` | - |
-| +0x26c | players_end | H | `net_session_ctor`, `net_session_dtor`, `net_session_leave`, `net_session_remove_peer` | `net_session_add_ai_racer`, `net_session_all_peers_ready`, `net_session_average_remote_latency`, `net_session_build_actor_guid_table`, `net_session_can_start`, `net_session_disable_timeout_watchdog`, `net_session_dtor`, `net_session_find_peer_by_id`, `net_session_find_peer_by_slot`, `net_session_get_peer_clock_ms`, `net_session_handle_event_msg`, `net_session_leave`, `net_session_partition_peers_by_relevance`, `net_session_ping_tick`, `net_session_post_event_msg`, `net_session_remove_peer`, `net_session_return_to_lobby`, `net_session_send_event_msg_direct`, `net_session_send_queued_messages`, `racing_activate_racers`, `racing_place_cars` | - |
+| +0x268 | players_begin | H | `net_session_ctor`, `net_session_dtor` | `net_session_add_ai_racer`, `net_session_all_peers_ready`, `net_session_average_remote_latency`, `net_session_build_actor_guid_table`, `net_session_can_start`, `net_session_disable_timeout_watchdog`, `net_session_dtor`, `net_session_find_peer_by_id`, `net_session_find_peer_by_slot`, `net_session_get_peer_latency_ms`, `net_session_handle_event_msg`, `net_session_leave`, `net_session_partition_peers_by_relevance`, `net_session_ping_tick`, `net_session_post_event_msg`, `net_session_receive_messages`, `net_session_remove_peer`, `net_session_return_to_lobby`, `net_session_send_event_msg_direct`, `net_session_send_queued_messages`, `racing_activate_racers`, `racing_place_cars` | - |
+| +0x26c | players_end | H | `net_session_ctor`, `net_session_dtor`, `net_session_leave`, `net_session_remove_peer` | `net_session_add_ai_racer`, `net_session_all_peers_ready`, `net_session_average_remote_latency`, `net_session_build_actor_guid_table`, `net_session_can_start`, `net_session_disable_timeout_watchdog`, `net_session_dtor`, `net_session_find_peer_by_id`, `net_session_find_peer_by_slot`, `net_session_get_peer_latency_ms`, `net_session_handle_event_msg`, `net_session_leave`, `net_session_partition_peers_by_relevance`, `net_session_ping_tick`, `net_session_post_event_msg`, `net_session_remove_peer`, `net_session_return_to_lobby`, `net_session_send_event_msg_direct`, `net_session_send_queued_messages`, `racing_activate_racers`, `racing_place_cars` | - |
 | +0x270 | players_cap | H | `net_session_ctor`, `net_session_dtor` | - | - |
 | +0x274 | host_peer_id | H | `net_session_create_as_host`, `net_session_handle_event_msg` | `net_session_add_ai_racer`, `net_session_disable_timeout_watchdog`, `net_session_enable_timeout_watchdog`, `net_session_handle_event_msg`, `net_session_ping_tick`, `net_session_post_event_msg`, `net_session_post_scene_done`, `net_session_remove_ai_racer`, `net_session_remove_peer`, `net_session_request_ready_flag`, `net_session_send_chat_message`, `net_session_send_event_msg_direct`, `net_session_set_ready_flag`, `net_session_transfer_actor_ownership` | most producers address a message to it in `[4]`; on the host such a message is relayed to every other peer (§5b) |
 | +0x278 | last_transport_error | M | `net_session_join`, `net_session_peer_flush_send_buffer`, `net_session_send_event_msg_direct`, `net_session_send_queued_messages` | - | Open item 2 |
@@ -347,11 +378,11 @@ code `0x3d` on 5 and `0x3f` on 1; the networked physics gates (`box_ai_tick`,
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x0 | peer_id | H | `net_session_create_as_host`, `net_session_join`, `net_session_peer_ctor`, `net_session_peer_ctor_unset` | `net_session_find_peer_by_id`, `net_session_peer_id_for_actor_guid`, `net_session_post_event_msg` | - |
+| +0x0 | peer_id | H | `net_session_create_as_host`, `net_session_join`, `net_session_peer_ctor`, `net_session_peer_ctor_unset` | `net_session_find_peer_by_id`, `net_session_peer_id_for_actor_guid`, `net_session_post_event_msg`, `net_session_receive_messages` | - |
 | +0x4 | name | H | `net_session_create_as_host`, `net_session_join`, `net_session_peer_ctor`, `net_session_peer_ctor_unset` | `net_session_handle_event_msg`, `racing_add_racer_for_player` | the chat receiver formats `"%s : %s"` with it |
-| +0x24 | driver_model | H | `gui_mp_lobby_on_child_result`, `net_session_create_as_host`, `net_session_join`, `net_session_leave`, `net_session_peer_ctor`, `net_session_peer_ctor_unset` | `gui_mp_lobby_ctor`, `gui_mp_lobby_tick`, `net_session_broadcast_setting`, `net_session_local_player_is_configured`, `racing_add_racer_for_player` | `racing_add_racer_for_player` copies it to `opponent+0x20`; 0 reads as not configured |
-| +0x28 | mean_half_rtt | H | `net_session_peer_ctor`, `net_session_peer_ctor_unset`, `net_session_peer_update_latency` | `net_session_average_remote_latency`, `net_session_get_peer_clock_ms` | `net_session_average_remote_latency` skips the local record |
-| +0x2c | slot | H | `net_session_create_as_host`, `net_session_handle_event_msg`, `net_session_peer_ctor`, `net_session_peer_ctor_unset` | `net_session_broadcast_setting`, `net_session_find_peer_by_slot`, `net_session_get_peer_clock_ms`, `net_session_post_scene_done`, `net_session_remove_peer`, `race_compare_participant_slot` | the host takes 0; a client one past the highest in the roster |
+| +0x24 | driver_model | H | `gui_mp_lobby_on_child_result`, `net_session_create_as_host`, `net_session_join`, `net_session_leave`, `net_session_peer_ctor`, `net_session_peer_ctor_unset` | `gui_mp_lobby_ctor`, `gui_mp_lobby_tick`, `net_session_broadcast_setting`, `net_session_local_player_is_configured`, `racing_add_racer_for_player`, `net_session_send_racing_setup_to_peer` | `racing_add_racer_for_player` copies it to `opponent+0x20`; 0 reads as not configured |
+| +0x28 | mean_half_rtt | H | `net_session_peer_ctor`, `net_session_peer_ctor_unset`, `net_session_peer_update_latency` | `net_session_average_remote_latency`, `net_session_get_peer_latency_ms` | `net_session_average_remote_latency` skips the local record |
+| +0x2c | slot | H | `net_session_create_as_host`, `net_session_handle_event_msg`, `net_session_peer_ctor`, `net_session_peer_ctor_unset` | `net_session_broadcast_setting`, `net_session_find_peer_by_slot`, `net_session_get_peer_latency_ms`, `net_session_post_scene_done`, `net_session_remove_peer`, `race_compare_participant_slot`, `opponent_do_recover`, `racing_tick` | the host takes 0; a client one past the highest in the roster |
 | +0x30 | rtt_samples_alloc | H | `net_session_peer_ctor`, `net_session_peer_ctor_unset` | - | an empty class |
 | +0x34 | rtt_samples_begin | H | `net_session_peer_ctor`, `net_session_peer_ctor_unset`, `net_session_peer_dtor` | `net_session_peer_dtor`, `net_session_peer_update_latency` | - |
 | +0x38 | rtt_samples_end | H | `net_session_peer_ctor`, `net_session_peer_ctor_unset`, `net_session_peer_dtor`, `net_session_peer_update_latency` | `net_session_peer_update_latency` | - |
@@ -374,15 +405,36 @@ code `0x3d` on 5 and `0x3f` on 1; the networked physics gates (`box_ai_tick`,
 | +0x0 | name | H | `net_session_add_ai_racer`, `net_session_handle_event_msg` | `racing_add_racer_for_ai_slot` | `net_session_add_ai_racer` copies the name back out of the created racer |
 | +0x20 | driver_name_index | H | `racing_add_racer_for_ai_slot` | `racing_add_racer_for_ai_slot` | that write-back is why the function takes a "draw a new one" flag |
 | +0x24 | car_model | H | `net_session_add_ai_racer` | `net_session_broadcast_setting`, `racing_add_racer_for_ai_slot` | - |
-| +0x28 | slot_index | H | `net_session_add_ai_racer` | `race_compare_participant_slot` | - |
+| +0x28 | slot_index | H | `net_session_add_ai_racer` | `race_compare_participant_slot`, `net_session_handle_event_msg`, `opponent_game_init`, `racing_do_gates`, `racing_tick` | - |
 
 ### 2f. `S_net_provider`
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x0 | name | H | `net_session_enumerate_providers` | `net_session_dtor` | - |
+| +0x0 | name | H | `net_session_enumerate_providers` | `net_session_dtor`, `gui_mp_settings_ctor` | - |
 | +0x4 | driver_index | H | `net_session_enumerate_providers` | `net_session_connect_selected_provider`, `net_session_find_provider_index_by_type` | - |
-| +0x8 | type | H | `net_session_enumerate_providers` | `net_session_connect_selected_provider`, `net_session_find_provider_index_by_type`, `net_session_selected_provider_is_valid` | matched against `provider_type` |
+| +0x8 | type | H | `net_session_enumerate_providers` | `gui_mp_settings_ctor`, `net_session_connect_selected_provider`, `net_session_find_provider_index_by_type`, `net_session_selected_provider_is_valid` | matched against `provider_type` |
+
+### 2g. `S_net_message`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | data | H | `net_session_post_event_msg` | `net_session_send_queued_messages` | freed after the send |
+| +0x04 | size | H | `net_session_post_event_msg` | `net_session_send_queued_messages` | - |
+| +0x08 | peer_id | H | `net_session_post_event_msg` | `net_session_send_queued_messages` | the first stack argument of the connection's slots `+0x5c` and `+0x6c` |
+
+### 2h. `S_net_session_info`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | flags | H | - | - | - |
+| +0x04 | instance_guid | H | - | - | - |
+| +0x14 | application_guid | H | - | - | - |
+| +0x24 | max_players | H | - | `net_session_list_available` | - |
+| +0x28 | current_players | H | - | `net_session_list_available` | - |
+| +0x2c | name | H | - | `net_session_list_available` | - |
+| +0x30 | unk_30 | U | - | - | - |
+| +0x34 | unk_34 | U | - | - | - |
 
 ## 3. Method family
 
@@ -445,7 +497,7 @@ Every function here is PC-only (§7). The four free session drivers with the `ne
 | 0x00598a30 | `net_session_set_password` | - | Forwards to connection slot 9 (§6b) |
 | 0x00598a40 | `net_session_trim_message_log` | - | Trims the log to 6 lines |
 | 0x00598aa0 | `net_session_ping_tick` | - | Posts type 7 every 4000 ms; expires peer timeouts |
-| 0x00598be0 | `net_session_get_peer_clock_ms` | - | A peer's clock from the `+0x268` vector, by slot |
+| 0x00598be0 | `net_session_get_peer_latency_ms` | - | How long a message of a peer is on its way in ms: the sum of the mean half round trips, from the `+0x268` vector, by slot |
 | 0x00598c50 | `net_session_average_remote_latency` | - | The mean of the remote players' `+0x28`; the local record is skipped |
 | 0x00598d50 | `net_session_build_actor_guid_table` | - | Builds the type-`0xc` actor GUID remap table |
 | 0x00598ea0 | `net_session_clear_message_log` | - | Frees the log's lines and empties it |

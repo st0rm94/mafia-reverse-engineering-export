@@ -1,6 +1,6 @@
 # The actor kind field `+0x10` and per-kind properties
 
-**Created** 2026-10-14 20:49 +0200 · **Modified** 2026-11-01 15:38 +0100
+**Created** 2026-10-14 20:49 +0200 · **Modified** 2026-12-25 19:42 +0100
 
 Documents the shared **kind field** every `C_actor`-derived object carries, the value→class enum,
 the developers' script-facing names for the kinds, the per-kind properties recovered from the
@@ -29,7 +29,7 @@ word for the kind.
 | 8 | `C_railway` | `railway_ctor` `0x004d74e0` · `0x0063cbd0` · `0x36c` | the ambient rail-traffic system — trams **and** elevated trains (§3). `structs/railway.md` |
 | 9 | `C_box` | `box_ctor` `0x0045ae00` · `0x0063b980` · - | **PC-only** rigid-body box with its own complete solver in 55 functions, deriving straight from `C_actor`. Distinct from `C_box_new` (`0x23`, §4). `structs/box.md` |
 | 0xa | `C_bottle` | `bottle_ctor` · `0x0063b870` · `0x138` | throwable bottle; base of the cartridge / grenade / smoke-trail family. `structs/bottle.md` |
-| 0xc | `C_traffic_car` | `traffic_car_ctor` `0x004f65a0` · `0x0063ce20` · - | the ambient-traffic **manager**, not one car: owns the `S_ELEMENT` cars, `S_MAFIAN` crews, `S_BRIDGE` slots, `S_LOCKCROSS` crossing locks, the parked-car and stolen-car lists — and spawns police reinforcement and mafia hit cars. Ambient *pedestrians* are `C_traffic_element` (`structs/pedestrian.md`); the two meet in `traffic_car_seat_pedestrian_as_driver`. `structs/traffic_car.md` |
+| 0xc | `C_traffic_car` | `traffic_car_ctor` `0x004f65a0` · `0x0063ce20` · - | the ambient-traffic **manager**, not one car: owns the `S_ELEMENT` cars, `S_MAFIA_CREW` crews, `S_BRIDGE` slots, `S_LOCKCROSS` crossing locks, the parked-car and stolen-car lists — and spawns police reinforcement and mafia hit cars. Ambient *pedestrians* are `C_traffic_element` (`structs/pedestrian.md`); the two meet in `traffic_car_seat_pedestrian_as_driver`. `structs/traffic_car.md` |
 | 0xe | `C_grenade` | `grenade_ctor` `0x0048af30` · `0x0063c3c0` · `0x160` | the thrown grenade **and** the Molotov — two independent payload flags on one class. A `C_bottle` subclass. `structs/grenade.md` |
 | 0xf | `C_smoke_trail` | `smoke_trail_ctor` `0x004f60e0` · `0x0063cd80` · - | a short-lived piece an explosion throws, a `C_bottle` subclass. `game_init` builds 32 of them into a ring at `C_game+0x324`, and `game_new_smoke_trail` re-arms them from it for `game_new_explosion` only; the entity factory has no `0xf` arm. Its model frame at `+0x68` shows the `2stone.i3d` mesh, and it retires itself once its flight has stopped (`+0x7c`/`+0x80` both `<= 1e-08`) or its fall accumulator passes 50.0 (`+0x80`). Its `Init` is the three-way slot-18 fold shared with `C_cartridge` and `C_grenade`. `structs/smoke_trail.md` |
 | 0x10 | `C_cartridge` | `cartridge_ctor` `0x00476f80` · `0x0063be18` · `0x13c` | the ejected shell casing, a `C_bottle` subclass adding exactly one dword. Pooled 100 + 30 on `C_game` from `2nabojnice.i3d` / `2nabojniceb.i3d` (the file name means cartridge case) and ejected by `game_new_cartridge`. `structs/cartridge.md` |
@@ -47,7 +47,7 @@ word for the kind.
 | 0x1c | `C_racecam` | - · `0x0063cb00` · - | the racing camera actor: it holds one `G_RaceCamera` record at `+0x70` and registers it with the `G_Camera` singleton for the scene, only while `g_racing != 0` (in retail, mission 6 alone). `structs/racecam.md`; the mode itself in `basic/artifacts/racing.md` |
 | 0x1d | `bendable_plant` (name ours) | `bendable_plant_ctor` `0x004af030` · `0x0063c608` · `0xa0` | **PC-only** and **never constructed in the shipped game**. A clump of props that bend when you walk through them: up to **7** cloned child `OBJ_` prototypes, each a dynamic-collision record of type **`0x47`** that never blocks anything. The ctor's only caller is the entity factory's `case 0x1d`, and `0x1d` appears in none of the 79 shipped `scene2.bin` and none of the 92 `.chg` difference files. `structs/bendable_plant.md` |
 | 0x1e | `C_wagon` | - | the scriptable mission wagon prop (MISE15-PRISTAV), **not** a tram (§3) |
-| 0x1f | `C_irenka` | - · `0x0063c568` · - | the police **spike strip** — an invisible deployable line-segment collision barrier (asset `barrier.4ds`). PC prefix `spike_strip_*`; extends `C_actor`. Spawned and freed by the police roadblock temp-actor pool. `structs/spike_strip.md` |
+| 0x1f | `C_spike_strip` | - · `0x0063c568` · - | the police **spike strip** — an invisible deployable line-segment collision barrier (asset `barrier.4ds`). PC prefix `spike_strip_*`; extends `C_actor`. Spawned and freed by the police roadblock temp-actor pool. `structs/spike_strip.md` |
 | 0x20 | `C_public_physics` | `public_physics_ctor` `0x004cde20` · `0x0063c9b8` · `0x3b0` | the `create_physicalobject` prop: the general-purpose `C_PhThing` subclass that turns an existing scene frame into a free-falling physics prop, where its four siblings are each specialised to one kind of debris. Five creators: `human_free_hand`, `pedestrian_drop_umbrella`, `human_start_weapon_effect`, dispatcher case `0xcc`, and the entity factory. `structs/public_physics.md` |
 | 0x21 | `C_actor_shot` | `actor_shot_ctor` `0x0044e9a0` · `0x0063b720` · `0x8c` | a placed object that fires a weapon on a timer at the weapon's own cadence. No shipped `scene2.bin` places one; 38 of the 92 `.chg` difference files add 122 of them through `game_load_differences`. `structs/actor_shot.md` |
 | 0x22 | `C_clock` | `clock_ctor` `0x00477330` · `0x0063beb8` · `0x88` | a working clock actor: resolves the child frames `Mala` / `Velka` / `Sekundova` (the Czech words for the hour, minute and second hand) and drives them from the machine's wall clock via `GetLocalTime`. Only three shipped models carry the hand frames — `9hodinky.4ds`, `xhodiny 4.4ds`, `rucky.4ds`. `structs/clock.md` |
@@ -179,7 +179,8 @@ unused.
 `mission_create_actor(type)` (`0x005fed70`) — the scene-loader entity factory — maps the `scene2.bin`
 actor type to a constructor. Its `case 0x24` is `operator_new(0x2254)` + `car_extended_ctor`, i.e.
 **`C_car_ex`**. For every other case the switch value equals the kind the constructor writes; this
-one is the exception, for the reason in §3a.
+one is the exception, for the reason in §3a. The parameter is an `E_actor_kind`, whose value `0x24`,
+`KIND_FACTORY_C_car_ex`, is a factory argument only: no actor holds it in `+0x10`.
 
 ## 4. PC vs PS2
 

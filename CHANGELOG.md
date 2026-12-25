@@ -1,7 +1,140 @@
 # Changelog
 
-One section per export version (date tag). Counts are measured on the annotated decompilation
-`ghidra/Game-ghidra.exe.annotated.c` against Ghidra's default auto-analysis of `Game.exe` 1.0.
+One section per export version (date tag). Counts are measured on the decompilation (up to 2026.11.17.1
+`ghidra/Game-ghidra.exe.annotated.c`, from 2026.12.25 on `ghidra/Game-ghidra.exe.readable.c`) against
+Ghidra's default auto-analysis of `Game.exe` 1.0.
+
+## 2026.12.25 — readable decompilation, review marks, Ghidra 12.2 database
+
+**You need Ghidra 12.2 or newer for the database of this version.**
+
+- **The readable decompilation replaces the annotated one:** `ghidra/Game-ghidra.exe.readable.c` instead of
+  `ghidra/Game-ghidra.exe.annotated.c` (which stays in the history, last in `2026.11.17.1`). It is built from the
+  Ghidra database, so its code uses the types and parameter names of the database:
+  - struct fields, enums and typed pointers print by name; flag words print as named bits;
+  - the exception-handling frames of the compiler are taken out of most bodies;
+  - game code comes first in address order; an appendix holds the start-up code (410), jump stubs (96), empty
+    functions (32), left-overs of the crack (2), library functions (587) and SafeDisc (50). No function is left out;
+    only the compiler's `Unwind_*` / `EHHandler_*` glue is not in the file;
+  - of the comments inside bodies it carries the section banners and the notes at the script and AI `case` labels.
+    The other notes of the annotated file are not in it.
+- **Review marks:** every function says `reviewed` or `not reviewed`, in the decompilation and in a new column of
+  `ghidra/Game-ghidra.exe.functions.md`. 1,036 functions are reviewed: police, actor base, entity and AI, human and
+  player, script VM. A second new column gives the group of each function.
+- **Ghidra database:** `ghidra/Game.exe.gzf` is a fresh export in the format of Ghidra 12.2, with the types, local
+  names and enums of this version. The file name is unchanged; the 11.4.2 file is in the history.
+- **Corrections worth knowing:**
+  - `S_quat` is stored as w, x, y, z. Earlier versions had x, y, z, w, so every single component of a rotation
+    carried the wrong letter;
+  - the flag word of the engine frames has names (`E_frame_flags`), among them which copy of the rotation is
+    current;
+  - several names said the opposite of what the code does: `g_traffic_cars_hidden` (was `g_traffic_cars_enabled`),
+    `pools_built` (was `done_intern_ran`), `ray_static_only` (was `ray_all_layers`).
+- **Documentation:** new `basic/artifacts/script-commands.md` (every script command, by the method that processes
+  it), `basic/artifacts/known-crashes/` (two analysed crashes) and six struct docs: `ai_vis_logs.md`,
+  `car_save_record.md`, `collision_records.md`, `ijoy_inet.md`, `ls3d_engine.md`, `savegame_records.md`.
+  `structs/entity_kind.md` is now `basic/artifacts/actor_kind.md`: it lists the values of one field and is no struct
+  layout. The other struct docs and 20 more documents were updated.
+- **Removed:** `ghidra/Game-racing-mod.exe.c`, the raw decompilation of the community racing mod. No document refers
+  to it; it stays in the history.
+- **Function set:** `recorder_write_replay_blocks` was the tail of `recorder_save_replay_file` and is part of it
+  again; `crt_except_handler3` is listed. PS2 twins: 2,629 → 2,633.
+- **Function renames (95):**
+  - `stl_destroy_n_via_fnptr` → `crt_vec_ctor`
+  - `clear3_dwords_at` → `vec3_clear`
+  - `vec3_cross_global_lhs_to` → `vec3_cross_up_with`
+  - `vec3_cross_global_rhs_to` → `vec3_cross_with_up`
+  - `act_mission_get_game` → `mission_get_game`
+  - `vec3_dot_product_0042dc90` → `vec3_dot_product_free`
+  - `entity_weapon_get_readiness` → `entity_weapon_get_reload_need`
+  - `entity_release_target` → `entity_invalidate_actor`
+  - `ai_fight_modes_set_mode_score` → `ai_fight_modes_set_mode_pref_score`
+  - `dword_vec_copy_assign` → `dword_vec_copy_ctor`
+  - `ai_group_push_event` → `ai_group_push_attack_event`
+  - `ai_groups_clear_all_groups` → `ai_groups_init`
+  - `ai_follow_manager_should_follower_leave_group` → `ai_follow_manager_must_follower_leave_vehicle`
+  - `ai_fight_followship_count_free_seats` → `ai_fight_followship_get_usable_seat_count`
+  - `ai_follow_group_vector_insert_at` → `ai_follow_group_vector_insert_n`
+  - `ai_fight_followship_assign_range` → `ai_fight_followship_fill_range`
+  - `i3d_cache_items_copy_assign_range` → `i3d_cache_items_fill_range`
+  - `stub_ret0_cdecl_00462420` → `stub_ret0_args0_00462420`
+  - `cartridge_set_type` → `cartridge_set_shotgun_shell`
+  - `stub_ret0_cdecl_00477700` → `stub_ret0_args0_00477700`
+  - `human_ground_drop_below` → `human_ground_height_offset`
+  - `human_ground_drop_below_static` → `human_ground_height_offset_static`
+  - `human_change_dead_anim` → `human_change_carried_body_anim`
+  - `human_shift_animation` → `human_skip_anim_to_notify`
+  - `clear4_dwords_at` → `game_item_ctor`
+  - `human_set_movement_intent_forward` → `human_go_forward`
+  - `human_set_movement_intent_backward` → `human_go_back`
+  - `human_set_movement_intent_left` → `human_go_left`
+  - `human_set_movement_intent_right` → `human_go_right`
+  - `human_set_movement_intent_forward_left` → `human_go_forward_left`
+  - `human_set_movement_intent_forward_right` → `human_go_forward_right`
+  - `human_set_movement_intent_back_left` → `human_go_back_left`
+  - `human_set_movement_intent_back_right` → `human_go_back_right`
+  - `human_put_in_vehicle_at_seat` → `human_put_in_car_at_seat`
+  - `human_can_exit_car_free_space` → `human_has_throw_out_space`
+  - `human_climb_out_of_car` → `human_leave_overturned_car`
+  - `human_eject_out_of_car` → `human_leave_car_at_front_or_rear`
+  - `human_do_climb_in_car_lr` → `human_climb_to_neighbour_seat`
+  - `human_dispatch_weapon_action_at_target` → `human_do_attack`
+  - `human_can_special_stroke` → `human_find_special_stroke_victim`
+  - `human_weapon_toggle_held` → `human_do_holster`
+  - `human_do_box_pick_up` → `human_set_carried_box`
+  - `human_do_box_cancel` → `human_relocate_box_dropped_in_car`
+  - `human_is_this_car_stealing` → `car_is_used_by_any_human`
+  - `human_fake_weapon_effect` → `human_show_weapon_slide_back`
+  - `spike_strip_deleting_dtor` → `spike_strip_scalar_deleting_dtor`
+  - `player_try_use_car` → `player_start_car_break_in`
+  - `vec_insert_stride_0x10` → `curve_sphere_vector_insert`
+  - `vec_erase_tail_stride_0x24` → `vec_erase_range_stride_0x20`
+  - `seagull_flock_destroy_on_collision` → `seagull_flock_on_collision`
+  - `traffic_car_registry_set_enabled` → `traffic_car_registry_set_hidden`
+  - `thunk_stub_noop_cdecl_00574a40` → `traffic_car_element_dtor`
+  - `vec_count_stride_0xec` → `road_crossing_vector_size`
+  - `vec_count_stride_0x22` → `lockcross_vector_size`
+  - `vec_erase_at_stride_0x22` → `lockcross_vector_erase`
+  - `vec_clear_keep_capacity` → `lockcross_vector_clear`
+  - `vehicle_init_strip_and_smoke_emitters` → `vehicle_init_parts_and_defaults`
+  - `vehicle_cb_enum_first_object` → `vehicle_cb_enum_one_object`
+  - `vehicle_window_list_insert_at` → `vehicle_door_list_insert_at`
+  - `vehicle_window_list_size` → `vehicle_door_list_size`
+  - `i3d_frame_get_local_direction_normalized` → `i3d_frame_get_local_forward_normalized`
+  - `string_ensure_buffer` → `i3d_sound_data_get_file_name`
+  - `wagon_cb_collect_wheel_frames` → `wagon_collect_wheel_frames`
+  - `recorder_tck_record_free_vectors` → `recorder_motion_track_free_vectors`
+  - `thunk_stream_close` → `stream_dtor`
+  - `stream_write_at` → `stream_write_record`
+  - `stream_read_at` → `stream_read_record`
+  - `copy_range_stride_0x54` → `profile_head_uninit_copy_range`
+  - `fill_n_stride_0x54` → `profile_head_uninit_fill_n`
+  - `stub_noop_cdecl_00574a40` → `stub_noop_args0_00574a40`
+  - `net_session_get_peer_clock_ms` → `net_session_get_peer_latency_ms`
+  - `vec3_perturb_with_random_cross_basis` → `vec3_scatter_direction`
+  - `cache_base_block_deactivate_all_blocks` → `cache_base_block_reset_all_blocks`
+  - `cache_base_block_blocks_copy_assign_range` → `cache_base_block_blocks_fill_range`
+  - `cache_base_block_model_sets_copy_assign_range` → `cache_base_block_model_sets_fill_range`
+  - `anim_machine_sync_track_time` → `anim_machine_sync_slot_time`
+  - `anim_track_table_copy_assign_range` → `anim_track_table_fill_range`
+  - `i3d_scene_get_root_frame_ptr` → `i3d_scene_get_primary_sector_ptr`
+  - `wagon_get_last_stop_node_id` → `wagon_get_target_node_id`
+  - `game_create_track_effect_between` → `game_create_track_effect_with_up`
+  - `game_box_place_at_next_dest` → `game_box_place_at_dest`
+  - `game_box_get_enemy_dest` → `game_box_get_next_frame`
+  - `game_build_traffic_signal_model_idx` → `game_build_road_sign_model_idx`
+  - `vec_clear_keep_capacity_005f6770` → `vec_clear_stride_0x4`
+  - `vec_count_stride_0x34` → `frame_placement_vector_size`
+  - `vec_clear_keep_capacity_005f67d0` → `item_blur_vector_clear`
+  - `vec_erase_range_stride2` → `ushort_vector_erase_range`
+  - `vec_erase_range_stride_0xc` → `telephone_vector_erase_range`
+  - `vec_erase_at_stride0x18` → `vec_erase_at_stride_0x18`
+  - `vec_owner_scalar_deleting_dtor_005f7980` → `road_block_scalar_deleting_dtor`
+  - `anim_track_table_copy_assign_range_005fe200` → `anim_track_table_copy_range`
+  - `string_range_assign` → `string_range_fill`
+  - `string_ref_copy_construct` → `frame_map_pair_copy_construct`
+  - `operator_delete_wrapper` → `operator_delete`
+  - `__except_handler3` → `crt_except_handler3`
 
 ## 2026.11.17.1 — `ai_path` movement target and arrival centre
 

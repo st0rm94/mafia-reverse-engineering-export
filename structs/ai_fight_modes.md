@@ -1,6 +1,6 @@
 # `ai_fight_modes` — the NPC combat-mode scorer
 
-**Created** 2026-07-16 20:30 +0200 · **Modified** 2026-11-01 10:31 +0100
+**Created** 2026-07-16 20:30 +0200 · **Modified** 2026-12-25 17:48 +0100
 
 `ai_fight_modes` answers *"how should I fight right now?"*. It is a **6-slot table of fight modes**,
 stride `0x34`, each slot carrying a set of designer constants, a running total, an accumulated hit
@@ -35,9 +35,9 @@ exactly. The last field is the owner at `+0x14c`, so the object is `0x150` to `0
 
 ```c
 typedef struct ai_fight_modes {             // embedded at C_entity+0xf64
-    /* +0x000 */ fight_mode modes[6];          // [H] one slot per fight mode, indexed by mode id
-    /* +0x138 */ uint32_t   active_mode;       // [H] the mode the NPC is in; 5 = none
-    /* +0x13c */ uint32_t   prev_mode;         // [H] the previous active_mode; 5 = none
+    /* +0x000 */ S_fight_mode modes[6];        // [H] one slot per fight mode, indexed by mode id
+    /* +0x138 */ E_fight_mode active_mode;     // [H] the mode the NPC is in (§2c)
+    /* +0x13c */ E_fight_mode prev_mode;       // [H] the previous active_mode (§2c)
     /* +0x140 */ uint32_t   cursor;            // [H] round-robin refresh cursor, (n+1) % 6
     /* +0x144 */ uint32_t   next_update;       // [H] mission-clock deadline of the next refresh
     /* +0x148 */ C_actor   *enemy;             // [H] the current enemy
@@ -45,7 +45,7 @@ typedef struct ai_fight_modes {             // embedded at C_entity+0xf64
 } ai_fight_modes;
 ```
 
-**Why six slots, and what each one is.** The table holds one `fight_mode` per **fight mode**,
+**Why six slots, and what each one is.** The table holds one `S_fight_mode` per **fight mode**,
 and the slot index IS the mode id that `active_mode` / `prev_mode` store and that
 `ai_fight_modes_enact_active_mode` switches on (§2b):
 
@@ -61,7 +61,7 @@ and the slot index IS the mode id that `active_mode` / `prev_mode` store and tha
 The count is a constant six on every path that walks the table: `ai_fight_modes_init` and
 `ai_fight_modes_reset` loop six slots at stride `0x34`, the tick's cursor wraps `(n + 1) % 6` and
 its winner scan compares six totals, and the per-mode methods (`ai_fight_modes_get_hit_stat`,
-`ai_fight_modes_set_mode_score`, `ai_fight_modes_request_finish_mode`,
+`ai_fight_modes_set_mode_pref_score`, `ai_fight_modes_request_finish_mode`,
 `ai_fight_modes_consume_finish_request`, `ai_fight_modes_force_mode`) take the mode id as their
 index. The four input weights of a slot are that mode's weights on the anger, fear, threat and
 intelligence inputs the tick is given (§2b).
@@ -71,10 +71,10 @@ intelligence inputs the tick is given (§2b).
 sentinel, unrelated to the `666` "none" value other subsystems use; the same id is the
 reset mode of slot 5.
 
-### 1a. `fight_mode` — one mode slot
+### 1a. `S_fight_mode` — one mode slot
 
 ```c
-typedef struct fight_mode {                 // 0x34 bytes; slot N at ai_fight_modes + N*0x34
+typedef struct S_fight_mode {                 // 0x34 bytes; slot N at ai_fight_modes + N*0x34
     /* +0x00 */ float     w_anger;             // [H] weight on scoring input 0, anger
     /* +0x04 */ float     w_fear;              // [H] weight on scoring input 1, fear
     /* +0x08 */ float     w_threat;            // [H] weight on scoring input 2, threat
@@ -87,8 +87,8 @@ typedef struct fight_mode {                 // 0x34 bytes; slot N at ai_fight_mo
     /* +0x24 */ float     pref_score;          // [H] external preference score
     /* +0x28 */ uint32_t  pref_at;             // [H] mission clock of that write
     /* +0x2c */ uint8_t   finish_req;          // [H] finish REQUEST byte
-    /* +0x30 */ void     *work;                // [H] slot 2 only: a 0x24-byte block from init
-} fight_mode;
+    /* +0x30 */ ai_corner_hide_info *work;     // [H] slot 2 only: the corner found (`structs/check_seg.md` §1e)
+} S_fight_mode;
 ```
 
 ## 2. Field evidence
@@ -99,11 +99,11 @@ typedef struct fight_mode {                 // 0x34 bytes; slot N at ai_fight_mo
 | +0x138 | active_mode | H | `ai_fight_modes_tick`, `ai_fight_modes_force_mode`, `ai_fight_modes_reset` (→ 5) | `ai_fight_modes_tick`, `ai_fight_modes_apply_hit`, `ai_fight_modes_enact_active_mode` | the index everything else calls "the mode" |
 | +0x13c | prev_mode | H | `ai_fight_modes_tick`, `ai_fight_modes_force_mode`, `ai_fight_modes_finish_mode` (→ 5), `ai_fight_modes_reset` (→ 5) | `ai_fight_modes_tick` | differs from `+0x138` ⇒ a transition happened |
 | +0x140 | cursor | H | `ai_fight_modes_tick`, `ai_fight_modes_reset` (→ 5) | `ai_fight_modes_tick` | selects the one slot refreshed this visit; reset to 5, so the first refresh lands on mode 0 |
-| +0x144 | next_update | H | `ai_fight_modes_tick` (→ clock + 500), `ai_fight_modes_set_mode_score`, `ai_fight_modes_finish_mode`, `ai_fight_modes_reset` (all → 0) | `ai_fight_modes_tick` | 0 forces a full six-slot sweep (§5) |
+| +0x144 | next_update | H | `ai_fight_modes_tick` (→ clock + 500), `ai_fight_modes_set_mode_pref_score`, `ai_fight_modes_finish_mode`, `ai_fight_modes_reset` (all → 0) | `ai_fight_modes_tick` | 0 forces a full six-slot sweep (§5) |
 | +0x148 | enemy | H | `ai_fight_modes_set_enemy`, `ai_fight_modes_reset` (→ 0) | `ai_fight_modes_set_enemy` (the change guard), `ai_fight_modes_tick`, `ai_fight_modes_enact_active_mode` | a `C_actor *` |
 | +0x14c | owner | H | `ai_fight_modes_init` | `ai_fight_modes_tick`, `ai_fight_modes_enact_active_mode` | the `C_entity` this is embedded in |
 
-### 2a. `fight_mode`
+### 2a. `S_fight_mode`
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
@@ -116,8 +116,8 @@ typedef struct fight_mode {                 // 0x34 bytes; slot N at ai_fight_mo
 | +0x18 | hit_stat | H | `ai_fight_modes_apply_hit`, `ai_fight_modes_reset` (→ 0), `ai_fight_modes_enact_active_mode` (mode 5 clears every slot's) | `ai_fight_modes_tick`, `ai_fight_modes_get_hit_stat` | subtracted from the total, so damage taken lowers it |
 | +0x1c | viability | H | `ai_fight_modes_init` (= 1.0f), `ai_fight_modes_tick`, `ai_fight_modes_reset` (→ 0) | `ai_fight_modes_tick` | `<= 0.0001` zeroes the mode's total; the tick's refresh arm per mode is in §5 |
 | +0x20 | last_used | H | `ai_fight_modes_tick` | `ai_fight_modes_tick` | drives the 0..1 "time since last used" ramp |
-| +0x24 | pref_score | H | `ai_fight_modes_set_mode_score` | `ai_fight_modes_tick` | `ai_fight_modes_set_enemy` seeds mode 2 = **5.0f** and mode 1 = **1.5f** through it |
-| +0x28 | pref_at | H | `ai_fight_modes_set_mode_score` | `ai_fight_modes_tick` | mission clock; the preference fades to 0 over 10 000 ms |
+| +0x24 | pref_score | H | `ai_fight_modes_set_mode_pref_score` | `ai_fight_modes_tick` | `ai_fight_modes_set_enemy` seeds mode 2 = **5.0f** and mode 1 = **1.5f** through it |
+| +0x28 | pref_at | H | `ai_fight_modes_set_mode_pref_score` | `ai_fight_modes_tick` | mission clock; the preference fades to 0 over 10 000 ms |
 | +0x2c | finish_req | H | `ai_fight_modes_request_finish_mode` | `ai_fight_modes_consume_finish_request` | a request/consume pair on one byte |
 | +0x30 | work | H | `ai_fight_modes_init` (slot 2 only) | `ai_fight_modes_tick` (mode 2 arm), `ai_fight_modes_enact_active_mode` | freed by `ai_fight_modes_destroy` (absolute `+0x98`); every other slot holds 0 |
 
@@ -156,6 +156,19 @@ intelligence in that order.
 | 3, 4 | no arm — nothing is installed, and their totals are always 0 (§5) |
 | 5 | no action: clears the job queue and every mode's hit statistic, re-seeds the preferences (mode 1 = 10.0, mode 2 = −10.0) and writes the owner's ANGER ramp (`C_entity+0xf1c` = 2.0, rate −0.0001/ms, for 10 000 ms; `structs/entity.md`) |
 
+### 2c. `E_fight_mode` — the values of `active_mode` and `prev_mode`
+
+A 4-byte enum. The names are this project's; §2b has what each mode does. `cursor` holds the same numbers as a plain index.
+
+| Value | Name | Meaning |
+|---|---|---|
+| 0 | `FIGHT_MODE_NORMAL` | normal fight |
+| 1 | `FIGHT_MODE_CROUCH` | crouch fight |
+| 2 | `FIGHT_MODE_CORNER` | corner fight |
+| 3 | `FIGHT_MODE_UNUSED_3` | no action, its total is always 0 |
+| 4 | `FIGHT_MODE_UNUSED_4` | no action, its total is always 0 |
+| 5 | `FIGHT_MODE_NONE` | no mode |
+
 ## 3. Method family
 
 Coverage: all **13** PS2 `14ai_fight_modes` methods are in the tables below, **13 CONFIRMED
@@ -177,14 +190,14 @@ load.
 | PC VA | PC name | PS2 twin | PS2 VA | Status | Role |
 |---|---|---|---|---|---|
 | 0x00439320 | `ai_fight_modes_init` | `Init__14ai_fight_modesFPv` | 0x00347da0 | CONFIRMED | stores the owner at `+0x14c`, calls `ai_fight_modes_reset`, then walks the six slots writing the per-mode constants (§2b), `viability = 1.0f` and zeroes; allocates mode 2's `0x24`-byte work block. Identical first two statements, same loop, same seven writes in order, same per-slot constants |
-| 0x00439460 | `ai_fight_modes_destroy` | `Destroy__14ai_fight_modesFv` | 0x00347f60 | CONFIRMED | frees the one heap pointer at `+0x98` and nulls it; nothing else needs teardown. Identical null-check / free / null-out on the same offset; PC `operator_delete_wrapper` ↔ PS2 `__dl__FPv` |
+| 0x00439460 | `ai_fight_modes_destroy` | `Destroy__14ai_fight_modesFv` | 0x00347f60 | CONFIRMED | frees the one heap pointer at `+0x98` and nulls it; nothing else needs teardown. Identical null-check / free / null-out on the same offset; PC `operator_delete` ↔ PS2 `__dl__FPv` |
 | 0x00439490 | `ai_fight_modes_set_enemy` | `SetEnemy__14ai_fight_modesFP7C_actor` | 0x00347fa0 | CONFIRMED | on an enemy CHANGE (`param != +0x148`): reset the table, store the enemy, seed mode **2 = 5.0f** and mode **1 = 1.5f**. **Byte-identical**, shared magic `0x40a00000` / `0x3fc00000` with the same mode arguments |
 | 0x004394d0 | `ai_fight_modes_reset` | `Invalidate__14ai_fight_modesFv` | 0x00348010 | CONFIRMED | zeroes each slot's `+0x14`/`+0x18`/`+0x1c`, clears the enemy, restores `+0x138`/`+0x13c`/`+0x140` to **5** and `+0x144` to 0. PS2 unrolls the six slots, PC keeps a loop at stride `0x34`; same offsets |
 | 0x00439510 | `ai_fight_modes_tick` | `Tick__14ai_fight_modesFPf` | 0x00348080 | CONFIRMED | the scorer (§5). Shared magic −1000.0f; `entity_weapon_is_armed` ↔ `WeaponIsArmed__8C_entity` as the first call gating the same path; same `+0x13c = +0x138` shift; owner via `+0x14c` |
 | 0x00439980 | `ai_fight_modes_apply_hit` | `Hit__14ai_fight_modesFfb` | 0x003487f0 | CONFIRMED | credits or debits the active mode (`+0x138`): `slot+0x18 ±= damage * slot+0x10 * 0.01`. **Byte-identical.** Polarity is the caller's: `ai_logs_event` passes 1 (debit) when the owner was hit, 0 (credit) when the owner's enemy was hit |
 | 0x004399c0 | `ai_fight_modes_enact_active_mode` | `Select__14ai_fight_modesFv` | 0x003488a0 | CONFIRMED | the half that acts (§5). Same guard, same switch, same magic pair `0x40000000` / `0x40a00000` on the same armed test; exact callee correspondence for all four action-manager calls. Named for its behaviour rather than after the PS2 `Select` — the tick chooses, this one enacts |
 | 0x00439bf0 | `ai_fight_modes_get_hit_stat` | `GetHitStat__14ai_fight_modesFUi` | 0x00348be0 | CONFIRMED | **byte-identical**: `return *(this + 0x18 + N*0x34)` |
-| 0x00439c10 | `ai_fight_modes_set_mode_score` | `PrefferMode__14ai_fight_modesFUifb` | 0x00348c10 | CONFIRMED | stamps mode N: `+0x28` = mission clock, `+0x24` = score, `+0x144` = 0. Same three writes in the same order and the same mission-clock source; the build difference is in §6 |
+| 0x00439c10 | `ai_fight_modes_set_mode_pref_score` | `PrefferMode__14ai_fight_modesFUifb` | 0x00348c10 | CONFIRMED | stamps mode N: `+0x28` = mission clock, `+0x24` = score, `+0x144` = 0. Same three writes in the same order and the same mission-clock source; the build difference is in §6 |
 | 0x00439c50 | `ai_fight_modes_finish_mode` | `FinishMode__14ai_fight_modesFv` | 0x00348cc0 | CONFIRMED | **byte-identical**: `*(this+0x13c) = 5; *(this+0x144) = 0` — drop the previous mode and force an immediate full rescore |
 | 0x00439c70 | `ai_fight_modes_request_finish_mode` | `RequestFinishMode__14ai_fight_modesFUi` | 0x00348cd0 | CONFIRMED | **byte-identical**: `*(byte*)(this + 0x2c + N*0x34) = 1`. The request half |
 | 0x00439c90 | `ai_fight_modes_consume_finish_request` | `ModeMustFinish__14ai_fight_modesFUi` | 0x00348d00 | CONFIRMED | **byte-identical**: test the byte, clear it if set, return whether it was. The consume half |
@@ -221,7 +234,7 @@ shifts `+0x138` into `+0x13c`, forces mode **0** and returns. Otherwise:
 
 1. **Refresh.** While `next_update` has expired, advance `cursor = (cursor + 1) % 6`, re-arm
    `next_update = clock + 500` and rewrite that one mode's `viability`. When `next_update` is 0 the
-   loop runs six times instead of once, refreshing the whole table immediately.
+   loop makes seven passes instead of one: every mode is refreshed at once, the first one twice.
 
    | Mode | What the refresh arm writes into `viability` |
    |---:|---|
@@ -264,7 +277,7 @@ unarmed / 5.0f armed** as the sole task, plus a car-jump modifier.
 * **PS2 guards the score write.** `PrefferMode__14ai_fight_modes` takes a 4th `bool` parameter the PC
   signature lacks and only stamps a mode when
   `(bool_param == 0) || (0.0 <= current_score) || (mission_clock − pref_at > 9999)`.
-  `ai_fight_modes_set_mode_score` writes unconditionally. Predicted consequence: on PS2 a
+  `ai_fight_modes_set_mode_pref_score` writes unconditionally. Predicted consequence: on PS2 a
   freshly-written **negative** mode score is sticky for ~10 s and cannot be re-seeded, while on PC it
   can be overwritten immediately — and since `ai_fight_modes_set_enemy` seeds modes 2 and 1 on
   every enemy change, PS2 NPCs may be slower to re-weight their fight mode when the enemy switches

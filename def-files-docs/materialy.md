@@ -1,6 +1,6 @@
 # `tables\materials.def` — surface / material table
 
-**Created** 2026-06-04 11:16 +0200 · **Modified** 2026-11-01 10:31 +0100
+**Created** 2026-06-04 11:16 +0200 · **Modified** 2026-12-02 18:39 +0100
 
 The collision **surface-material table**. Each numeric id names one record. Ids are used as a
 **byte** throughout the engine: a collision contact stores the hit geometry's material id, which
@@ -52,13 +52,14 @@ reference. The original is in Czech; the table below is translated to English.
 ### 1a. The vehicle surface block and `S_VEH_MATERIAL`
 
 `car_load_materials` copies the block at `+0x108` .. `+0x12c` of every record, clamped, into one
-`S_VEH_MATERIAL` (`0x30` bytes) per material id and hands the list to `vehicle_set_materials`, which
+`S_VEH_MATERIAL` (`0x30` bytes, typedef in `structs/vehicle.md` §1o) per material id and hands the list to `vehicle_set_materials`, which
 keeps it at `g_vehicle_materials_begin` and fills the 256-byte reverse index
 `g_vehicle_material_index_by_id` (material id to list position; `structs/vehicle.md` §8a). Every
 vehicle consumer reads a field through that index.
 
 | material record | `S_VEH_MATERIAL` | clamp | default ¹ | meaning | consumer |
 |---|---|---|---|---|---|
+| - | `+0x00` | - | 0 | the material id; the key of the reverse index | `vehicle_set_materials` |
 | `+0x108` | `+0x18` | 0 .. 1 | 0.35 | friction of a car body sliding on the surface ² | `vehicle_body_coll_resolve` |
 | `+0x10c` | `+0x1c` | 1 .. 2 | 1.0 | impulse factor of a car body striking the surface, 1 = no bounce ² | `vehicle_body_coll_resolve` |
 | `+0x110` / `+0x114` | `+0x08` / `+0x04` | `+0x04` ≤ `+0x08` | 100 / 100 | longest / shortest flat stretch between two wheel bumps | `vehicle_update_visuals` |

@@ -1,6 +1,6 @@
 # `C_cartridge` — the ejected shell casing
 
-**Created** 2026-08-12 20:08 +0200 · **Modified** 2026-11-15 18:48 +0100
+**Created** 2026-08-12 20:08 +0200 · **Modified** 2026-12-25 17:48 +0100
 
 A `C_bottle` subclass: the **spent cartridge case flicked out of a firing weapon**. It inherits the whole ballistic arc
 from `C_bottle` and adds only a landing sound and a retirement rule. `cartridge_` maps the PS2 class tag `11C_cartridge` onto a
@@ -24,8 +24,8 @@ lowercase prefix; the English word is also what the thing is. The prefix is not 
 The class adds **one** field; `+0x000..+0x137` is `C_bottle` (`structs/bottle.md` §1).
 
 ```c
-typedef struct C_cartridge {                  // 0x13c bytes; C_bottle base +0x000..+0x137
-    /* +0x138 */ uint8_t type;                // [H] 1 = shotgun shell, 0 = any other gun
+typedef struct C_cartridge {                  // : C_bottle, 0x13c bytes; base +0x000..+0x137
+    /* +0x138 */ uint8_t is_shotgun_shell;    // [H] 1 = shotgun shell, 0 = any other gun
 } C_cartridge;
 ```
 
@@ -35,7 +35,7 @@ Measured by a register-tag census of the class's functions and by reading every 
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x138 | type | H | `cartridge_set_type` | `cartridge_ai_tick` | 1 = shotgun shell (§4a); selects the landing-sound column and halves `+0x88`; a bool per the spawner's PS2 signature (§7c) |
+| +0x138 | is_shotgun_shell | H | `cartridge_set_shotgun_shell` | `cartridge_ai_tick` | 1 = shotgun shell (§4a); selects the landing-sound column and halves `+0x88`; a bool per the spawner's PS2 signature (§7c) |
 
 ### 2a. Inherited fields this class re-purposes or pins down
 
@@ -46,10 +46,10 @@ Measured by a register-tag census of the class's functions and by reading every 
 | `+0xa4` `radius` | `bottle_game_init` computes it from the model's bound volume | `cartridge_game_init` overwrites it with `0.1f` |
 | `+0xa8` `frame_axis` | the second axis passed to `SetDir3`, tumbled each tick | set to `(0, 1, 0)` |
 | `+0x84` `landed_sets_state` | chooses act-state 1 vs 2 at flight end | cleared |
-| `+0x88` `restitution` | speed kept per bounce, GameInit = `0.4f` | `cartridge_set_type` sets `0.2f` for a shotgun shell, so a shell bounces lower |
+| `+0x88` `restitution` | speed kept per bounce, GameInit = `0.4f` | `cartridge_set_shotgun_shell` sets `0.2f` for a shotgun shell, so a shell bounces lower |
 | `+0x100` `bounce_count` | +1 per ground contact in `bottle_ai_tick` | `cartridge_ai_tick` retires the casing past 15 bounces |
 | `+0x104` `on_ground` | the ground ray hit this tick | forces the landing-sound path |
-| `+0x134` `ray_all_layers` | clear: the ground ray tests mask 2 | `cartridge_game_init` sets it, so a casing's ground ray tests every layer |
+| `+0x134` `ray_static_only` | clear: the ground ray leaves out mask 2 | `cartridge_game_init` sets it, so a casing's ground ray tests the static world only |
 | `+0x12c` | part of the saved tail | the surface material id of the last contact, the index into `g_surface_material_table` |
 
 ## 3. Method family
@@ -71,19 +71,19 @@ classes' identical ones. `game_new_cartridge` (`structs/game.md`) exists only to
 
 ### 3b. Accessors
 
-None: `cartridge_set_type` also writes `+0x88`.
+None: `cartridge_set_shotgun_shell` also writes `+0x88`.
 
 ### 3c. Behaviour
 
 | PC VA | PC name | PS2 twin | PS2 VA | Status | Role |
 |---|---|---|---|---|---|
 | 0x00462330 | `stub_rettrue_args4_00462330` | - | - | - | slots 23 and 24; a shared stub |
-| 0x00462420 | `stub_ret0_cdecl_00462420` | - | - | - | slot 22; a shared stub: a casing has no savegame data |
+| 0x00462420 | `stub_ret0_args0_00462420` | - | - | - | slot 22; a shared stub: a casing has no savegame data |
 | 0x00476fe0 | `cartridge_ai_tick` | - | - | CONFIRMED | slot 13; `bottle_ai_tick`, then the landing sound and the retirement rule (§5) |
 | 0x004771f0 | `thunk_bottle_update` | - | - | STRUCTURAL | slot 14; a 5-byte `jmp bottle_update` |
 | 0x00477200 | `cartridge_game_init` | - | - | CONFIRMED | slot 25; `bottle_game_init`, then the overrides of §2a and `+0x65` = 1 |
 | 0x00477260 | `cartridge_game_done` | - | - | CONFIRMED | slot 26; copies the frame's position, rotation and parent back to the actor, `bottle_game_done` |
-| 0x004772e0 | `cartridge_set_type` | - | - | STRUCTURAL | non-virtual; stores `type`, and a non-zero type sets `+0x88` to 0.2 |
+| 0x004772e0 | `cartridge_set_shotgun_shell` | - | - | STRUCTURAL | non-virtual; stores `is_shotgun_shell`, and a non-zero value sets `+0x88` to 0.2 |
 | 0x00482690 | `stub_retfalse_args24_00482690` | - | - | - | slot 30, `Collision`; a shared stub |
 | 0x0048a4f0 | `stub_retfalse_args32_0048a4f0` | - | - | - | slot 31, `Hit`; a shared stub |
 | 0x0048af90 | `bottle_subclass_init_require_frame` | - | - | STRUCTURAL | slot 18; `frame ? bottle_init(frame) : false`, a fold shared with `C_grenade` and `C_smoke_trail` (`structs/grenade.md` §4c); its twins belong to those classes |
@@ -130,7 +130,7 @@ next slot, wraps at the pool size, and never allocates at runtime. `game_done` a
 1. Chain `bottle_ai_tick`, the inherited ballistics.
 2. **Spent?** (`flight_speed` < 0.01 and `fall_accum` < 0.01), or `fall_accum` > 50.0, or `+0x100` > 15.
 3. If spent, or `+0x104` is set, and the player frame is within 100.0 squared units: walk the three `g_cartridge_sounds` slots for a free
-   one, build a sound from `g_surface_material_table[+0x12c].{+0x28 | +0x2c}`, the column chosen by `type`, place the emitter at the
+   one, build a sound from `g_surface_material_table[+0x12c].{+0x28 | +0x2c}`, the column chosen by `is_shotgun_shell`, place the emitter at the
    casing's position, rewrite the emitter frame's flag word `& 0xfffffedf | 0x40000000` (the project's documented sound-emitter
    fingerprint) and attach it to the mission scene.
 4. If spent: `game_invalidate_actor` + `game_remove_temporary_actor`, so the slot returns to the pool; the act-state 2 that

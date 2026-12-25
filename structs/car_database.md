@@ -1,11 +1,11 @@
 # `G_CarDatabase` — the car catalogue
 
-**Created** 2026-08-23 16:22 +0200 · **Modified** 2026-11-04 16:46 +0100
+**Created** 2026-08-23 16:22 +0200 · **Modified** 2026-12-04 13:19 +0100
 
 The read-only catalogue behind every car in the game: which models exist, what each is called,
 which colours it has, what it is worth to steal, and which of race, championship and Free Ride it
 is unlocked for. It owns three `.def` tables loaded whole out of the DTA archive and never written
-back. A file-scope singleton at `0x00671ef0` (registered as `g_car_database_car_count`, its `+0x00`),
+back. A file-scope singleton at `0x00671ef0` (registered as `g_car_database`; its `+0x00` is `car_count`),
 constructed by `car_database_static_init`.
 
 | | |
@@ -58,10 +58,10 @@ table returns entry 0 instead.
 
 ```c
 typedef struct S_car_index {                 // 0xa4 bytes
-    /* +0x00 */ char     model[0x20];          // [H] model base name; the key of every by-name scan
-    /* +0x20 */ char     wreck_model[0x20];    // [H] the wreck model
-    /* +0x40 */ char     shadow_model[0x20];   // [H] the fake-shadow join key
-    /* +0x60 */ char     display_name[0x20];   // [H] the name shown in menus
+    /* +0x00 */ char     model[32];            // [H] model base name; the key of every by-name scan
+    /* +0x20 */ char     wreck_model[32];      // [H] the wreck model
+    /* +0x40 */ char     shadow_model[32];     // [H] the fake-shadow join key
+    /* +0x60 */ char     display_name[32];     // [H] the name shown in menus
     /* +0x80 */ uint32_t manufacturer;         // [H] the manufacturer number n, tested as 1 << n
     /* +0x84 */ uint32_t race_mask;            // [H] race unlock mask
     /* +0x88 */ uint32_t class_mask;           // [H] class / championship mask
@@ -116,7 +116,7 @@ and 82, and nothing reads it.
 
 ```c
 typedef struct S_player_index {              // 0x24 bytes
-    /* +0x00 */ char     model[0x20];          // [H] a civilNN.i3d human model name
+    /* +0x00 */ char     model[32];            // [H] a civilNN.i3d human model name
     /* +0x20 */ uint32_t civil_mask;           // [H] civilian-usage mask
 } S_player_index;
 ```

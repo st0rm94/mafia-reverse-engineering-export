@@ -1,6 +1,6 @@
 # `C_player` — the player actor
 
-**Created** 2026-07-12 14:05 +0200 · **Modified** 2026-11-16 21:19 +0100
+**Created** 2026-07-12 14:05 +0200 · **Modified** 2026-12-25 19:42 +0100
 
 The player-controlled person: on-foot, driving and in-car fire control, sniper mode, control lock
 and fade, the car-damage bar and the player save record. It derives from `C_human` and adds a
@@ -10,7 +10,7 @@ and fade, the car-damage bar and the player save record. It derives from `C_huma
 | | |
 |---|---|
 | PC prefix | `player_` |
-| PC kind (`+0x10`) | `2`, stamped by `player_ctor` over `C_human`'s 3 (`structs/entity_kind.md` §1) |
+| PC kind (`+0x10`) | `2`, stamped by `player_ctor` over `C_human`'s 3 (`basic/artifacts/actor_kind.md` §1) |
 | PC vtable | `g_player_vt` @ `0x0063c908` |
 | PC base class | `C_human` (`structs/human.md`); `player_ctor` calls `human_ctor` |
 | PC instance size | `0xb00` (`operator_new(0xb00)` in the actor factory's kind-2 arm; the last field ends at `0xb00`) |
@@ -30,17 +30,17 @@ reads (`structs/human.md`). `+0x644` is current health, which
 `player_save_game_load` clamps to the max and pushes to `hud_set_player_health_value`.
 
 ```c
-typedef struct C_player {                        // 0xb00 bytes; extends C_human
-    /* +0xa9c */ uint16_t drive_primary_bits;    // [H] one bit per driving axis owned by its primary key
+typedef struct C_player {                        // : C_human, 0xb00 bytes
+    /* +0xa9c */ E_drive_axis_bits drive_primary_bits; // [H] the driving axes owned by their primary key (§2d)
     /* +0xaa0 */ float    turn_last_input;       // [H] the last non-zero turn input (its sign)
     /* +0xaa4 */ float    turn_idle_s;           // [H] seconds since the turn input was non-zero
     /* +0xaa8 */ float    turn_pending;          // [H] turn amount still to apply
     /* +0xaac */ uint32_t use_probe_elapsed_ms;  // [H] time since the last usable-object probe
     /* +0xab0 */ uint32_t use_probe_period_ms;   // [H] the probe interval: 200 by the ctor, 536 by GameInit
-    /* +0xab4 */ I3D_frame *model_base_frame;    // [H] the model's "base" sub-frame
+    /* +0xab4 */ I3D_object *model_base_frame;   // [H] the body's visual (single mesh or morph) that fades with the player, or NULL
     /* +0xab8 */ float    alpha;                 // [H] current fade level, 1.0 = opaque
     /* +0xabc */ float    alpha_target;          // [H] 0.0 in the eye view, else 1.0
-    /* +0xac0 */ std::vector<I3D_object*> alpha_list; // [H] {alloc, begin, end, cap}
+    /* +0xac0 */ std::vector<I3D_object *> alpha_list; // [H] {alloc, begin, end, cap}
     /* +0xad0 */ float    shot_accuracy_spread;  // [H] accumulated crosshair penalty
     /* +0xad4 */ int32_t  aim_hold_ms;           // [H] time the aimed pose is held
     /* +0xad8 */ uint8_t  horn_held;             // [H] the horn key is down (driving)
@@ -49,7 +49,7 @@ typedef struct C_player {                        // 0xb00 bytes; extends C_human
     /* +0xadb */ uint8_t  manual_gearbox;        // [M] flipped by the gearbox key; the car's flag is its inverse
     /* +0xadc */ int32_t  car_damage_window_ms;  // [H] 3000 on show, -1 on invalidate
     /* +0xae0 */ C_car   *car_damage_target;     // [H] the car whose damage bar is shown
-    /* +0xae4 */ int32_t  side_roll_state;       // [H] double-tap detector state, 0..3
+    /* +0xae4 */ E_side_roll_state side_roll_state; // [H] double-tap detector of the side roll (§2c)
     /* +0xae8 */ uint32_t side_roll_tap_ms;      // [H] game time of the last tap edge
     /* +0xaec */ uint8_t  side_roll_first_dir;   // [H] the side of the first tap
     /* +0xaf0 */ uint32_t last_shown_weapon;     // [H] last weapon slot announced on the HUD
@@ -60,8 +60,8 @@ typedef struct C_player {                        // 0xb00 bytes; extends C_human
 } C_player;
 ```
 
-* **`drive_primary_bits`.** Bits 1 steer, 2 accelerate, 4 brake, 8 clutch: set while the axis's
-  PRIMARY key binding owns it (§5a). `player_game_init` writes `0xffff`.
+* **`drive_primary_bits`.** One bit per driving axis (§2d), set while the axis's PRIMARY key binding
+  owns it (§5a). `player_game_init` writes `0xffff`.
 * **The turn smoothing (`+0xaa0`..`+0xaa8`).** `player_ai_walk` adds each frame's turn input to
   `turn_pending` (restarting it when the input changes sign), applies at most
   `g_max_aiming_speed_x * frame_s * 40` of it per frame, and drops the rest once the input has
@@ -74,19 +74,67 @@ typedef struct C_player {                        // 0xb00 bytes; extends C_human
   countdown stops while `shotgun_reload_pending`, `shooting`, `crouched` or `car_aim_active` is set
   and in world special mode 5 (sniper). On foot, `human_can_aim` failing drops the pose at once.
 * **The side roll (`+0xae4`..`+0xaec`).** With the options toggle `g_side_roll_enabled` on,
-  `player_ai_walk` runs a 4-state detector over the strafe keys: press, release and press again on
-  the same side with each edge within 200 ms (`side_roll_tap_ms`) reaches state 3, which sets
+  `player_ai_walk` runs a 4-state detector (§2c) over the strafe keys: press, release and press again on
+  the same side with each edge within 200 ms (`side_roll_tap_ms`) reaches `SIDE_ROLL_DONE`, which sets
   `anim_slot` `+0x70` to `0xb` (left) or `0xc` (right) and forces the jump input, so `human_do_jump`
-  runs in the same frame.
+  runs in the same frame. It works only without Forwards and Backwards, and only while Jump is not
+  pressed itself.
+* **What the controls pick on foot.** Opposite keys cancel each other; one of the eight `human_go_*`
+  functions gets what is left. Its run argument is `walk_run_toggle`, inverted while Walk / Run is held
+  and false while the player is blocked (`progress_ratio` below 0.5); the three backward functions take
+  none. Fire needs a living player who is idle, walking or seated and carries no box or body.
+* **Fire in a car.** `player_ai_drive` shoots with a handgun only, `player_ai_car_fire` also with a long
+  gun; both need a muzzle and `WEAPON_PHASE_END` as the current fire phase, and send the shot to the point
+  under the centre of the camera. The target ray is 100 units long; a dynamic object with an owner whose
+  triangles the ray misses does not stop it: the ray goes on 0.5 behind the hit. With any other class Fire
+  raises the aimed pose with the free look (`car_aim_active`), for the driver not in a race. While aimed, a
+  second ray keeps `shot_target` under the centre of the camera. Neither tick tests an angle, a seat or a window.
+* **The driver's look keys.** Look Left and Look Right turn the camera (`E_camera_look`,
+  `structs/camera.md` §2e); both together look back.
+* **The action button on foot.** A carried body is only put down. Otherwise `using_object_find_near_objects`
+  searches around a point 0.8 in front of the player and 0.9 above the feet, and the action menu shows what it
+  finds. The owner of the picked record is tested before its action code: a detector always gets
+  `detector_use`; a `C_entity` gets the body search (2012), the pick-up of the body (2013) or, with any other
+  code, event 60000 of its script. Only then the code counts.
+* **Hijacking a car (2009).** Refused with one of the screams `0x84`..`0x86`: a police or gang car of the
+  traffic; a model the player cannot open, when the car is locked or a traffic car (not with bit `0x20` of
+  `cheat_flags`).
+* **The start of a car break-in.** Only a locked car (`must_steal`) starts it. The player is put beside the
+  door at once, at most 0.4 from the body of the car; the time is the steal time of the model, 2000 to 30000 ms.
+* **The end of a car break-in.** 750 ms after it began, `player_ai` cancels it once the Action Button is up;
+  with `action_menu_had_choices` set the left mouse button must be up too.
 * **The horn key.** Driving, the horn input sets `horn_held`, sounds the car's horn (`car+0x51c`)
   and raises the horn script event; on foot the same input plays `horn_on_foot_sound`, at most once
   per 2000 ms.
 * **`manual_gearbox`.** The gearbox key flips it. `player_ai_drive`, `human_update`, `human_use_actor`
-  and `human_put_in_vehicle_at_seat` each store its inverse into the car's `+0x5b8`
+  and `human_put_in_car_at_seat` each store its inverse into the car's `+0x5b8`
   (`C_Vehicle+0x548`, `structs/vehicle.md` §1), where 1 is the automatic gearbox:
   `vehicle_tick_drivetrain` runs the automatic shift only while it is set. The HUD shows the same
   byte as the A / M transmission character (`structs/hud.md`); the letter it draws for 1 is Open
   item 1.
+
+### 1a. `U_vector_or_vector_s_game_item` — a record two or more temporaries share
+
+Three stack slots of `player_do_action_button_on_foot` have this type: each holds a direction or a position
+first and a list of items in a later block.
+
+```c
+typedef union U_vector_or_vector_s_game_item { // 0x10 bytes
+    /* +0x00 */ S_vector position;              // [H] a direction, an offset or a position
+    /* +0x00 */ vector_S_GameItem items;        // [H] items taken or to be dropped
+} U_vector_or_vector_s_game_item;
+```
+
+### 1b. `U_vector_or_vector_g_inventory_ptr` — a record two or more temporaries share
+
+The same function keeps a position in this slot and, later, the inventories the action menu shows.
+
+```c
+typedef union U_vector_or_vector_g_inventory_ptr { // 0x10 bytes
+    /* +0x00 */ S_vector position;              // [H] a world position
+    /* +0x00 */ vector_G_Inventory_ptr inventories; // [H] inventories for the menu
+} U_vector_or_vector_g_inventory_ptr;
+```
 
 ## 2. Field evidence
 
@@ -101,26 +149,67 @@ Measured by a census of every `this+N` access in the `player_*` functions and by
 | +0xaa8 | turn_pending | H | `player_ai_walk`, `player_game_init`, `player_save_game_load` | `player_ai_walk`, `player_save_game_save` | §1 |
 | +0xaac | use_probe_elapsed_ms | H | `player_ctor`, `player_ai_walk`, `player_game_init` | `player_ai_walk` | §1 |
 | +0xab0 | use_probe_period_ms | H | `player_ctor` (200), `player_game_init` (`0x218` = 536) | `player_ai_walk` | §1 |
-| +0xab4 | model_base_frame | H | `player_game_init`, `player_change_model` | `player_set_alpha` | accepted only if the frame's type (`+0x110`) is 1 and its FourCC (`+0x1d4`) is `'SNGM'` (`0x4d474e53`) or `'SMMR'` (`0x524d4d53`), the visual types `LS3DF.dll` names `I3D_VISUAL_SINGLEMESH` and `I3D_VISUAL_SINGLEMORPH` |
-| +0xab8 | alpha | H | `player_ai`, `player_game_init`, `player_change_model`, `player_fade_reset`, `player_save_game_load` (0; the saved value is not read) | `player_ai`, `player_add_alpha_object`, `player_save_game_save` | `player_ai` moves it toward `alpha_target` by `0.003 × frame ms` (0 to 1 in about 333 ms), clamps it and applies it with `player_set_alpha` |
-| +0xabc | alpha_target | H | `player_ai` (0.0 while `camera_is_look_from_eyes`, else 1.0), `player_fade_reset`, `player_save_game_load` (1.0; the saved value is not read) | `player_save_game_save` | `player_ai` steers `alpha` with the value it has just computed |
-| +0xac0 | alpha_list | H | `player_ctor`, `player_dtor`, `player_game_init`, `player_change_model` (`end = begin`), `player_alpha_list_add_frame_tree`, `player_alpha_list_remove_frame_tree` | `player_set_alpha`, `player_dtor` | `lea edx,[this+0xac0]` is the argument `player_add_alpha_object` / `player_del_alpha_object` hand their helper; elements are `I3D_object*` |
-| +0xad0 | shot_accuracy_spread | H | `player_add_shot_accuracy_penalty` (adds `weapon_record+0x84`), `player_ai` (decay), `player_game_init`, `player_save_game_load` | `player_add_shot_accuracy_penalty`, `player_ai`, `player_save_game_save` | pushed to the HUD as `spread*3.0+1.0` (`hud_set_player_accuracy`, the aim-crosshair scale); above 1.0 it re-seeds to `rand*0.2+0.8`; also mirrored to `C_game+0xd8`, the camera's `aim_spread` (`structs/camera.md` §2), which scales the sniper-scope sway |
+| +0xab4 | model_base_frame | H | `player_game_init`, `player_change_model` | `player_set_alpha` | accepted only if it is a visual (`FRAME_VISUAL`) of class `I3D_VISUAL_SINGLEMESH` or `I3D_VISUAL_SINGLEMORPH` (`structs/i3d_frame.md` §5a); its slot `set_transparency` gets the alpha |
+| +0xab8 | alpha | H | `player_ai`, `player_game_init`, `player_change_model`, `player_fade_reset`, `player_save_game_load` (0; the saved value is not read), `game_init` | `player_ai`, `player_add_alpha_object`, `player_save_game_save` | `player_ai` moves it toward `alpha_target` by `0.003 × frame ms` (0 to 1 in about 333 ms), clamps it and applies it with `player_set_alpha` |
+| +0xabc | alpha_target | H | `player_ai` (0.0 while `camera_is_look_from_eyes`, else 1.0), `player_fade_reset`, `player_save_game_load` (1.0; the saved value is not read), `game_init` | `player_save_game_save` | `player_ai` steers `alpha` with the value it has just computed |
+| +0xac0 | alpha_list | H | `player_ctor`, `player_dtor`, `player_game_init`, `player_change_model` (`end = begin`), `player_alpha_list_add_frame_tree`, `player_alpha_list_remove_frame_tree` | `player_set_alpha`, `player_dtor`, `player_add_alpha_object`, `player_del_alpha_object` | `lea edx,[this+0xac0]` is the argument `player_add_alpha_object` / `player_del_alpha_object` hand their helper; elements are `I3D_object*` |
+| +0xad0 | shot_accuracy_spread | H | `player_add_shot_accuracy_penalty` (adds the item's `accuracy_penalty`), `player_ai` (decay), `player_game_init`, `player_save_game_load` | `player_add_shot_accuracy_penalty`, `player_ai`, `player_save_game_save`, `game_tick`, `human_shooting` | pushed to the HUD as `spread*3.0+1.0` (`hud_set_player_accuracy`, the aim-crosshair scale); above 1.0 it re-seeds to `rand*0.2+0.8`; also mirrored to `C_game+0xd8`, the camera's `aim_spread` (`structs/camera.md` §2), which scales the sniper-scope sway |
 | +0xad4 | aim_hold_ms | H | `player_add_shot_accuracy_penalty` (3000), `player_ai_drive` and `player_ai_car_fire` (300000), `player_ai` (countdown, 0), `player_game_init`, `player_save_game_load` | `player_ai`, `player_save_game_save` | §1 |
 | +0xad8 | horn_held | H | `player_ai_drive`, `player_do_action_button_in_car` (0 on menu option `0x7d5`), `player_game_init`, `player_save_game_load` | `player_ai_drive`, `player_do_action_button_in_car`, `player_save_game_save` | §1 |
-| +0xad9 | walk_run_toggle | H | `player_ai_walk` (the toggle key at controls `+0x6c`), `player_game_init` (1), `player_save_game_load` | `player_ai_walk` (inverted while input slot 8 or 9 is held), `player_save_game_save` | set runs: `human_set_movement_intent_forward` takes 5.0 for a set argument and 1.7 for a clear one; `+0x71c` below 0.5 forces walking |
+| +0xad9 | walk_run_toggle | H | `player_ai_walk` (the toggle key at controls `+0x6c`), `player_game_init` (1), `player_save_game_load` | `player_ai_walk` (inverted while input slot 8 or 9 is held), `player_save_game_save` | set runs: `human_go_forward` takes 5.0 for a set argument and 1.7 for a clear one; `+0x71c` below 0.5 forces walking |
 | +0xada | controls_locked | H | `player_lock_controls`, `player_game_init`, `player_save_game_load` | `player_ai`, `player_collision`, `player_hit`, `player_save_game_save` | last field of the save record |
-| +0xadb | manual_gearbox | M | `player_ai_drive` (the key at controls `+0xe4`), `player_game_init` | `player_ai_drive`, `human_update`, `human_use_actor`, `human_put_in_vehicle_at_seat` | each stores `car+0x5b8 = (this == 0)`. That 1 on the car is the automatic gearbox rests on `structs/vehicle.md`; a body read of `vehicle_tick_drivetrain` promotes the row. §1, Open item 1 |
+| +0xadb | manual_gearbox | M | `player_ai_drive` (the key at controls `+0xe4`), `player_game_init` | `player_ai_drive`, `human_update`, `human_use_actor`, `human_put_in_car_at_seat` | each stores `car+0x5b8 = (this == 0)`. That 1 on the car is the automatic gearbox rests on `structs/vehicle.md`; a body read of `vehicle_tick_drivetrain` promotes the row. §1, Open item 1 |
 | +0xadc | car_damage_window_ms | H | `player_show_car_damage_bar` (3000), `player_invalidate_car_damage_bar` (−1), `player_ai`, `player_game_init` | `player_ai` | - |
 | +0xae0 | car_damage_target | H | `player_show_car_damage_bar`, `player_invalidate_car_damage_bar`, `player_ai`, `player_game_init` | `player_ai`, `player_invalidate_car_damage_bar` | HUD flag bit `0x10000` (`cardamagevisible`); show requires the car's show-damage flag `car+0x2031`, which only the script command `showcardamage` sets (`structs/car.md` §1); invalidate fires only for this car and keeps the bar while the player sits in a car |
 | +0xae4 | side_roll_state | H | `player_ai_walk`, `player_game_init` | `player_ai_walk` | §1 |
 | +0xae8 | side_roll_tap_ms | H | `player_ai_walk` (the game clock `C_game+0x2b0c`), `player_game_init` | `player_ai_walk` | §1 |
 | +0xaec | side_roll_first_dir | H | `player_ai_walk` | `player_ai_walk` | §1 |
 | +0xaf0 | last_shown_weapon | H | `player_game_init`, `player_show_weapon_name` | `player_show_weapon_name` | compared with the equipped slot `+0x4a0` so the HUD line fires only on a change |
-| +0xaf4 | action_menu_had_choices | H | `player_do_action_button_on_foot` (option count > 1, in the car-entry arms) | `player_ai` | gates cancelling the car break-in, `+0x40c` = 10: while set, the cancel also needs bit 0 of the `g_engine` vtable `+0xe8` query clear |
+| +0xaf4 | action_menu_had_choices | H | `player_do_action_button_on_foot` (option count > 1, in the car-entry arms) | `player_ai` | gates cancelling the car break-in, `+0x40c` = 10: while set, the cancel also needs the left mouse button up (bit 0 of the `g_engine` slot `+0xe8`, `get_mouse_buttons`) |
 | +0xaf5 | car_aim_active | H | `player_ai_drive`, `player_ai_car_fire` (1, with `camera_enable_free_look`), `player_do_action_button_in_car` (0), `player_game_init` | `player_ai` | holds `aim_hold_ms` |
 | +0xaf8 | horn_on_foot_sound | H | `player_ai_walk` (through `g_i3d_driver` slot `0x4c`, type 4), `player_game_init`, `player_game_done` (released) | `player_ai_walk`, `player_game_done` | §1 |
 | +0xafc | horn_on_foot_ms | H | `player_ai_walk`, `player_game_init` | `player_ai_walk` | the 2000 ms gate |
+
+### 2a. `U_vector_or_vector_s_game_item`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | position | H | `player_do_action_button_on_foot` | `player_do_action_button_on_foot` | - |
+| +0x00 | items | H | `player_do_action_button_on_foot` | `player_do_action_button_on_foot` | - |
+
+### 2b. `U_vector_or_vector_g_inventory_ptr`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | position | H | `player_do_action_button_on_foot` | `player_do_action_button_on_foot` | - |
+| +0x00 | inventories | H | `player_do_action_button_on_foot` | `player_do_action_button_on_foot` | - |
+
+### 2c. `E_side_roll_state` — `side_roll_state`, the double-tap detector
+
+A 4-byte enum, a closed `switch` in `player_ai_walk`. The names are this project's.
+
+| Value | Name | Meaning | Left when |
+|---|---|---|---|
+| 0 | `SIDE_ROLL_NONE` | no tap | one side key alone goes down: 1 |
+| 1 | `SIDE_ROLL_PRESSED` | first press | all four direction keys are up: 2 within 200 ms, else 0; another combination: 0 |
+| 2 | `SIDE_ROLL_RELEASED` | released in time | the same side goes down again: 3 within 200 ms, else 0; another combination: 0 |
+| 3 | `SIDE_ROLL_DONE` | second press in time, the roll starts | the side key alone is no longer held: 0 |
+
+With the option off, or when the other side is pressed, the state goes to 0.
+
+### 2d. `E_drive_axis_bits` — `drive_primary_bits`, the driving axes
+
+A 2-byte enum of flag bits, the type of `drive_primary_bits` here and in `S_player_save_record`
+(`structs/savegame_records.md`). The names are this project's; how the bits are used is in §5a.
+
+| Value | Name | Axis |
+|---|---|---|
+| `0x1` | `DRIVE_AXIS_STEER` | steer left and right |
+| `0x2` | `DRIVE_AXIS_ACCEL` | accelerate |
+| `0x4` | `DRIVE_AXIS_BRAKE` | brake / reverse |
+| `0x8` | `DRIVE_AXIS_CLUTCH` | clutch |
+
+`player_game_init` also sets the twelve bits above them; `player_ai_drive` tests only these four.
 
 ## 3. Method family
 
@@ -155,50 +244,50 @@ The class has no accessor of its own: every member does more than one load or st
 | 0x004c6cc0 | `player_save_data` | `SaveData__8C_playerFP7C_chunk` | 0x001ab080 | CONFIRMED | forwards to `human_save_data`; the class adds nothing to the chunk stream |
 | 0x004c6ce0 | `player_load_data` | `LoadData__8C_playerFP7C_chunk` | 0x001ab0a0 | CONFIRMED | forwards to `human_load_data` |
 | 0x004c6d00 | `player_save_game_get_size` | `SaveGameGetSize__8C_playerFv` | 0x001ab0c0 | CONFIRMED | the `C_human` size + `0x22` |
-| 0x004c6d10 | `player_save_game_save` | `SaveGameSave__8C_playerFPPv` | 0x001ab0e0 | CONFIRMED | chains `human_save_game_save`; tag byte 1, then `drive_primary_bits`, the three turn fields, `alpha`, `alpha_target`, `shot_accuracy_spread`, `aim_hold_ms`, `horn_held`, `walk_run_toggle`, `controls_locked` (`0x22` bytes) |
-| 0x004c6da0 | `player_save_game_load` | `SaveGameLoad__8C_playerFPPv` | 0x001ab190 | CONFIRMED | the inverse, except `alpha` and `alpha_target`, which it sets to 0 and 1.0; for the active player re-syncs the HUD |
+| 0x004c6d10 | `player_save_game_save` | `SaveGameSave__8C_playerFPPv` | 0x001ab0e0 | CONFIRMED | chains `human_save_game_save`; `version` 1, then `drive_primary_bits`, the three turn fields, `alpha`, `alpha_target`, `shot_accuracy_spread`, `aim_hold_ms`, `horn_held`, `walk_run_toggle`, `controls_locked` (`0x22` bytes) |
+| 0x004c6da0 | `player_save_game_load` | `SaveGameLoad__8C_playerFPPv` | 0x001ab190 | CONFIRMED | the inverse, except `alpha` and `alpha_target`, which it sets to 0 and 1.0. Only for the active player: ends the sniper mode, limits the health to its maximum, shows it on the HUD (at least 1 while alive) and sets the crosshair |
 | 0x004c6ec0 | `thunk_human_death` | `Death__8C_playerFv` | 0x001ab3a0 | CONFIRMED | slot 29, one dataref: a 5-byte `jmp` to `human_death` |
-| 0x004c6ed0 | `player_ai_walk` | `AI_walk__8C_playerFUiP17G_ConsoleControls` | 0x001ac740 | CONFIRMED | the on-foot control tick (§1) |
-| 0x004c91f0 | `player_ai_drive` | `AI_drive__8C_playerFUiP17G_ConsoleControls` | 0x001af120 | CONFIRMED | the driver-seat tick (seat `+0xac` = 0): axes, horn, gearbox, drive-by aim through `human_do_aimed` and `collision_test_line_horizontal` |
-| 0x004ca570 | `player_ai_car_fire` | `AI_car_fire__8C_playerFUiP17G_ConsoleControls` | 0x001afb80 | CONFIRMED | the passenger-seat fire tick |
-| 0x004cb1b0 | `player_ai` | `AI__8C_playerFUi` | 0x001b0590 | CONFIRMED | the control tick: picks one of the three sub-ticks by the vehicle link `+0x98` and the seat, runs the fade, the aim hold and the car-damage window; chains `human_ai` |
+| 0x004c6ed0 | `player_ai_walk` | `AI_walk__8C_playerFUiP17G_ConsoleControls` | 0x001ac740 | CONFIRMED | `(dt_ms, sampled_values, oneshot_values)`: the control tick on foot, in a train and on the cargo bed of a truck: use probe, side roll, aiming, movement, jump, map, inventory and weapon keys, horn, fire, sniper mode, reload, crouch (§1). A dead player gets the use probe and the throw bar only |
+| 0x004c91f0 | `player_ai_drive` | `AI_drive__8C_playerFUiP17G_ConsoleControls` | 0x001af120 | CONFIRMED | `(dt_ms, sampled_values, oneshot_values)`: the control tick at seat 0 of a car: engine start, the four driving axes (§5a), view, hand brake, gears, horn, gearbox, speed limiter, the HUD gauges, map, inventory and weapon keys, fire and aim (§1) |
+| 0x004ca570 | `player_ai_car_fire` | `AI_car_fire__8C_playerFUiP17G_ConsoleControls` | 0x001afb80 | CONFIRMED | `(dt_ms, sampled_values, oneshot_values)`: the control tick at another seat of a car: map, inventory and weapon keys, fire and aim (§1) |
+| 0x004cb1b0 | `player_ai` | `AI__8C_playerFUi` | 0x001b0590 | CONFIRMED | the player's tick: the damage bar, `human_ai`, the fade, the camera key, one of the three control ticks, the upper body's look point 10 units in front of the camera, the aim hold, the accuracy, the action button and the end of a car break-in (§1) |
 | 0x004cba50 | `thunk_human_update` | `Update__8C_playerFUi` | 0x001b38e0 | CONFIRMED | slot 14, one dataref: a 5-byte `jmp` to `human_update` |
-| 0x004cba60 | `player_game_init` | `GameInit__8C_playerFv` | 0x001b3920 | CONFIRMED | resets the whole band (`drive_primary_bits` = `0xffff`) and re-caches `model_base_frame` |
-| 0x004cbb80 | `player_game_done` | `GameDone__8C_playerFv` | 0x001b3a60 | CONFIRMED | releases `horn_on_foot_sound`, chains `human_game_done` |
-| 0x004cbbc0 | `player_collision` | `Collision__8C_playerFP7C_actorRC8S_vectorRC8S_vectorRC8S_vectorfP9I3D_frame` | 0x001b3ac0 | CONFIRMED | while `controls_locked`, ignored unless `police_board_is_actor_in_pursuit`; else `human_collision` |
-| 0x004cbc10 | `player_hit` | `Hit__8C_playerF10E_hit_typeRC8S_vectorRC8S_vectorRC8S_vectorfP7C_actorUiP9I3D_frame` | 0x001b3b70 | CONFIRMED | the same lock guard, `human_hit`, then the HUD health; leaves sniper mode in world mode 5 |
-| 0x004cbcc0 | `player_update_controls` | `UpdateControls__8C_playerFv` | 0x001b3d00 | CONFIRMED | while driving, `vehicle_set_steering_linearity(g_steering_linearity)` |
-| 0x004cbd00 | `player_do_action_button_on_foot` | `Do_AB_OwnerNULL__8C_playerFv` | 0x001b3d60 | CONFIRMED | the action button on foot: builds the action menu (textdb `0x7d1..0x7e1`); the only caller of `player_try_use_car` (twice) |
-| 0x004cc950 | `player_do_action_button_in_car` | `Do_AB_OwnerCar__8C_playerFv` | 0x001b4a40 | CONFIRMED | the action button in a car (menu ids `0x7d5`, `0x7d6`; `vehicle_set_engine_on`; calls `Start__8C_pumper`, `structs/pumper.md`) |
-| 0x004ccc80 | `player_indicator_set_aimed` | `IndicatorSetAimed__8C_playerFv` | 0x001b50a0 | CONFIRMED | sets or clears HUD bits `0x20` / `0x8000000` (the aim crosshair) |
-| 0x004ccd20 | `player_add_shot_accuracy_penalty` | `ShootDeAimed__8C_playerFP15S_GameItemTable` | 0x001b51d0 | CONFIRMED | adds the weapon's penalty to `shot_accuracy_spread` (×0.1 in world mode 5), arms `aim_hold_ms` |
+| 0x004cba60 | `player_game_init` | `GameInit__8C_playerFv` | 0x001b3920 | CONFIRMED | start values of the player's own fields (`drive_primary_bits` = `0xffff`; not `action_menu_had_choices`, `alpha_target` and `side_roll_first_dir`), `model_base_frame` from the model's child "base", then `human_game_init` |
+| 0x004cbb80 | `player_game_done` | `GameDone__8C_playerFv` | 0x001b3a60 | CONFIRMED | switches `horn_on_foot_sound` off and releases it, chains `human_game_done` |
+| 0x004cbbc0 | `player_collision` | `Collision__8C_playerFP7C_actorRC8S_vectorRC8S_vectorRC8S_vectorfP9I3D_frame` | 0x001b3ac0 | CONFIRMED | `(other, pos, velocity, normal, force, frame)`: while `controls_locked`, ignored unless `police_board_is_actor_in_pursuit`; else `human_collision` |
+| 0x004cbc10 | `player_hit` | `Hit__8C_playerF10E_hit_typeRC8S_vectorRC8S_vectorRC8S_vectorfP7C_actorUiP9I3D_frame` | 0x001b3b70 | CONFIRMED | the same lock guard, `human_hit`, then for the active player the end of the sniper view and the health on the HUD in percent, at least 1 while alive. Returns true for every hit the lock lets through, whatever `human_hit` returns |
+| 0x004cbcc0 | `player_update_controls` | `UpdateControls__8C_playerFv` | 0x001b3d00 | CONFIRMED | at seat 0 of a car, `vehicle_set_steering_linearity` with `steering_linearity` of the options (`structs/loadsave.md`); called by `game_init` and `game_update_controls` |
+| 0x004cbd00 | `player_do_action_button_on_foot` | `Do_AB_OwnerNULL__8C_playerFv` | 0x001b3d60 | CONFIRMED | the action button on foot (§1): search, action menu, then by the owner of the picked record and its action code (textdb 2000 to 2017); the only caller of `player_start_car_break_in` (twice) |
+| 0x004cc950 | `player_do_action_button_in_car` | `Do_AB_OwnerCar__8C_playerFv` | 0x001b4a40 | CONFIRMED | the action button in a car, nothing during a race: ends the aimed pose, else (below speed 0.5) switches the engine off, else gets out; when `pumper_can_pump` answers `PUMP_WILL_SERVE`, a menu with textdb `0x7d5` (get out) and `0x7d6` (`pumper_start_refuel`, `structs/pumper.md`) |
+| 0x004ccc80 | `player_indicator_set_aimed` | `IndicatorSetAimed__8C_playerFv` | 0x001b50a0 | CONFIRMED | `HUD_AIM` (the crosshair) and `HUD_AMMO` (the ammo counter): both off without a gun; with one the counter is on, the crosshair off in the sniper view and with a box or body, unchanged in a car seat, on otherwise and on the cargo bed |
+| 0x004ccd20 | `player_add_shot_accuracy_penalty` | `ShootDeAimed__8C_playerFP15S_GameItemTable` | 0x001b51d0 | CONFIRMED | `(item_def)`: adds the item's `accuracy_penalty` to `shot_accuracy_spread` (a tenth of it in the sniper view), arms `aim_hold_ms`, raises the script event of the player's shot |
 | 0x004ccdd0 | `player_set_sniper_mode` | `SetSniperMode__8C_playerFb` | 0x001b52b0 | CONFIRMED | the sniper zoom: FOV constant `0x3df5c28f`, weapon flag `0x4000`; also called from `human_movement` |
-| 0x004ccf00 | `player_change_model` | `_intern_ChangeModel__8C_playerFv` | 0x001b5420 | CONFIRMED | the `C_player` half of `human_change_model` (called for the active player only): clears `alpha_list`, re-resolves `model_base_frame` |
-| 0x004ccf80 | `player_try_use_car` | `Can_UseCar__8C_playerFP5C_cari` | 0x001b54e0 | CONFIRMED | returns nothing: reports a police-car theft (`police_manager_report_police_car_stealing_sighting` when `car+0x2044`), refuses with a scream when `garage_can_steal_car_model` says no and world bit `0x20` is clear, else picks the enter animation |
-| 0x004cd5c0 | `player_show_car_damage_bar` | `SetCarDamage__8C_playerFP5C_car` | 0x001b5cb0 | CONFIRMED | latches `car_damage_target`, arms 3000 ms, raises `g_hud_flags` bit `0x10000` |
-| 0x004cd5f0 | `player_invalidate_car_damage_bar` | `InvalidateCarDamage__8C_playerFP5C_car` | 0x001b5d00 | CONFIRMED | drops the bar when the given car is the latched one; `game_invalidate_actor` calls it for kind 4 |
-| 0x004cd640 | `player_add_alpha_object` | `AddAlphaObject__8C_playerFP9I3D_frame` | 0x001b5d60 | CONFIRMED | collects the model's `'OBJ_'` objects into `alpha_list` and re-applies `alpha` below 1.0; callers `human_change_weapon_model` (twice), `engine_new_mission` |
-| 0x004cd680 | `player_alpha_list_add_frame_tree` | `cbAlpha__Q28C_player22S_hlp$8169C_player_cppFP9I3D_frameRQ23std54vector<P10I3D_object,Q23std24allocator<P10I3D_object>>` | 0x001b5eb0 | CONFIRMED | the recursive collector: every type-1 `'OBJ_'` (`0x5f4a424f`) frame of a subtree into the list |
-| 0x004cd700 | `player_del_alpha_object` | `DelAlphaObject__8C_playerFP9I3D_frame` | 0x001b60f0 | STRUCTURAL | removes one frame subtree through `player_alpha_list_remove_frame_tree`; sole caller `human_change_weapon_model` (§6) |
+| 0x004ccf00 | `player_change_model` | `_intern_ChangeModel__8C_playerFv` | 0x001b5420 | CONFIRMED | the `C_player` half of `human_change_model` (called for the active player only): `alpha` 1.0, clears `alpha_list`, re-resolves `model_base_frame` |
+| 0x004ccf80 | `player_start_car_break_in` | `Can_UseCar__8C_playerFP5C_cari` | 0x001b54e0 | CONFIRMED | starts the timed break-in (§1): reports a police car (`police_manager_report_police_car_stealing_sighting`), refuses with a scream when `garage_can_steal_car_model` says no and bit `0x20` of `cheat_flags` is clear, else break-in mode, timer, action bar, sound and the theft offence |
+| 0x004cd5c0 | `player_show_car_damage_bar` | `SetCarDamage__8C_playerFP5C_car` | 0x001b5cb0 | CONFIRMED | for a car with `show_damage`: `car_damage_target`, 3000 ms, `HUD_CAR_DAMAGE` on |
+| 0x004cd5f0 | `player_invalidate_car_damage_bar` | `InvalidateCarDamage__8C_playerFP5C_car` | 0x001b5d00 | CONFIRMED | drops the bar when the given car is the target; `HUD_CAR_DAMAGE` stays on while the player's `vehicle_link` is a car; callers `game_invalidate_actor` (kind 4), `traffic_car_deactivate_element` |
+| 0x004cd640 | `player_add_alpha_object` | `AddAlphaObject__8C_playerFP9I3D_frame` | 0x001b5d60 | CONFIRMED | collects the `I3D_VISUAL_OBJECT` visuals of the player's whole model into `alpha_list` and re-applies `alpha` below 1.0; its frame argument is not read; callers `human_change_weapon_model` (twice), `engine_new_mission` |
+| 0x004cd680 | `player_alpha_list_add_frame_tree` | `cbAlpha__Q28C_player22S_hlp$8169C_player_cppFP9I3D_frameRQ23std54vector<P10I3D_object,Q23std24allocator<P10I3D_object>>` | 0x001b5eb0 | CONFIRMED | the recursive collector: every visual of class `I3D_VISUAL_OBJECT` of a frame tree that is not in the list yet |
+| 0x004cd700 | `player_del_alpha_object` | `DelAlphaObject__8C_playerFP9I3D_frame` | 0x001b60f0 | STRUCTURAL | takes every frame of the player's whole model out of the list through `player_alpha_list_remove_frame_tree`; its frame argument is not read; called twice by `human_change_weapon_model` (§6) |
 | 0x004cd720 | `player_alpha_list_remove_frame_tree` | - | - | - | its recursive mirror, swap-with-last removal |
-| 0x004cd7a0 | `player_set_alpha` | `SetAlpha__8C_playerFf` | 0x001b6100 | CONFIRMED | applies the transparency to `model_base_frame` and every object of `alpha_list` |
-| 0x004cd800 | `player_show_weapon_name` | `ShowWeaponName__8C_playerFv` | 0x001b6190 | STRUCTURAL | on a change of the equipped slot prints textdb `3300 + slot` (3300 "Empty hands", 3302 "Knuckle-duster", …) with `hud_console_print`; 13 callsites, all in the three control ticks (§6) |
-| 0x004cd890 | `player_lock_controls` | `LockControls__8C_playerFb` | 0x001b61a0 | CONFIRMED | writes `controls_locked`; locking also ends the action in progress |
-| 0x004cda20 | `player_set_hand_scale` | - | - | - | the BOXER cheat (`game_cheat_check` case 4): writes the local scale `(1,1,1)` or `(2,2,2)` of `r_hand` / `l_hand` |
+| 0x004cd7a0 | `player_set_alpha` | `SetAlpha__8C_playerFf` | 0x001b6100 | CONFIRMED | passes the alpha to `set_transparency` of `model_base_frame` and of every object of `alpha_list`; the field `alpha` is not written |
+| 0x004cd800 | `player_show_weapon_name` | `ShowWeaponName__8C_playerFv` | 0x001b6190 | STRUCTURAL | when the item in the hand has changed, prints textdb `3300 + item_id` (3300 "Empty hands", 3302 "Knuckle-duster", …) with `hud_console_print`; in a car "Empty hands" stays away while `car_slot` holds an item; 13 callsites, all in the three control ticks (§6) |
+| 0x004cd890 | `player_lock_controls` | `LockControls__8C_playerFb` | 0x001b61a0 | CONFIRMED | writes `controls_locked`; locking also ends a car break-in and, in the modes 1 to 6, a running `vehicle_transition`, the clips, the crouch, the aimed pose and the shooting; the modes 0, 7, 8, 9 and 11 go on |
+| 0x004cda20 | `player_set_hand_scale` | - | - | - | `(enlarged)`: the BOXER cheat (`game_cheat_check` case 4): local scale 1 or 2 of the frames `r_hand` and `l_hand` |
 | 0x004cdb40 | `player_fade_reset` | `FadeReset__8C_playerFv` | 0x001b6430 | CONFIRMED | `alpha` = `alpha_target` = 1.0, `player_set_alpha(1.0)`; called twice from `camera_begin_mode` |
 
 ### 3d. Free helpers
 
 | PC VA | PC name | PS2 twin | PS2 VA | Status | Role |
 |---|---|---|---|---|---|
-| 0x004c6b80 | `player_set_navi_point` | `SetPlayerNaviPoint__FP9I3D_frame` | 0x001aaec0 | CONFIRMED | no `this`: `g_player_navi_frame = frame`. Three callsites: the `SETCOMPASS` script case (the frame, or NULL out of range) and the game / mission init (NULL) |
+| 0x004c6b80 | `player_set_navi_point` | `SetPlayerNaviPoint__FP9I3D_frame` | 0x001aaec0 | CONFIRMED | no `this`: `g_player_navi_frame = frame`, a variable nothing reads. Three callsites: the `SETCOMPASS` script case (the frame, or NULL out of range) twice and `game_init` (NULL) |
 | 0x004cdb60 | `std_vector4_insert_n` | - | - | - | a shared STL helper with 192 callsites across about 40 modules, placed in this unit; not a `C_player` member |
 
 ## 4. Two functions the player code leans on that are not `C_player` methods
 
 | PC VA | PC name | What it is |
 |---|---|---|
-| 0x00425390 | `act_mission_get_game` | the `C_mission` accessor `return this+0x24`, the `C_game` singleton (`structs/mission.md`) |
+| 0x00425390 | `mission_get_game` | the `C_mission` accessor `return this+0x24`, the `C_game` singleton (`structs/mission.md`) |
 | 0x005c8d50 | `human_set_wingman_indicator` | a `C_human` setter: the script commands `wingman_setindicator` / `wingman_delindicator` pin a wingman slot and portrait on any human of kind 2 or `0x1b` (`structs/human.md`) |
 
 ## 5. File-scope data
@@ -210,7 +299,7 @@ attributed to their containing functions:
 | Global | VA | Role | Writer(s) | Reader(s) |
 |---|---|---|---|---|
 | `g_player_drive_steer_right_secondary_latch`, `_steer_left_`, `_clutch_`, `_brake_`, `_accel_secondary_latch` | `0x006560d0`..`0x006560e0` | the secondary-binding latches of §5a, 5 floats | `player_ai_drive` | `player_ai_drive` |
-| `g_hud_car_damage_bar_enabled` | `0x006560e4` | set by the script command `cardamagevisible` | `hud_set_car_damage_bar_enabled`, `game_init` (cleared) | `human_intern_use_car`, `human_put_in_vehicle_at_seat`, `human_update`, `player_ai`, `player_ai_drive` |
+| `g_hud_car_damage_bar_enabled` | `0x006560e4` | set by the script command `cardamagevisible` | `hud_set_car_damage_bar_enabled`, `game_init` (cleared) | `human_intern_use_car`, `human_put_in_car_at_seat`, `human_update`, `player_ai`, `player_ai_drive` |
 | `g_player_navi_frame` | `0x006560e8` | the compass target frame | `player_set_navi_point` | - |
 
 `g_player_navi_frame` is write-only: the store in `player_set_navi_point` is the only reference to
@@ -247,12 +336,12 @@ every secondary axis is ignored until it moves.
 | 5 | **`ShowWeaponName` has a body only on the PC**; the PS2 body is `return;`, hence STRUCTURAL | here the PS2 method count is a lower bound |
 | 6 | **The band's 4-byte packing shift is the alpha vector**: PC `std::vector` 16 bytes, PS2 `__vector_pod` 12 bytes | §6a |
 | 7 | **Control input.** The three control ticks take a `G_ConsoleControls*` on the PS2 (gamepad); the PC reads the input directly | the signatures |
-| 8 | **Steering linearity.** `player_update_controls` passes the tunable `g_steering_linearity`; the PS2 passes `0.5f` | the bodies |
+| 8 | **Steering linearity.** `player_update_controls` passes `steering_linearity` of the options; the PS2 passes `0.5f` | the bodies |
 | 9 | **Accuracy mirror.** `player_add_shot_accuracy_penalty` mirrors the spread to world `+0xd8`; `ShootDeAimed` has no such statement | the bodies |
 | 10 | **No crosshair-type selector on the PC.** At all three PS2 call positions (`Movement__7C_humanFUi`, twice in `IndicatorSetAimed`) the PC twins raise HUD bit `0x20` and call nothing | the PS2 selector stores a global, `DAT_004f3224`, that the ELF stores 4 times and loads 0 times |
 | 11 | **No automatic out-of-ammo switch on the PC.** PS2 `AI` calls `ZkurvenaPrebijeciFunkceAdvanced` when magazine and reserve are empty; it drops the gun and selects the best remaining weapon | on the PC `human_do_reload` is reached only from the reload input, and none of the 11 callers of `inventory_select_by_id` is a player function |
 | 12 | **The wingman-indicator setter is inlined on the PS2**: the `Process__9C_programFUi` arm for `WINGMAN_SETINDICATOR` (PS2 opcode `0x7b`) stores the same pair at `C_human +0x734` / `+0x738` behind the same kind 2 / `0x1b` guard | both bodies |
-| 13 | **`act_mission_get_game` has no PS2 method**: none of the 68 PS2 `C_mission` symbols reads `+0x20`; PS2 code reads `act_mission+0x20` inline | the PS2 symbol table and bodies |
+| 13 | **`mission_get_game` has no PS2 method**: none of the 68 PS2 `C_mission` symbols reads `+0x20`; PS2 code reads `act_mission+0x20` inline | the PS2 symbol table and bodies |
 
 Several PS2 methods are console-input features the PC never had; both feature differences follow
 from the controls differing between builds (gamepad against mouse and keyboard).
@@ -312,7 +401,7 @@ PC `+0xa9c..+0xada`, 11 fields, same order and types, same tag 1) straddles the 
   write-only on both builds.
 - The fade target is PS2 `+0xc40`: `AI__8C_playerFUi` sets it from `LookFromEyes__8G_CameraFv`
   and steps `+0xc3c` toward it, comparing against the field itself.
-- `player_try_use_car` reads the police block at `mission+0x2da0`, PS2 `+0x11e0`; it is distinct
+- `player_start_car_break_in` reads the police block at `mission+0x2da0`, PS2 `+0x11e0`; it is distinct
   from the free function `MuzuSeTamNasomrovat__FP7C_humanP5C_cari`.
 - Slots 14 / 21 / 29: both builds override them with a bare jump to the `C_human` base (PS2
   `j <base>; nop`).

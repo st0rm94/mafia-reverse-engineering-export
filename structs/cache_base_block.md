@@ -1,6 +1,6 @@
 # `C_cache_base_block` — the `cache.bin` object-streaming system
 
-**Created** 2026-08-30 15:50 +0200 · **Modified** 2026-11-16 16:16 +0100
+**Created** 2026-08-30 15:50 +0200 · **Modified** 2026-12-25 17:48 +0100
 
 This is the system that streams the city's **static object instances** in and out around the
 player. Every lamp post, bin, crate, bench and billboard that is placed in a mission but not part
@@ -28,8 +28,8 @@ end / capacity pointers.
 
 ```c
 typedef struct C_cache_base_block {         // 0x38 bytes; the singleton g_cache_base_block
-    /* +0x00 */ vector    blocks;               // [H] S_cache_base_block, stride 0x74 (§1a)
-    /* +0x10 */ vector    model_sets;           // [H] S_cache_model_set, stride 0x14 (§1b)
+    /* +0x00 */ std::vector<S_cache_base_block>    blocks;               // [H] S_cache_base_block, stride 0x74 (§1a)
+    /* +0x10 */ std::vector<S_cache_model_set>    model_sets;           // [H] S_cache_model_set, stride 0x14 (§1b)
     /* +0x20 */ uint32_t  retire_cursor;        // [H] the model set the next retire step looks at
     /* +0x24 */ uint8_t   loaded;               // [H] 1 between Open and Close
     /* +0x28 */ uint32_t  retest_accum_ms;      // [H] ms since the last full re-evaluation
@@ -51,28 +51,27 @@ every access is `__thiscall`, so the receiver travels in ECX and Ghidra emits no
 typedef struct S_cache_base_block {         // 0x74 bytes; blocks element
     /* +0x00 */ I3D_frame *frame;               // [H] the block's own frame in the scene
     /* +0x04 */ uint8_t    active;              // [H] the block is streamed in
-    /* +0x08 */ vector     children;            // [H] the block's I3D_frame children
-    /* +0x18 */ float      center_x;            // [H] footprint centre X
-    /* +0x1c */ float      center_z;            // [H] footprint centre Z
+    /* +0x08 */ std::vector<I3D_frame *>   children;            // [H] the block's I3D_frame children
+    /* +0x18 */ S_vector2  center;              // [H] footprint centre, x = world X, y = world Z
     /* +0x20 */ float      radius;              // [H] footprint radius
     /* +0x24 */ S_vector2  corner[4];           // [H] the footprint's four XZ corners
-    /* +0x44 */ S_vector2  edge_normal[4];      // [H] the outward normals of its four edges
-    /* +0x64 */ vector     instances;           // [H] S_cache_model_inbb, stride 0x44 (§1d)
+    /* +0x44 */ S_vector2  edge_direction[4];   // [H] the directions of its four edges, not their normals
+    /* +0x64 */ std::vector<S_cache_model_inbb>     instances;           // [H] S_cache_model_inbb, stride 0x44 (§1d)
 } S_cache_base_block;
 ```
 
-**Why four corners and four edge normals.** A block's footprint is a quadrilateral in the XZ
+**Why four corners and four edge directions.** A block's footprint is a quadrilateral in the XZ
 plane. `cache_base_block_is_block_in_range` rejects first on the centre and the radius, then runs
-the four half-space tests (one per edge normal) and the four corner distance tests; the loader
+the four half-space tests (one per edge direction) and the four corner distance tests; the loader
 reads the footprint as the centre, the radius and four `8 + 8`-byte pairs, one corner and one
-edge normal per side (§4). The count is that of a quadrilateral.
+edge direction per side (§4). The count is that of a quadrilateral.
 
 ### 1b. `S_cache_model_set` — one distinct model
 
 ```c
 typedef struct S_cache_model_set {          // 0x14 bytes; model_sets element
     /* +0x00 */ char   *name;                   // [H] the model name, owned
-    /* +0x04 */ vector  pool;                   // [H] S_cache_model_one, stride 8 (§1c)
+    /* +0x04 */ std::vector<S_cache_model_one>  pool;                   // [H] S_cache_model_one, stride 8 (§1c)
 } S_cache_model_set;
 ```
 
@@ -110,53 +109,52 @@ element records from the bodies of the functions named in their rows.
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x00 | blocks | H | `cache_base_block_ctor` (empty), `cache_base_block_open` (`cache_base_block_blocks_insert_at`), `cache_base_block_close`, `cache_base_block_dtor` | `cache_base_block_tick`, `cache_base_block_activate_block`, `cache_base_block_deactivate_block`, `cache_base_block_deactivate_all_blocks`, `cache_base_block_is_block_in_range`, `cache_base_block_destroy_frame`; outside the class `game_load_telephones`, `game_destroy_control_signal` | begin / end are `g_cache_base_block_blocks_begin` / `_end` |
-| +0x10 | model_sets | H | `cache_base_block_ctor` (empty), `cache_base_block_open_model` (`cache_base_block_model_sets_insert_at`), `cache_base_block_close`, `cache_base_block_dtor` | `cache_base_block_tick`, `cache_base_block_activate_block`, `cache_base_block_deactivate_block`, `cache_base_block_find_model`, `cache_base_block_destroy_frame`, `cache_base_block_deactivate_all_blocks`, `cache_base_block_open_model` | one set per distinct model name |
+| +0x00 | blocks | H | `cache_base_block_ctor` (empty), `cache_base_block_open` (`cache_base_block_blocks_insert_at`), `cache_base_block_close`, `cache_base_block_dtor` | `cache_base_block_tick`, `cache_base_block_activate_block`, `cache_base_block_deactivate_block`, `cache_base_block_reset_all_blocks`, `cache_base_block_is_block_in_range`, `cache_base_block_destroy_frame`; outside the class `game_load_telephones`, `game_destroy_control_signal` | begin / end are `g_cache_base_block_blocks_begin` / `_end` |
+| +0x10 | model_sets | H | `cache_base_block_ctor` (empty), `cache_base_block_open_model` (`cache_base_block_model_sets_insert_at`), `cache_base_block_close`, `cache_base_block_dtor` | `cache_base_block_tick`, `cache_base_block_activate_block`, `cache_base_block_deactivate_block`, `cache_base_block_find_model`, `cache_base_block_destroy_frame`, `cache_base_block_reset_all_blocks`, `cache_base_block_open_model` | one set per distinct model name |
 | +0x20 | retire_cursor | H | `cache_base_block_open`, `cache_base_block_tick` (advance, wrap) | `cache_base_block_tick` | one pooled instance retired per frame (§5) |
-| +0x24 | loaded | H | `cache_base_block_ctor`, `cache_base_block_close` (= 0), `cache_base_block_open` (= 1) | `cache_base_block_is_loaded`; through the data symbol `engine_game_loop`, `game_done`, `game_load_telephones`, `game_destroy_control_signal`, `game_build_traffic_signal_model_idx`, `human_movement`, `mission_update_settings`, `race_game_loop`, `race_game_loop_net` | - |
-| +0x28 | retest_accum_ms | H | `cache_base_block_ctor`, `cache_base_block_open`, `cache_base_block_tick`, `cache_base_block_deactivate_all_blocks` (= 10000) | `cache_base_block_tick` | the full re-evaluation runs every 100 ms (§5) |
+| +0x24 | loaded | H | `cache_base_block_ctor`, `cache_base_block_close` (= 0), `cache_base_block_open` (= 1) | `cache_base_block_is_loaded`; through the data symbol `engine_game_loop`, `game_done`, `game_load_telephones`, `game_destroy_control_signal`, `game_build_road_sign_model_idx`, `human_movement`, `mission_update_settings`, `race_game_loop`, `race_game_loop_net` | - |
+| +0x28 | retest_accum_ms | H | `cache_base_block_ctor`, `cache_base_block_open`, `cache_base_block_tick`, `cache_base_block_reset_all_blocks` (= 10000) | `cache_base_block_tick` | the full re-evaluation runs every 100 ms (§5) |
 | +0x2c | last_ref_pos | H | `cache_base_block_open`, `cache_base_block_tick` | `cache_base_block_tick` | a move of more than 100 units (`10000.0` squared) forces a re-evaluation |
 
 ### 2a. `S_cache_base_block`
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x00 | frame | H | `cache_base_block_open` (the frame name resolved in the scene) | `cache_base_block_activate_block`, `cache_base_block_deactivate_block` | shown and hidden by them |
-| +0x04 | active | H | `cache_base_block_activate_block`, `cache_base_block_deactivate_block`, `cache_base_block_deactivate_all_blocks` | `cache_base_block_tick` | the gate both block functions write |
-| +0x08 | children | H | `cache_base_block_open` (the frame's type-1 children, each switched off) | `cache_base_block_free_block` (frees it) | §8e: the PS2 runs this as `AssociateBaseBlocks` |
-| +0x18 | center_x | H | `cache_base_block_open` | `cache_base_block_is_block_in_range` | the first reject |
-| +0x1c | center_z | H | `cache_base_block_open` | `cache_base_block_is_block_in_range` | the first reject |
+| +0x00 | frame | H | `cache_base_block_open` (the frame name resolved in the scene) | `cache_base_block_activate_block`, `cache_base_block_deactivate_block`, `cache_base_block_reset_all_blocks` | shown and hidden by them |
+| +0x04 | active | H | `cache_base_block_activate_block`, `cache_base_block_deactivate_block`, `cache_base_block_reset_all_blocks` | `cache_base_block_tick`, `game_destroy_control_signal` | the gate both block functions write |
+| +0x08 | children | H | `cache_base_block_open` (the frame's type-1 children, each switched off), `cache_base_block_block_construct_copy`, `cache_base_block_free_block` | `cache_base_block_free_block` (frees it), `cache_base_block_reset_all_blocks`, `cache_base_block_activate_block` | §8e: the PS2 runs this as `AssociateBaseBlocks` |
+| +0x18 | center | H | `cache_base_block_open`, `cache_base_block_block_construct_copy` | `cache_base_block_is_block_in_range` | an `S_vector2` (x = world X, y = world Z): `cache_base_block_open` reads it as one 8-byte block; the first reject |
 | +0x20 | radius | H | `cache_base_block_open` | `cache_base_block_is_block_in_range` | compared squared against `(r + margin)²` |
 | +0x24 | corner | H | `cache_base_block_open` | `cache_base_block_is_block_in_range` | the four corner distance tests |
-| +0x44 | edge_normal | H | `cache_base_block_open` | `cache_base_block_is_block_in_range` | the four half-space tests |
-| +0x64 | instances | H | `cache_base_block_open` | `cache_base_block_activate_block`, `cache_base_block_deactivate_block`, `cache_base_block_free_block` (frees it) | - |
+| +0x44 | edge_direction | H | `cache_base_block_open` | `cache_base_block_is_block_in_range` | the four half-space tests; `(-y, x)` of it is the normal |
+| +0x64 | instances | H | `cache_base_block_open`, `cache_base_block_block_construct_copy`, `cache_base_block_dtor`, `cache_base_block_free_block` | `cache_base_block_activate_block`, `cache_base_block_deactivate_block`, `cache_base_block_free_block` (frees it), `game_destroy_control_signal`, `game_load_telephones`, `cache_base_block_reset_all_blocks` | - |
 
 ### 2b. `S_cache_model_set`
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x00 | name | H | `cache_base_block_open_model` | `cache_base_block_open_model` | owned by the record; the lookup compares it with each requested name through `crt_stricmp` |
-| +0x04 | pool | H | `cache_base_block_activate_block` (appends when every slot is taken), `cache_base_block_tick` (`cache_base_block_model_pool_erase_at`) | `cache_base_block_activate_block`, `cache_base_block_find_model`, `cache_base_block_tick` | - |
+| +0x00 | name | H | `cache_base_block_open_model` | `cache_base_block_open_model`, `cache_base_block_close` (frees it), `game_load_telephones` | owned by the record; the lookup compares it with each requested name through `crt_stricmp` |
+| +0x04 | pool | H | `cache_base_block_activate_block` (appends when every slot is taken), `cache_base_block_tick` (`cache_base_block_model_pool_erase_at`), `cache_base_block_model_set_construct_copy` | `cache_base_block_activate_block`, `cache_base_block_find_model`, `cache_base_block_tick`, `cache_base_block_close` | - |
 
 ### 2c. `S_cache_model_one`
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x00 | object | H | `cache_base_block_activate_block` (create and name) | `cache_base_block_find_model`, `cache_base_block_tick` (destroys a retired one) | - |
-| +0x04 | in_use | H | `cache_base_block_activate_block` (= 1), `cache_base_block_deactivate_block` (= 0) | `cache_base_block_activate_block` (the free-slot search), `cache_base_block_deactivate_block`, `cache_base_block_tick` | the retire step frees only an unused last slot |
+| +0x00 | object | H | `cache_base_block_activate_block` (create and name) | `cache_base_block_find_model`, `cache_base_block_tick` (destroys a retired one), `cache_base_block_model_pool_erase_at`, `cache_base_block_close` | - |
+| +0x04 | in_use | H | `cache_base_block_activate_block` (= 1), `cache_base_block_deactivate_block` (= 0), `cache_base_block_model_pool_erase_at` | `cache_base_block_activate_block` (the free-slot search), `cache_base_block_deactivate_block`, `cache_base_block_tick`, `cache_base_block_model_pool_erase_at` | the retire step frees only an unused last slot |
 
 ### 2d. `S_cache_model_inbb`
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x00 | block_index | H | `cache_base_block_open` (the block count at the time of the read) | `cache_base_block_destroy_frame` | bounds-checked against the block count, then the block's `active` is read |
-| +0x02 | model_set_index | H | `cache_base_block_open` (from `cache_base_block_open_model`) | `cache_base_block_deactivate_block`, `cache_base_block_destroy_frame` | `0xffff` tested by `cache_base_block_deactivate_block` |
-| +0x04 | slot_index | H | `cache_base_block_activate_block` | `cache_base_block_deactivate_block`, `cache_base_block_destroy_frame` | `0xffff` tested by `cache_base_block_deactivate_block` |
-| +0x08 | pos | H | `cache_base_block_open` | `cache_base_block_activate_block` | copied into the pooled frame's position `+0x80` under the write guard |
-| +0x14 | rot | H | `cache_base_block_open` | `cache_base_block_activate_block` | copied into the frame's rotation `+0x9c`, then normalised |
+| +0x00 | block_index | H | `cache_base_block_open` (the block count at the time of the read), `cache_base_block_instances_copy_assign` | `cache_base_block_destroy_frame`, `cache_base_block_instances_copy_assign` | bounds-checked against the block count, then the block's `active` is read |
+| +0x02 | model_set_index | H | `cache_base_block_open` (from `cache_base_block_open_model`), `cache_base_block_instances_copy_assign` | `cache_base_block_deactivate_block`, `cache_base_block_destroy_frame`, `cache_base_block_instances_copy_assign`, `game_destroy_control_signal` | `0xffff` tested by `cache_base_block_deactivate_block` |
+| +0x04 | slot_index | H | `cache_base_block_activate_block`, `cache_base_block_open` | `cache_base_block_deactivate_block`, `cache_base_block_destroy_frame`, `game_destroy_control_signal` | `0xffff` tested by `cache_base_block_deactivate_block` |
+| +0x08 | pos | H | `cache_base_block_open` | `cache_base_block_activate_block`, `ai_action_new_police_call`, `police_action_tick`, `entity_action_tick` | copied into the pooled frame's position `+0x80` under the write guard |
+| +0x14 | rot | H | `cache_base_block_open` | `cache_base_block_activate_block`, `ai_action_new_police_call` | copied into the frame's rotation `+0x9c`, then normalised |
 | +0x24 | scale | H | `cache_base_block_open` | `cache_base_block_activate_block` | copied into the frame's scale `+0x90` |
 | +0x30 | unread_30 | U | `cache_base_block_open` (the `cache.bin` float after the scale) | - | only copied with the whole record (`std_vector44_*`, `cache_base_block_instances_copy_assign`, the block copy); no reader (class census) |
-| +0x34 | enabled | H | `cache_base_block_open` (= 1), `cache_base_block_destroy_frame` (= 0), `cache_base_block_deactivate_all_blocks` (= 1) | `cache_base_block_activate_block`, `cache_base_block_deactivate_block`, `cache_base_block_destroy_frame` | only an enabled instance is placed or returned to its pool |
+| +0x34 | enabled | H | `cache_base_block_open` (= 1), `cache_base_block_destroy_frame` (= 0), `cache_base_block_reset_all_blocks` (= 1) | `cache_base_block_activate_block`, `cache_base_block_deactivate_block`, `cache_base_block_destroy_frame` | only an enabled instance is placed or returned to its pool |
 | +0x38 | visual_scale | H | `cache_base_block_open` | `cache_base_block_activate_block` | copied into the scale `+0x90` of every type-1 child of the pooled model, with the rotation / scale flag rewrite |
 
 ## 3. Method family
@@ -211,7 +209,7 @@ destructors that MSVC inlined and GCC calls out of line, hence STRUCTURAL.
 | 0x005a8f90 | `cache_base_block_walk_block_objects` | - | - | - | PC-only; the recursive per-object setup that starts the fade-in (§5, §8d) |
 | 0x005a90e0 | `cache_base_block_find_model` | `FindModel__18C_cache_base_blockFUsUs` | 0x00110a90 | CONFIRMED | `(set, slot)` → the pooled `I3D` object |
 | 0x005a9120 | `cache_base_block_destroy_frame` | `DestroyFrame__18C_cache_base_blockFP18S_cache_model_inbb` | 0x00110ae0 | CONFIRMED | returns one instance's model to its pool slot |
-| 0x005a91f0 | `cache_base_block_deactivate_all_blocks` | `VisibleAllFrames__18C_cache_base_blockFv` | 0x00110c20 | CONFIRMED | drops everything and forces a re-test (§8c) |
+| 0x005a91f0 | `cache_base_block_reset_all_blocks` | `VisibleAllFrames__18C_cache_base_blockFv` | 0x00110c20 | CONFIRMED | drops everything and forces a re-test (§8c) |
 | 0x005a93c0 | `cache_base_block_is_block_in_range` | `IsBlockInRange__18C_cache_base_blockFUi9S_vector2f` | 0x00110fb0 | CONFIRMED | the footprint test (§1a) |
 | 0x005a97a0 | `cache_base_block_model_pool_erase_at` | - | - | - | erases one `S_cache_model_one` from a pool |
 | 0x005a97e0 | `cache_base_block_blocks_insert_at` | - | - | - | the `blocks` insert |
@@ -223,9 +221,9 @@ destructors that MSVC inlined and GCC calls out of line, hence STRUCTURAL.
 | 0x005a9cc0 | `cache_base_block_model_sets_uninit_copy` | - | - | - | copy-constructs a range of model sets |
 | 0x005a9d00 | `cache_base_block_model_sets_uninit_fill_n` | - | - | - | fill-constructs N model sets |
 | 0x005a9d30 | `cache_base_block_blocks_copy_assign_forward` | - | - | - | copy-assigns a range of blocks, forward |
-| 0x005a9ee0 | `cache_base_block_blocks_copy_assign_range` | - | - | - | copy-assigns a range of blocks |
+| 0x005a9ee0 | `cache_base_block_blocks_fill_range` | - | - | - | assigns one block to every block of a range |
 | 0x005aa0a0 | `cache_base_block_blocks_copy_backward` | - | - | - | copy-assigns a range of blocks, backward |
-| 0x005aa250 | `cache_base_block_model_sets_copy_assign_range` | - | - | - | copy-assigns a range of model sets |
+| 0x005aa250 | `cache_base_block_model_sets_fill_range` | - | - | - | assigns one model set to every set of a range |
 | 0x005aa400 | `cache_base_block_model_sets_copy_backward` | - | - | - | copy-assigns a range of model sets, backward |
 
 ### 3d. Free helpers
@@ -397,12 +395,12 @@ shipped mission contains a `cache_ex.bin`.
 | `cache_base_block_deactivate_block` | 364 | 263 |
 | `cache_base_block_find_model` | 80 | 53 |
 | `cache_base_block_destroy_frame` | 316 | 202 |
-| `cache_base_block_deactivate_all_blocks` | 848 | 455 |
+| `cache_base_block_reset_all_blocks` | 848 | 455 |
 | `cache_base_block_is_block_in_range` | 1320 | 859 |
 
 ### 8c. Two names that diverge from the PS2 verb
 
-* `VisibleAllFrames` → **`cache_base_block_deactivate_all_blocks`**. The body hides every active
+* `VisibleAllFrames` → **`cache_base_block_reset_all_blocks`**. The body hides every active
   block, clears every active flag, returns every model to its pool and forces the re-test
   accumulator to 10000. It makes nothing visible; the next tick re-shows whatever is still in
   range.
@@ -413,7 +411,7 @@ shipped mission contains a `cache_ex.bin`.
 
 Those two PS2 methods sit in the matching position but are a pure recursive *count* of visible
 children, capturing the `'OBJ_'` one into an out-parameter. The PC function prunes small subtrees
-and starts the 700 ms fade-in (§5). Only the `0x5f4a424f` magic is shared.
+and starts the 700 ms fade-in (§5). Only the test for `I3D_VISUAL_OBJECT` is shared.
 
 ### 8e. The nine PS2 methods with no PC function of their own
 

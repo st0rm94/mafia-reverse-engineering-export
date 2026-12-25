@@ -1,10 +1,10 @@
 # Mafia script-VM - the complete opcode table (GENERATED)
 
-**Created** 2026-09-07 22:05 +0200 · **Modified** 2026-10-12 20:58 +0200
+**Created** 2026-09-07 22:05 +0200 · **Modified** 2026-12-25 15:16 +0100
 
 Generated from `Game.exe`; regenerate it rather than editing it by hand.
 
-Byte-extracted from the keyword table that `program_decode_instruction` (`0x005b1b60`) materialises on its own stack: **391 records of `struct { char name[0x20]; int opcode; }`, stride `0x24`**, recovered by emulating the unrolled initialiser. Full write-up: `basic/artifacts/script-opcode-dispatch.md`.
+Byte-extracted from the keyword table that `program_decode_instruction` (`0x005b1b60`) materialises on its own stack: **391 records of `struct { char name[30]; char unused[2]; int opcode; }`, stride `0x24`** (the two unused bytes are never written), recovered by emulating the unrolled initialiser. Full write-up: `basic/artifacts/script-opcode-dispatch.md`.
 
 🔑 **The opcode IS the dispatcher case label.** `program_process_command` (`0x005bb2d0`) does `dec eax; cmp eax,0x185; ja default; jmp [eax*4 + 0x005c7700]`, so the jump table is biased by `-1` only because opcode 0 (`LABEL`) has no arm.
 

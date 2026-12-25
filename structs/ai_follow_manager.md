@@ -1,6 +1,6 @@
 # `ai_follow_manager` / `ai_follow_group` — escort and follower behaviour
 
-**Created** 2026-08-01 20:14 +0200 · **Modified** 2026-11-09 21:00 +0100
+**Created** 2026-08-01 20:14 +0200 · **Modified** 2026-12-24 11:58 +0100
 
 How an NPC follows, escorts or is escorted by another actor, and how a group of followers gets into their leader's car.
 **`ai_follow_manager`** is a singleton holding the vector of follow groups: it enrols and removes followers, runs the per-frame state
@@ -37,16 +37,16 @@ optional destination, an optional linked vehicle and a state.
 ```c
 typedef struct ai_follow_group {
     /* +0x00 */ allocator_t followers_alloc; // [H] the follower vector's empty allocator: the vector object spans +0x00..+0x0f
-    /* +0x04 */ C_actor **followers_begin;   // [H] the followers, stride 4
-    /* +0x08 */ C_actor **followers_end;     // [H] count = (end - begin) >> 2
-    /* +0x0c */ C_actor **followers_cap;     // [H] one past the last allocated follower slot
+    /* +0x04 */ C_human **followers_begin;   // [H] the followers, stride 4
+    /* +0x08 */ C_human **followers_end;     // [H] count = (end - begin) >> 2
+    /* +0x0c */ C_human **followers_cap;     // [H] one past the last allocated follower slot
     /* +0x10 */ S_vector  destination;       // [H] where the group's car is sent; meaningful only when flags bit 0x01 is set
     /* +0x1c */ uint32_t  unread_1c;         // [U] no code path sets it; copied, saved, loaded; no reader (class census)
     /* +0x20 */ uint32_t  flags;             // [H] 0x01 destination set, 0x10 dispatched task completed, 0x20 followers leave this car
-    /* +0x24 */ uint32_t  state;             // [H] 0..5, the state machine of §4
+    /* +0x24 */ E_follow_group_state state;  // [H] the state machine of §4
     /* +0x28 */ uint32_t  retry_deadline;    // [H] mission clock + 7000 ms, set by event 4; state 4 re-dispatches past it
     /* +0x2c */ uint32_t  task_deadline;     // [H] mission clock + 6000 ms, armed on dispatch; no reader but the savegame
-    /* +0x30 */ C_actor  *leader;            // [H] the group key: every lookup matches on it
+    /* +0x30 */ C_human  *leader;            // [H] the group key: every lookup matches on it
     /* +0x34 */ C_car    *linked_car;        // [H] the car whose dispatched task failed (bit 0x20); cleared when the leader boards another car
 } ai_follow_group;
 ```
@@ -80,23 +80,23 @@ typedef struct ai_follow_manager {
 
 ## 2. Field evidence
 
-`ai_follow_group_copy_ctor`, `ai_follow_group_copy_assign` and `ai_follow_group_vector_insert_at` copy every field of a group, and the erase shifts inside
+`ai_follow_group_copy_ctor`, `ai_follow_group_copy_assign` and `ai_follow_group_vector_insert_n` copy every field of a group, and the erase shifts inside
 `ai_follow_manager_update` and `ai_follow_manager_del_follower` move whole records; the cells leave them out. The manager reaches a group through a walked pointer, so the cells of §2a come from the bodies.
 
 ### 2a. `ai_follow_group`
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x0 | followers_alloc | H | `ai_follow_manager_add_follower`, `ai_follow_manager_add_follower_with_destination` | - | - |
-| +0x4 | followers_begin | H | `ai_follow_manager_add_follower`, `ai_follow_manager_add_follower_with_destination`, `ai_follow_manager_load` | `ai_follow_manager_add_follower`, `ai_follow_manager_add_follower_with_destination`, `ai_follow_manager_del_follower`, `ai_follow_manager_destroy`, `ai_follow_manager_dtor`, `ai_follow_manager_event`, `ai_follow_manager_get_car_seat_for_follower`, `ai_follow_manager_get_save_size`, `ai_follow_manager_group_fits_leader_vehicle`, `ai_follow_manager_invalidate_actor`, `ai_follow_manager_save`, `ai_follow_manager_should_follower_leave_group`, `ai_follow_manager_update` | - |
-| +0x8 | followers_end | H | `ai_follow_manager_add_follower`, `ai_follow_manager_add_follower_with_destination`, `ai_follow_manager_del_follower`, `ai_follow_manager_destroy`, `ai_follow_manager_invalidate_actor`, `ai_follow_manager_load`, `ai_follow_manager_update` | `ai_follow_manager_del_follower`, `ai_follow_manager_destroy`, `ai_follow_manager_dtor`, `ai_follow_manager_event`, `ai_follow_manager_get_car_seat_for_follower`, `ai_follow_manager_get_save_size`, `ai_follow_manager_group_fits_leader_vehicle`, `ai_follow_manager_invalidate_actor`, `ai_follow_manager_save`, `ai_follow_manager_should_follower_leave_group`, `ai_follow_manager_update` | - |
-| +0xc | followers_cap | H | `ai_follow_manager_add_follower`, `ai_follow_manager_add_follower_with_destination`, `ai_follow_manager_dtor` | `ai_follow_group_copy_assign`, `std_vector4_copy_assign` | their capacity tests |
-| +0x10 | destination | H | `ai_follow_manager_add_follower_with_destination`, `ai_follow_manager_load` | `ai_follow_manager_save`, `ai_follow_manager_update` | `ai_follow_manager_update` passes its address to the dispatch |
-| +0x1c | unread_1c | U | `ai_follow_manager_load` | `ai_follow_manager_save` | no code path sets it: copied, saved and loaded only; no reader (class census), Open item 1 |
-| +0x20 | flags | H | `ai_follow_manager_add_follower`, `ai_follow_manager_add_follower_with_destination`, `ai_follow_manager_load`, `ai_follow_manager_update` | `ai_follow_manager_save`, `ai_follow_manager_should_follower_leave_group`, `ai_follow_manager_update` | bit `0x10` has no reader: Open item 1 |
-| +0x24 | state | H | `ai_follow_manager_add_follower`, `ai_follow_manager_add_follower_with_destination`, `ai_follow_manager_event`, `ai_follow_manager_load`, `ai_follow_manager_update` | `ai_follow_manager_event`, `ai_follow_manager_save`, `ai_follow_manager_should_follower_leave_group`, `ai_follow_manager_update` | - |
-| +0x28 | retry_deadline | H | `ai_follow_manager_add_follower`, `ai_follow_manager_add_follower_with_destination`, `ai_follow_manager_event`, `ai_follow_manager_load`, `ai_follow_manager_update` | `ai_follow_manager_save`, `ai_follow_manager_update` | - |
-| +0x2c | task_deadline | H | `ai_follow_manager_add_follower`, `ai_follow_manager_add_follower_with_destination`, `ai_follow_manager_load`, `ai_follow_manager_update` | `ai_follow_manager_save` | Open item 1 |
+| +0x0 | followers_alloc | H | `ai_follow_manager_add_follower`, `ai_follow_manager_add_follower_with_destination`, `ai_follow_manager_load` | - | - |
+| +0x4 | followers_begin | H | `ai_follow_manager_add_follower`, `ai_follow_manager_add_follower_with_destination`, `ai_follow_manager_load` | `ai_follow_manager_add_follower`, `ai_follow_manager_add_follower_with_destination`, `ai_follow_manager_del_follower`, `ai_follow_manager_destroy`, `ai_follow_manager_dtor`, `ai_follow_manager_event`, `ai_follow_manager_get_car_seat_for_follower`, `ai_follow_manager_get_save_size`, `ai_follow_manager_group_fits_leader_vehicle`, `ai_follow_manager_invalidate_actor`, `ai_follow_manager_save`, `ai_follow_manager_must_follower_leave_vehicle`, `ai_follow_manager_update` | - |
+| +0x8 | followers_end | H | `ai_follow_manager_add_follower`, `ai_follow_manager_add_follower_with_destination`, `ai_follow_manager_del_follower`, `ai_follow_manager_destroy`, `ai_follow_manager_invalidate_actor`, `ai_follow_manager_load`, `ai_follow_manager_update` | `ai_follow_manager_del_follower`, `ai_follow_manager_destroy`, `ai_follow_manager_dtor`, `ai_follow_manager_event`, `ai_follow_manager_get_car_seat_for_follower`, `ai_follow_manager_get_save_size`, `ai_follow_manager_group_fits_leader_vehicle`, `ai_follow_manager_invalidate_actor`, `ai_follow_manager_must_follower_leave_vehicle`, `ai_follow_manager_save`, `ai_follow_manager_update` | - |
+| +0xc | followers_cap | H | `ai_follow_manager_add_follower`, `ai_follow_manager_add_follower_with_destination`, `ai_follow_manager_dtor`, `ai_follow_manager_load` | `ai_follow_group_copy_assign`, `std_vector4_copy_assign` | their capacity tests |
+| +0x10 | destination | H | `ai_follow_manager_add_follower_with_destination`, `ai_follow_manager_load`, `ai_follow_group_copy_assign`, `ai_follow_group_copy_ctor`, `ai_follow_group_vector_insert_n` | `ai_follow_manager_save`, `ai_follow_manager_update` | `ai_follow_manager_update` passes its address to the dispatch |
+| +0x1c | unread_1c | U | `ai_follow_manager_load`, `ai_follow_group_vector_insert_n` | `ai_follow_manager_save` | no code path sets it: copied, saved and loaded only; no reader (class census), Open item 1 |
+| +0x20 | flags | H | `ai_follow_manager_add_follower`, `ai_follow_manager_add_follower_with_destination`, `ai_follow_manager_load`, `ai_follow_manager_update`, `ai_follow_group_vector_insert_n` | `ai_follow_manager_must_follower_leave_vehicle`, `ai_follow_manager_save`, `ai_follow_manager_update` | bit `0x10` has no reader: Open item 1 |
+| +0x24 | state | H | `ai_follow_manager_add_follower`, `ai_follow_manager_add_follower_with_destination`, `ai_follow_manager_event`, `ai_follow_manager_load`, `ai_follow_manager_update`, `ai_follow_group_vector_insert_n` | `ai_follow_manager_event`, `ai_follow_manager_must_follower_leave_vehicle`, `ai_follow_manager_save`, `ai_follow_manager_update` | - |
+| +0x28 | retry_deadline | H | `ai_follow_manager_add_follower`, `ai_follow_manager_add_follower_with_destination`, `ai_follow_manager_event`, `ai_follow_manager_load`, `ai_follow_manager_update`, `ai_follow_group_vector_insert_n` | `ai_follow_manager_save`, `ai_follow_manager_update` | - |
+| +0x2c | task_deadline | H | `ai_follow_manager_add_follower`, `ai_follow_manager_add_follower_with_destination`, `ai_follow_manager_load`, `ai_follow_manager_update`, `ai_follow_group_vector_insert_n` | `ai_follow_manager_save` | Open item 1 |
 | +0x30 | leader | H | `ai_follow_manager_add_follower`, `ai_follow_manager_add_follower_with_destination`, `ai_follow_manager_load` | `ai_follow_manager_add_follower`, `ai_follow_manager_add_follower_with_destination`, `ai_follow_manager_event`, `ai_follow_manager_get_car_seat_for_follower`, `ai_follow_manager_group_fits_leader_vehicle`, `ai_follow_manager_invalidate_actor`, `ai_follow_manager_save`, `ai_follow_manager_update` | - |
 | +0x34 | linked_car | H | `ai_follow_manager_add_follower`, `ai_follow_manager_add_follower_with_destination`, `ai_follow_manager_invalidate_actor`, `ai_follow_manager_load`, `ai_follow_manager_update` | `ai_follow_manager_invalidate_actor`, `ai_follow_manager_save`, `ai_follow_manager_update` | the load always stores 0 (§3c note) |
 
@@ -104,10 +104,10 @@ typedef struct ai_follow_manager {
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x0 | groups_alloc | H | `ai_manager_ctor` | - | the byte at `ai_manager +0xec`; the `lea ecx, [ecx]` at `0x0043e129`, after the return of `ai_follow_manager_should_follower_leave_group`, is an alignment filler before its jump table |
-| +0x4 | groups_begin | H | `ai_follow_group_vector_insert_at`, `ai_follow_manager_dtor` | `ai_follow_manager_add_follower`, `ai_follow_manager_add_follower_with_destination`, `ai_follow_manager_clear_all_groups`, `ai_follow_manager_del_follower`, `ai_follow_manager_destroy`, `ai_follow_manager_dtor`, `ai_follow_manager_event`, `ai_follow_manager_get_car_seat_for_follower`, `ai_follow_manager_get_save_size`, `ai_follow_manager_group_fits_leader_vehicle`, `ai_follow_manager_invalidate_actor`, `ai_follow_manager_save`, `ai_follow_manager_should_follower_leave_group`, `ai_follow_manager_update` | - |
-| +0x8 | groups_end | H | `ai_follow_group_vector_insert_at`, `ai_follow_manager_clear_all_groups`, `ai_follow_manager_del_follower`, `ai_follow_manager_destroy`, `ai_follow_manager_dtor`, `ai_follow_manager_invalidate_actor` | `ai_follow_manager_add_follower`, `ai_follow_manager_add_follower_with_destination`, `ai_follow_manager_clear_all_groups`, `ai_follow_manager_del_follower`, `ai_follow_manager_destroy`, `ai_follow_manager_dtor`, `ai_follow_manager_event`, `ai_follow_manager_get_car_seat_for_follower`, `ai_follow_manager_get_save_size`, `ai_follow_manager_group_fits_leader_vehicle`, `ai_follow_manager_invalidate_actor`, `ai_follow_manager_save`, `ai_follow_manager_should_follower_leave_group`, `ai_follow_manager_update` | - |
-| +0xc | groups_cap | H | `ai_follow_group_vector_insert_at`, `ai_follow_manager_dtor` | `ai_follow_group_vector_insert_at` | - |
+| +0x0 | groups_alloc | H | `ai_manager_ctor` | - | the byte at `ai_manager +0xec`; the `lea ecx, [ecx]` at `0x0043e129`, after the return of `ai_follow_manager_must_follower_leave_vehicle`, is an alignment filler before its jump table |
+| +0x4 | groups_begin | H | `ai_follow_group_vector_insert_n`, `ai_follow_manager_dtor` | `ai_follow_manager_add_follower`, `ai_follow_manager_add_follower_with_destination`, `ai_follow_manager_clear_all_groups`, `ai_follow_manager_del_follower`, `ai_follow_manager_destroy`, `ai_follow_manager_dtor`, `ai_follow_manager_event`, `ai_follow_manager_get_car_seat_for_follower`, `ai_follow_manager_get_save_size`, `ai_follow_manager_group_fits_leader_vehicle`, `ai_follow_manager_invalidate_actor`, `ai_follow_manager_save`, `ai_follow_manager_must_follower_leave_vehicle`, `ai_follow_manager_update` | - |
+| +0x8 | groups_end | H | `ai_follow_group_vector_insert_n`, `ai_follow_manager_clear_all_groups`, `ai_follow_manager_del_follower`, `ai_follow_manager_destroy`, `ai_follow_manager_dtor`, `ai_follow_manager_invalidate_actor` | `ai_follow_manager_add_follower`, `ai_follow_manager_add_follower_with_destination`, `ai_follow_manager_clear_all_groups`, `ai_follow_manager_del_follower`, `ai_follow_manager_destroy`, `ai_follow_manager_dtor`, `ai_follow_manager_event`, `ai_follow_manager_get_car_seat_for_follower`, `ai_follow_manager_get_save_size`, `ai_follow_manager_group_fits_leader_vehicle`, `ai_follow_manager_invalidate_actor`, `ai_follow_manager_save`, `ai_follow_manager_must_follower_leave_vehicle`, `ai_follow_manager_update` | - |
+| +0xc | groups_cap | H | `ai_follow_group_vector_insert_n`, `ai_follow_manager_dtor` | `ai_follow_group_vector_insert_n` | - |
 | +0x10 | heartbeat | H | `ai_follow_manager_clear_all_groups`, `ai_follow_manager_destroy`, `ai_follow_manager_invalidate_actor`, `ai_follow_manager_load`, `ai_follow_manager_update` | `ai_follow_manager_save`, `ai_follow_manager_update` | - |
 
 ## 3. Method family
@@ -156,7 +156,7 @@ No row.
 | 0x0043de20 | `ai_follow_manager_invalidate_actor` | `Invalidate__17ai_follow_managerFP7C_actor` | 0x003506b0 | CONFIRMED | Three-way scrub on `leader`, `linked_car` and the followers, zeroes the heartbeat, tail-calls the update |
 | 0x0043df40 | `ai_follow_manager_event` | `Event__17ai_follow_managerFUiP7C_actor` | 0x00350870 | CONFIRMED | The group-event dispatcher, events 2, 3, 4 (§4b) |
 | 0x0043e0a0 | `stub_retfalse_args4_0043e0a0` | `mustEnter__17ai_follow_managerFP7C_actor` | 0x00350a60 | STRUCTURAL | A COMDAT-shared `return 0` that serves as the method at its one callsite in `entity_action_tick` (§5c) |
-| 0x0043e0b0 | `ai_follow_manager_should_follower_leave_group` | `mustLeave__17ai_follow_managerFP7C_actor` | 0x00350a70 | CONFIRMED | State 1 answers yes; states 0, 2, 3, 4, 5 answer the `flags & 0x20` test |
+| 0x0043e0b0 | `ai_follow_manager_must_follower_leave_vehicle` | `mustLeave__17ai_follow_managerFP7C_actor` | 0x00350a70 | CONFIRMED | State 1 answers yes; states 0, 2, 3, 4, 5 answer the `flags & 0x20` test |
 | 0x0043e150 | `ai_follow_manager_get_save_size` | `GetSize__17ai_follow_managerFv` | 0x00350c60 | CONFIRMED | `8 + sum(4 + (followers + 3) * 0x20)`: the name slots of `+3` hold the leader and the linked car, and the third pays for the destination and the five dwords |
 | 0x0043e1c0 | `ai_follow_manager_save` | `Save__17ai_follow_managerFPPv` | 0x00350ce0 | CONFIRMED | Heartbeat, group count, then per group the follower names, destination, `+0x1c`, `+0x20`, `+0x24`, `+0x28`, `+0x2c`, leader name, car name or `none` |
 | 0x0043e3d0 | `ai_follow_manager_load` | `Load__17ai_follow_managerFPPv` | 0x00350f40 | CONFIRMED | `ai_follow_manager_destroy`, then the same order; followers must be kind `0x1b`, leaders 2 or `0x1b`. The linked car is never restored ¹ |
@@ -165,10 +165,10 @@ No row.
 
 | PC VA | PC name | PS2 twin | PS2 VA | Status | Role |
 |---|---|---|---|---|---|
-| 0x00441620 | `ai_follow_group_vector_insert_at` | - | - | - | `std::vector<ai_follow_group>::insert`; 3 callers, all `ai_follow_manager_*` |
+| 0x00441620 | `ai_follow_group_vector_insert_n` | - | - | - | `std::vector<ai_follow_group>::insert(position, count, value)`; 3 callers, all `ai_follow_manager_*`, each with count 1 |
 
 ¹ The car's name is read (`0x0043e585`) but never looked up: the kind-4 test (`0x0043e596`) runs on the leader pointer from the previous lookup, so `+0x34` always loads as 0 while `+0x20`
-bit `0x20` is restored. The only clear of that bit on boarding a different car tests `+0x34 != 0`, so after a load it cannot fire and `ai_follow_manager_should_follower_leave_group` keeps answering
+bit `0x20` is restored. The only clear of that bit on boarding a different car tests `+0x34 != 0`, so after a load it cannot fire and `ai_follow_manager_must_follower_leave_vehicle` keeps answering
 yes for that group until another path clears the bit (§4).
 
 ### 3d. Free helpers
@@ -181,16 +181,16 @@ yes for that group until another path clears the bit (§4).
 
 The per-frame engine. Its four worker calls are all `pursuit_event_*`.
 
-Each group runs a six-state machine on `+0x24`:
+Each group runs a six-state machine on `+0x24`, a 4-byte enum `E_follow_group_state` (the names are this project's):
 
 | state | meaning | transitions [H] |
 |---|---|---|
-| 0 | the leader is in a vehicle, followers boarding | leader on foot → 1 · all followers in his vehicle, a destination set (bit 1), the vehicle a car and its owner a `C_entity` → dispatch → 2 · all aboard otherwise → 3 |
-| 1 | the leader is on foot | he gets a vehicle → 0 (a car other than `+0x34` clears `+0x34` and bit `0x20`) · every follower on foot too → 5 |
-| 2 | a vehicle task is running | status 1 → bit `0x10`, task removed, → 5 · status 2..4 → task removed, bit `0x20`, `+0x34` = the car, → 1 · a follower off → 0 · vehicle not a car → 3 · leader on foot → 1 |
-| 3 | all aboard, nothing dispatched | a follower off → 0 · leader on foot → 1 · also entered by event 3 from states 2 and 4 |
-| 4 | the task is held until `+0x28` | only entered by event 4 from state 2. Past the deadline → re-dispatch, → 2 · before it the task is removed each tick; a follower off → 0 · leader on foot → 1 · vehicle not a car → 3 · event 4 again → 1 |
-| 5 | settled | a follower's vehicle differs from the leader's → 0, or 1 if the leader is on foot |
+| 0 | `FOLLOW_STATE_BOARDING`: the leader is in a vehicle, followers boarding | leader on foot → 1 · all followers in his vehicle, a destination set (bit 1), the vehicle a car and its owner a `C_entity` → dispatch → 2 · all aboard otherwise → 3 |
+| 1 | `FOLLOW_STATE_LEADER_ON_FOOT`: the leader is on foot | he gets a vehicle → 0 (a car other than `+0x34` clears `+0x34` and bit `0x20`) · every follower on foot too → 5 |
+| 2 | `FOLLOW_STATE_CAR_TASK`: a vehicle task is running | status 1 → bit `0x10`, task removed, → 5 · status 2..4 → task removed, bit `0x20`, `+0x34` = the car, → 1 · a follower off → 0 · vehicle not a car → 3 · leader on foot → 1 |
+| 3 | `FOLLOW_STATE_ALL_ABOARD`: all aboard, nothing dispatched | a follower off → 0 · leader on foot → 1 · also entered by event 3 from states 2 and 4 |
+| 4 | `FOLLOW_STATE_TASK_HELD`: the task is held until `+0x28` | only entered by event 4 from state 2. Past the deadline → re-dispatch, → 2 · before it the task is removed each tick; a follower off → 0 · leader on foot → 1 · vehicle not a car → 3 · event 4 again → 1 |
+| 5 | `FOLLOW_STATE_SETTLED`: settled | a follower's vehicle differs from the leader's → 0, or 1 if the leader is on foot |
 
 The add overloads create a group in state 5, or in state 0 when the destination overload finds
 the leader and the follower in the same vehicle. On each 2000 ms heartbeat the update
@@ -202,7 +202,7 @@ On dispatch it arms `+0x2c` with `now + 6000` and sends the car to the destinati
 otherwise **`pursuit_event_dispatch_move_to_vehicle`**. State 2 polls
 **`pursuit_event_record_get_action_status_by_vehicle`** and tears down with
 **`pursuit_event_remove_vehicle`**. Bit `0x20` is what
-`ai_follow_manager_should_follower_leave_group` tests: once a task has failed, the followers are
+`ai_follow_manager_must_follower_leave_vehicle` tests: once a task has failed, the followers are
 told to leave that car.
 
 The destination comes only from `ai_follow_manager_add_follower_with_destination`, whose single
@@ -217,21 +217,22 @@ vehicle-task dispatcher** — the same one the police use, and named for that do
 A group uses it to have an NPC-driven car carry the leader and his followers to the group's
 destination (the four calls' PS2 twins: §5).
 
-### 4a. `ai_follow_manager_should_follower_leave_group`
+### 4a. `ai_follow_manager_must_follower_leave_vehicle`
 
 Bit `0x20` is what it tests: once a task has failed, the followers are told to leave that car. `entity_action_tick` calls it twice.
 
 ### 4b. The event ids, and the two that do nothing
 
-`ai_follow_manager_event` is a chain `if (event == 2) … else if (== 3) … else if (== 4) …` with no trailing else, so any other id is a no-op. The five live callsites pass:
+`ai_follow_manager_event` is a chain `if (event == 2) … else if (== 3) … else if (== 4) …` with no trailing else, so any other id is a no-op. The parameter is the
+4-byte enum `E_follow_event`, whose names are this project's. The five live callsites pass:
 
-| Event | Passed by | Effect |
-|---|---|---|
-| 0 | `entity_action_tick` | none: no arm matches |
-| 1 | `entity_action_tick` | none: no arm matches |
-| 2 | `entity_death` | forwards to `ai_follow_manager_del_follower(target)` |
-| 3 | `entity_force_script` | keyed on a follower: the first group in state 2 or 4 holding it, whose leader sits in a car, has its vehicle task removed and moves to state 3; the follower stays |
-| 4 | `player_do_action_button_in_car` | keyed on the leader: state 2 to 4 with `+0x28` = now + 7000 ms, state 4 to 1 with `+0x28` = 0. Sent only while the player's seat index `+0xac` is not 0, a passenger seat |
+| Event | Name | Passed by | Effect |
+|---|---|---|---|
+| 0 | `FOLLOW_EVENT_ENTERED_VEHICLE` | `entity_action_tick` | none: no arm matches |
+| 1 | `FOLLOW_EVENT_LEAVING_CAR` | `entity_action_tick` | none: no arm matches |
+| 2 | `FOLLOW_EVENT_DEAD` | `entity_death` | forwards to `ai_follow_manager_del_follower(target)` |
+| 3 | `FOLLOW_EVENT_SCRIPT_TOOK_OVER` | `entity_force_script` | keyed on a follower: the first group in state 2 or 4 holding it, whose leader sits in a car, has its vehicle task removed and moves to state 3; the follower stays |
+| 4 | `FOLLOW_EVENT_PASSENGER_ACTION` | `player_do_action_button_in_car` | keyed on the leader: state 2 to 4 with `+0x28` = now + 7000 ms, state 4 to 1 with `+0x28` = 0. Sent only while the player's seat index `+0xac` is not 0, a passenger seat |
 
 Two of the callsites are inert as the code stands, and event 4 needs the player riding as a passenger in a group whose car an NPC drives. By the user's in-game observation the shipped game never seats the
 player as a passenger, so event 4 has no effect in shipped play; whether that was ever intended is not recoverable from the binary. State 4 is unreachable in shipped play for a second reason: no group ever gets a
@@ -257,7 +258,7 @@ destination (§4).
   measurement: there is no further PC method to find. `0x0043e610` and `0x0043e870` are absent from it: they are `ai_fight_manager`'s `JoinParty` and `LeaveParty`.
 - **`ai_follow_group::__ct__` is out of line on the PC**, in the container-helper cluster at `0x0044xxxx`; `ai_follow_group_copy_assign` is inlined by GCC on the PS2.
 - **The twin evidence, per method:** `AddFollower`: `operator_new(0x38)` against `__nw__(0x40)`, five identical field writes in identical order with the shared 5 into `+0x24`. `AddFollower` with vector: the same state selector, `leader+0x98` against `follower+0x98` (PS2 `+0x224`).
-  `Update`: statement-for-statement, same 2000, 6000, 6-case switch, flag bits, `& 0xffffffdf`, `1.0f`. `Destroy`: split from `Init` by the extra reverse pass, on both builds, with `Init` emitted first. `CanFolloshipFollow`: seat array PC `+0xd90` / `+0xd94` stride `0x24`, PS2 `+0xfd0` / `+0xfd4` stride `0x30`, proven by `ai_fight_followship_count_free_seats`.
+  `Update`: statement-for-statement, same 2000, 6000, 6-case switch, flag bits, `& 0xffffffdf`, `1.0f`. `Destroy`: split from `Init` by the extra reverse pass, on both builds, with `Init` emitted first. `CanFolloshipFollow`: seat array PC `+0xd90` / `+0xd94` stride `0x24`, PS2 `+0xfd0` / `+0xfd4` stride `0x30`, proven by `ai_fight_followship_get_usable_seat_count`.
   `GetCarSeat`: the field pair PC `+0x98` / `+0x9c`, PS2 `+0x224` / `+0x228`. `Invalidate`: tail-calls `Update` on both, the pin that identified `ai_follow_manager_update`. `Save`: five consecutive identical field offsets in identical order. `ai_follow_group_copy_ctor`: 224 / 204 = 1.10.
 
 ### 5a. Emission order: one translation unit, three subsystems
@@ -292,7 +293,7 @@ in the same order:
 | PS2 | PC |
 |---|---|
 | `mustLeave == 0 && CanFolloshipFollow != 0` → `NewFollowLink` | the arm above |
-| `vehicle != 0 && mustLeave != 0` → clear bit 0, unlink | `actor_get_vehicle() != 0 && ai_follow_manager_should_follower_leave_group() != 0` → same |
+| `vehicle != 0 && mustLeave != 0` → clear bit 0, unlink | `actor_get_vehicle() != 0 && ai_follow_manager_must_follower_leave_vehicle() != 0` → same |
 | `vehicle != 0 && other != vehicle && **mustEnter == 0**` → same | `actor_get_vehicle() != 0 && iVar18 != iVar20 && **stub_retfalse_args4_0043e0a0() == 0**` → same |
 | `vehicle != 0 && other == vehicle` → clear bit 0 | the same-vehicle arm below |
 
@@ -308,7 +309,7 @@ on the stub's docblock, and the symbol keeps its stub name.
 - `structs/ai_group.md` — `ai_group` / `ai_groups`, the neighbours in this unit; §6 hosts it.
 - `structs/ai_fight_manager.md` — the third subsystem in the unit.
 - `structs/pursuit_event.md` — `pursuit_event`, the generic vehicle-task dispatcher the update drives.
-- `structs/entity.md` §7 — `entity_action_tick`, which calls `ai_follow_manager_should_follower_leave_group` and the folded `mustEnter` stub.
+- `structs/entity.md` §7 — `entity_action_tick`, which calls `ai_follow_manager_must_follower_leave_vehicle` and the folded `mustEnter` stub.
 
 ## 7. Open items
 

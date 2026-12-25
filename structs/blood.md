@@ -1,6 +1,6 @@
 # `C_blood` / `C_blood_manager` — the blood-drop and decal system
 
-**Created** 2026-08-30 15:50 +0200 · **Modified** 2026-11-01 10:31 +0100
+**Created** 2026-08-30 15:50 +0200 · **Modified** 2026-12-25 17:48 +0100
 
 A `C_blood` is an invisible falling drop; its only visible output is the decal it places where it lands. This doc also owns the
 **decal pool** the drops write into (§7), which serves bullet marks, grenade scorches and bloody prints as well.
@@ -27,7 +27,7 @@ typedef struct C_blood {          // 0x24 bytes, heap, owned by the manager's ve
     /* +0x00 */ float    pos[3];      // [H] current position, integrated by blood_tick
     /* +0x0c */ float    vel[3];      // [H] velocity; vel.y takes gravity every tick
     /* +0x18 */ float    size;        // [H] decal size scale
-    /* +0x1c */ int      texture;     // [H] index into C_game+0x29bc, the 10 decal textures
+    /* +0x1c */ int32_t  texture;     // [H] index into C_game+0x29bc, the 10 decal textures
     /* +0x20 */ uint8_t  grow_in;     // [H] placer argument 10: the decal grows in (§7c)
 } C_blood;
 ```
@@ -111,7 +111,7 @@ No function here is a single load or store of one field.
 | 0x005ae180 | `blood_manager_game_init` | `GameInit__15C_blood_managerFv` | 0x00122d00 | CONFIRMED | Empties the vector (`end = begin`) without deleting |
 | 0x005ae1b0 | `blood_manager_game_done` | `GameDone__15C_blood_managerFv` | 0x00122d10 | CONFIRMED | Deletes every drop and empties the vector |
 | 0x005ae200 | `blood_manager_tick` | `Tick__15C_blood_managerFUi` | 0x00122d70 | CONFIRMED | Swap-and-pop over every drop, from `game_tick` |
-| - | - | `__dt__7C_bloodFv` | 0x00122a00 | inlined | A bare `operator_delete_wrapper` in `blood_manager_tick` and `blood_manager_game_done` |
+| - | - | `__dt__7C_bloodFv` | 0x00122a00 | inlined | A bare `operator_delete` in `blood_manager_tick` and `blood_manager_game_done` |
 | 0x005ae2a0 | `blood_manager_add_blood` | `AddBlood__15C_blood_managerFR8S_vectorR8S_vectorfib` | 0x00122e70 | CONFIRMED | Allocates a drop and appends it (§6) |
 
 ### 3d. Free helpers
@@ -211,7 +211,7 @@ game places: blood, bullet marks, grenade scorches and bloody prints.
 
 ### 7b. The placers
 
-`game_create_track_effect` (scalar size) and `game_create_track_effect_between` (four vectors)
+`game_create_track_effect` (scalar size) and `game_create_track_effect_with_up` (four vectors)
 take the same eight stack arguments after their vectors; each slot was traced through the
 disassembly. For the scalar form:
 
@@ -276,7 +276,7 @@ foliage, water, body) get none. The producer list is a closed set: the two place
 4. `human_arm_bloody_footprints` (effects quality `g_act_mission+0x9c` > 1 only) arms ten
    prints with texture 6; `dog_arm_bloody_paw_prints` arms ten prints and the print flag `+0x89`.
 5. On each footstep animation event, `human_notify_callback` and `dog_place_bloody_paw_print`
-   place one print through `game_create_track_effect_between`, with alpha
+   place one print through `game_create_track_effect_with_up`, with alpha
    `(steps left + 2) / total`, so the prints fade out over ten steps.
 
 ## 8. PC vs PS2

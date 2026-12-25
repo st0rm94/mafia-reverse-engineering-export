@@ -1,10 +1,10 @@
 # Police Offences — storage, bit mapping, and on-screen text
 
-**Created** 2026-06-03 16:00 +0200 · **Modified** 2026-11-01 15:38 +0100
+**Created** 2026-06-03 16:00 +0200 · **Modified** 2026-12-25 19:27 +0100
 
 This document covers: how an offence is recorded, how `get_pm_state` reads it, how the police
 come to *notice* it, and how the offence text reaches the HUD. It is built from static analysis
-of `Game-ghidra.exe.annotated.c`, cross-checked against the Mafia Script Data Reference and
+of the decompiled source, cross-checked against the Mafia Script Data Reference and
 against in-game observation with a debug script and live memory inspection. Everything is
 anchored by function name, VA or bit value.
 
@@ -17,9 +17,9 @@ them apart is the key to the whole subsystem:
 
 | Enum | Where it lives | Values | Purpose |
 |---|---|---|---|
-| **offence type** (`zz`) | bit position in `offense_bits` (`1 << type`) | 1..13 (Mafia Script Data Reference) | what `get_pm_state zz` queries |
-| **action_code** | `pursuit_record + 0x64` | 0..10 | picks the on-screen string (`+ 0x834`) |
-| **police-state level** | `pursuit_record + 0x3c` (committed) / `+0x3e` (pending) | 1=fine, 2=handcuffs, 3=gun | the HUD icon + escalation |
+| **offence type** (`zz`) | bit position in `offense_bits` (`1 << type`) | 0..12 (bits 13..15 are internal, §2.1) | what `get_pm_state zz` queries |
+| **action_code** | `S_pursuit_record + 0x64` | 0..10 | picks the on-screen string (`+ 0x834`) |
+| **police-state level** | `S_pursuit_record + 0x3c` (committed) / `+0x3e` (pending) | 1=fine, 2=handcuffs, 3=gun | the HUD icon + escalation |
 
 They are **not** the same numbers. Example: a fired shot sets offence-type bit `1<<1` (`zz`=1),
 writes `action_code` = 1 (string "Shots fired!"), and raises police-state to 3 (gun). A fine for
@@ -30,11 +30,11 @@ police-state 1 (fine).
 
 ## 2. Storage: `bit = 1 << offence_type`
 
-Each pursued target owns a heap `pursuit_record` (0x80 bytes; see `structs/police_manager.md`
+Each pursued target owns a heap `S_pursuit_record` (0x80 bytes; see `structs/police_manager.md`
 §3). Offences are stored as **two adjacent `uint16_t` bitfields**:
 
-- `offense_bits_a` at `pursuit_record + 0x08`
-- `offense_bits_b` at `pursuit_record + 0x0a`
+- `offense_bits_a` at `S_pursuit_record + 0x08`
+- `offense_bits_b` at `S_pursuit_record + 0x0a`
 
 A committed offence sets **bit `1 << offence_type`** (`offence_type` = the `zz` code of the Mafia
 Script Data Reference). Reader `police_manager_get_offense_bits_for_target` (VA `0x005ce4c0`)
@@ -48,7 +48,7 @@ Both `bits_a` (`+0x08`) and `bits_b` (`+0x0a`) are 16-bit words: bits 0–7 live
 What the code actually writes into each bit of the `bits_a` word. **This is the byte-traced reality,
 cross-checked against gameplay — the source of truth**. `+0x08` = low byte, `+0x09` =
 high byte (one shared word — there is no "separate band"). The `set` / `clear` columns give the
-**full function name** (+ the bit op) as it appears in the annotated source (no VA); the
+**full function name** (+ the bit op) as it appears in the decompiled source (no VA); the
 `live flag / decay window` column says whether the bit is a per-frame live flag (re-derived every
 inner tick, e.g. speeding / weapon-seen) or sticky with an associated decay timer.
 All bits are **in-game confirmed** with `get_pm_state` plus live memory reads.
@@ -69,7 +69,7 @@ All bits are **in-game confirmed** with `get_pm_state` plus live memory reads.
 | 11 | `0x0800` | `+0x09` | car theft | `police_manager_set_car_theft_offence_for_target` (`+9 \|= 8`) | `police_manager_tick` (`+9 &= 0xF7` on `+0x0c` expiry) | decay `+0x0c` (car-theft window) | — |
 | 12 | `0x1000` | `+0x09` | traffic sign damaged | `police_manager_register_traffic_sign_offence_for_target` (`+9 \|= 0x10`) | `police_manager_tick` (`+9 &= 0xEB` on `+0x24` expiry — shared w/ bit 10) | decay `+0x24` (≤20 s) | car-hit or gunfire both set it |
 | 13 | `0x2000` | `+0x09` | assault on a police officer | `police_manager_register_assault_on_police_officer_for_target` (`+9 \|= 0x20`) | `police_manager_record_clear_pursuit_state` (full record reset; survives dormant reset) | **no decay** — persists until record reset | `get_pm_state zz=13` reads bit 12 instead (§4) |
-| 14 | `0x4000` | `+0x09` | force handcuffs | `police_manager_escalate_handcuffs_with_optional_wanted` (`+9 \|= 0x40`) | `police_manager_record_clear_pursuit_state` (full record reset; survives dormant reset) | **no decay** — persists until record reset | script-only (`POLICEMANAGER_FORCEARREST`) |
+| 14 | `0x4000` | `+0x09` | force handcuffs | `police_manager_escalate_handcuffs_with_optional_wanted` (`+9 \|= 0x40`) | `police_manager_escalate_handcuffs_with_optional_wanted` with `enable` 0 (`+9 &= 0xBF`); `police_manager_record_clear_pursuit_state` (full record reset; survives dormant reset) | **no decay** — persists until a script clears it or the record resets | script-only (`POLICEMANAGER_FORCEARREST`: second argument 1 sets, 0 clears) |
 | 15 | `0x8000` | `+0x09` | assault on a police car | `police_manager_register_assault_on_police_car_for_target` (`+9 \|= 0x80`) | `police_manager_try_dispatch_pursuit_for_target` (`+9 &= 0x7f`) | **transient** — consumed on the next dispatch pass (same frame) | also sets `+0x6c` severe-impact flag (severity > 9.7) |
 
 Notes:
@@ -129,8 +129,8 @@ no-struck-entity path (road edges, tram tracks) is ignored.
 
 For each offence bit, this is what it escalates to: the **`action_code`** (display selector;
 printed string = `2100 + action_code`, §5.1), the resulting **pending police-state**
-`pursuit_record + 0x3e` (**1 = fine, 2 = handcuffs, 3 = gun**), the condition, and the
-function(s) in the annotated source that write the `action_code` and the pending state.
+`S_pursuit_record + 0x3e` (**1 = fine, 2 = handcuffs, 3 = gun**), the condition, and the
+function(s) in the decompiled source that write the `action_code` and the pending state.
 
 Notes:
 - **Recording vs noticing (§6).** Setting the bit needs no witness. But cops only **notice** it —
@@ -258,9 +258,12 @@ Each sticky bit auto-expires after its window, so `get_pm_state` reflects **rece
 **Note — two offence bits have NO decay timer.** There is a
 third category beyond "live flag" and "sticky-with-timer": **bit 13 (assault on a police officer)
 and bit 14 (force handcuffs) are sticky but have no decay timer at all** — which is why they are
-absent from the table above. Nothing in `police_manager_tick` ever clears them; the *only* thing
-that clears them is `police_manager_record_clear_pursuit_state` (full record wipe, which fires
-only when the wanted bar fully drains to its `-1` "not running" sentinel). Contrast bit 15
+absent from the table above. No expiry in `police_manager_tick` clears them. Both are cleared by
+`police_manager_record_clear_pursuit_state` (full record wipe), which runs when the wanted bar
+fully drains to its `-1` "not running" sentinel, and on the player's record at a capture
+(`entity_action_tick` case 0x21) and while a capture cutscene runs. Bit 14 alone is also cleared
+by the script command `POLICEMANAGER_FORCEARREST` with its second argument 0
+(`police_manager_escalate_handcuffs_with_optional_wanted`, VA `0x005ce315`). Contrast bit 15
 (assault on a police *car*), which is **transient** — consumed in a single
 `police_manager_try_dispatch_pursuit_for_target` pass (§2.1).
 
@@ -285,7 +288,7 @@ get_pm_state xx, yy, zz
   flt[yy] = 1.0  iff actor xx has offence-type bit (1<<zz) set, else 0.0
 ```
 
-`xx` = actor index (0 = player), `yy` = destination `flt[]` slot, `zz` = the offence type of the
+`xx` = actor register (bound by `findactor`), `yy` = destination `flt[]` slot, `zz` = the offence type of the
 Mafia Script Data Reference. The case-0xae decomp ANDs `argv[2]` with the bits directly; the
 operand reaching the AND is **already the mask `1 << zz`**: the shift happens at script load, where
 `program_decode_params` case `0xae` (VA `0x005b0428`..`0x005b043d`) stores `1 << min(zz, 12)`, and
@@ -306,11 +309,11 @@ Mafia Script Data Reference documents bit 13 as a duplicate "traffic sign" type.
 
 | Script | Call | `1<<zz` | Detects |
 |---|---|---|---|
-| `Delnik.script` | `get_pm_state 1, 0, 5` | `0x20` | run over pedestrian |
-| `Delnik.script` | `get_pm_state 1, 0, 4` | `0x10` | vehicle crash |
-| `Delnik.script` | `get_pm_state 1, 0, 3` | `0x08` | vehicle contact |
-| `Delnik.script` | `get_pm_state 1, 0, 6` | `0x40` | driving on sidewalk |
-| `detector_tommyout.script` | `get_pm_state 0, 0, 9` | `0x200` | assault on police |
+| `Delnik.script`, `Bookmaker.script`, `Guard.script`, `SalMan.script`, `Sarah.script` | `get_pm_state 1, 0, 5` | `0x20` | run over pedestrian |
+| the same five scripts | `get_pm_state 1, 0, 4` | `0x10` | vehicle crash |
+| the same five scripts | `get_pm_state 1, 0, 3` | `0x08` | vehicle contact |
+| the same five scripts | `get_pm_state 1, 0, 6` | `0x40` | driving on sidewalk |
+| `detector_tommyout.script` | `get_pm_state 0, 0, 9` | `0x200` | violence |
 
 ---
 
@@ -322,7 +325,7 @@ lookup + 5-slot ring):
 - **Engine-driven** — the police system prints **red** (`0xffff0000`) from two live sites:
   - `police_manager_try_dispatch_pursuit_for_target` (VA `0x005d0b00`): foot officers →
     `action_code + 0x834` (ids 2100–2110); patrol-**car** reinforcements → `action_code + 0x866`
-    (ids 2150–2160). `action_code` = `pursuit_record + 0x64`, reset to −1 after printing. **Player-only.**
+    (ids 2150–2160). `action_code` = `S_pursuit_record + 0x64`, reset to −1 after printing. **Player-only.**
     The **speeding** line 2102 / 2152 is printed here too (`action_code` 2), like every other offence.
   - `police_manager_record_begin_wanted_substate` (VA `0x005d1100`): the "all cops alerted" line.
 
@@ -394,7 +397,7 @@ edge, straddling it, with signal `g_traffic_light_states[idx] == 1`.
 | 10 | 2110 | Assault on Police car! | `police_manager_tick` escalation | escalation bit 15 (`+9 & 0x80`, writer `police_manager_register_assault_on_police_car_for_target`) |
 
 The displayed string, the `get_pm_state` `zz`, and the police-state level do **not** line up 1:1:
-the action-5 path shows "Violence seen!" yet sets the `zz`=9 (assault) bit; contact/crash/run-over
+the action-5 path shows "Violence seen!" and sets the `zz`=9 (violence) bit; contact/crash/run-over
 are three `zz` bits but all print the single action-3 "crash!" string.
 
 ### 5.3 Which offence string wins — `action_code` arbitration
@@ -570,7 +573,7 @@ direction. The sidewalk line shares this gate too; it is additionally blocked by
 
 ## 7. Cross-references
 
-- `structs/police_manager.md` §1 — `pursuit_record` field layout.
+- `structs/police_manager.md` §1 — `S_pursuit_record` field layout.
 - `police-system/artifacts/police-system.md` — runtime behaviour, textdb string list, call chain.
 - `police-system/artifacts/police-manager.md` — the pursuit state machine and dispatch sequence.
 - `script-mapping/artifacts/opcodes-verified.md` — `get_pm_state` (case 0xae) + the `get_pm_*` cluster.

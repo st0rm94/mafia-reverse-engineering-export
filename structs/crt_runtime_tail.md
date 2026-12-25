@@ -1,6 +1,6 @@
 # The statically-linked runtime tail
 
-**Created** 2026-09-04 18:07 +0200 · **Modified** 2026-11-17 14:40 +0100
+**Created** 2026-09-04 18:07 +0200 · **Modified** 2026-12-25 15:27 +0100
 
 A **linker region, not a translation unit and not a class**: the tail of `.text` where the linker parked the objects that came out of
 `.lib` files rather than out of Mafia's own source, up to the first unwind funclet at `0x00634fe0`. `structs/app_bootstrap.md` is the precedent
@@ -133,7 +133,7 @@ typedef struct streambuf {
 
 ```c
 typedef struct istream {
-    /* +0x00 */ const int * vbtable; // [H] {0, 0xc}; the ios base is this + vbtable[1]
+    /* +0x00 */ const int32_t * vbtable; // [H] {0, 0xc}; the ios base is this + vbtable[1]
     /* +0x04 */ int32_t getline_mode; // [H] MSVC _fGline: a get_line extracts the delimiter when set
     /* +0x08 */ int32_t gcount; // [H] MSVC x_gcount: the characters the last read extracted
 } istream;
@@ -546,7 +546,7 @@ The accessor test of the method tables finds no accessor here: each one-field bo
 | 0x00626dff | `crt_getcwd` | - | - | - | forwards to `crt_getdcwd` with drive 0, which is that function's "current drive" selector |
 | 0x00626e12 | `crt_getdcwd` | - | - | - | for drive 0 it calls `GetCurrentDirectoryA` into a MAX_PATH scratch buffer; otherwise it validates the drive with `crt_drive_is_valid`, builds the two-character path `"<L>:."` and resolves it with |
 | 0x00626ee3 | `crt_drive_is_valid` | - | - | - | returns 1 immediately for drive 0 (the current drive, always valid); otherwise builds `"<L>:\"` on the stack and rejects `GetDriveTypeA` results 0 (unknown) and 1 (no root directory) |
-| 0x00626f1a | `crt_startup` | - | - | - | under an `__except_handler3` frame (`g_crt_startup_scope_table`) it splits `GetVersion` into `g_crt_winminor`, `g_crt_winmajor`, `g_crt_winver` and `g_crt_osver`; runs `crt_heap_init(0)` and leaves |
+| 0x00626f1a | `crt_startup` | - | - | - | under a `crt_except_handler3` frame (`g_crt_startup_scope_table`) it splits `GetVersion` into `g_crt_winminor`, `g_crt_winmajor`, `g_crt_winver` and `g_crt_osver`; runs `crt_heap_init(0)` and leaves |
 | 0x00627010 | `__amsg_exit` | - | - | - | writes the numbered runtime message and exits through `g_crt_aexit_rtn` |
 | 0x00627035 | `crt_fast_error_exit` | - | - | - | prints the runtime-error banner for the given `_RT_*` code (via the 0x0062d25e / 0x0062d297 message pair, gated on the app-type flag `g_crt_error_mode`) and then calls `ExitProcess(0xff)` DIRECTLY — |
 | 0x00627150 | `_strlen` | - | - | - | `strlen` |
@@ -620,7 +620,7 @@ The accessor test of the method tables finds no accessor here: each one-field bo
 | 0x00629136 | `crt_output_get_int_arg` | - | - | - | `*ap += 4; return ((int *)*ap)[-1];` |
 | 0x00629143 | `crt_output_get_int64_arg` | - | - | - | `*ap += 8; return ((__int64 *)*ap)[-1];` |
 | 0x00629153 | `crt_output_get_short_arg` | - | - | - | `*ap += 4;` then returns the low half-word of the slot, leaving the high half of the register as it was — the wide-character case, where the argument occupies a full slot but only two bytes are |
-| 0x0062916c | `__except_handler3` | - | - | - | MSVC's SEH handler; it has a registry row and no def, since nothing calls it |
+| 0x0062916c | `crt_except_handler3` | - | - | - | MSVC `_except_handler3`, the handler of a `__try` frame; it has a registry row and no def, since nothing calls it |
 | 0x00629229 | `__seh_longjmp_unwind_4` | - | - | - | takes an MSVC `jmp_buf` (`_JUMP_BUFFER`), establishes the target frame by loading its saved `Ebp` from `jb+0x00`, then calls `__local_unwind2(jb->Registration, jb->TryLevel)` — `jb+0x18` and |
 | 0x00629244 | `crt_close` | - | - | - | validates the descriptor against `g_crt_handle_count` and the `FOPEN` bit in `g_crt_osfhandle_blocks[fd >> 5][fd & 0x1f]`, setting EBADF if either fails |
 | 0x006292f7 | `__freebuf` | - | - | - | only acts on an open stream (`_flag & 0x83`) whose buffer is the library's own (`_IOMYBUF`, 0x8) |
@@ -935,15 +935,8 @@ decomp at both sites.
 ## 7. MSVC's `exception` and `type_info` — `[0x00627059, 0x00627150)`
 
 `.?AVexception@@` is listed in §6a as "the base" of the three `<stdexcept>` classes. Its own
-methods live in band 2.
-
-```c
-typedef struct exception {         // 12 bytes
-    /* +0x00 */ void **vptr;       // g_exception_vt (0x0063efc8)
-    /* +0x04 */ char  *_m_what;    // the message, or NULL
-    /* +0x08 */ int    _m_doFree;  // 1 => _m_what is owned and must be released
-} exception;
-```
+methods live in band 2. Its layout is §1a: `message` and `owns_message` are MSVC's `_m_what`
+and `_m_doFree`.
 
 **The vtable has exactly two slots**, read straight from `.rdata`:
 
@@ -1060,7 +1053,7 @@ Band 2, `[0x00625021, 0x00627686]`:
 `crt_strtoul`'s single caller is `game_collect_scream_area`, which parses the hexadecimal mask in
 an `enm_scrm_...(hex)` frame name with radix 16.
 
-Band 3, `[0x006276dc, 0x0062ad14]` — 86 Ghidra starts (85 functions + 1 thunk; `__except_handler3` is the one without a def) in ONE
+Band 3, `[0x006276dc, 0x0062ad14]` — 86 Ghidra starts (85 functions + 1 thunk; `crt_except_handler3` is the one without a def) in ONE
 contiguous VA cluster, 22 distinguishable library object groups:
 
 | sub-band | group | starts |
@@ -1075,7 +1068,7 @@ contiguous VA cluster, 22 distinguishable library object groups:
 | `0x006287cd` | `isctype.c` | 1 |
 | `0x00628842` | `_flsbuf.c` | 1 |
 | `[0x00628957, 0x00629168)` | **`output.c` — `_output` and its six statics** (§9e) | 7 |
-| `[0x0062916c, 0x00629244)` | `exsup*.asm` — `__except_handler3`, `__seh_longjmp_unwind_4` (`0x00629229`; the `@4` decoration becomes `_4`, as in `__CallSettingFrame_12`) | 2 |
+| `[0x0062916c, 0x00629244)` | `exsup*.asm` — `crt_except_handler3` (MSVC `_except_handler3`), `__seh_longjmp_unwind_4` (`0x00629229`; the `@4` decoration becomes `_4`, as in `__CallSettingFrame_12`) | 2 |
 | `0x00629244` | `close.c` | 1 |
 | `0x006292f7` | `_freebuf.c` | 1 |
 | `[0x00629322, 0x0062942f)` | `fflush.c` and `flsall` | 4 |
@@ -1396,7 +1389,7 @@ non-COMDAT population that survives `/OPT:ICF`.
 
 ### 9n. `crt_lcmapstring_ansi_except_filter` (`0x00629a84`) is a FILTER, not a funclet
 
-Its single dataref is `.rdata:0x0063f19c`, an `__except_handler3` SCOPE TABLE
+Its single dataref is `.rdata:0x0063f19c`, a `crt_except_handler3` SCOPE TABLE
 `{prev, filter, handler}`, byte-decoded as `{-1, 0x00629a84, 0x00629a88}` — this address is
 the FILTER. Its owner is `crt_lcmapstring_ansi`, which pushes the table's base in its own
 prologue. The two HANDLER funclets of the same owner, `0x006299d4` and `0x00629a88`, are

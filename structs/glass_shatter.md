@@ -1,6 +1,6 @@
 # `C_Break_plain_glass` — the glass shatter engine
 
-**Created** 2026-09-04 13:25 +0200 · **Modified** 2026-11-16 21:04 +0100
+**Created** 2026-09-04 13:25 +0200 · **Modified** 2026-12-17 21:16 +0100
 
 The engine that turns a window into falling fragments. It cuts the pane's mesh into loose
 triangles, spawns each as an `'OBJ_'` frame with its own velocity and spin, ticks them under
@@ -37,8 +37,8 @@ typedef struct C_Break_plain_glass {
     /* +0x18 */ S_DICE     *pane_end;       // [H] the live broken panes: end
     /* +0x1c */ S_DICE     *pane_cap;       // [H] the live broken panes: capacity
     /* +0x20 */ S_DICE     *pool;           // [H] the ring of pane slots, allocated by glass_shatter_init
-    /* +0x24 */ int         ring_cursor;    // [H] advanced modulo pool_slots when a pane retires (§2)
-    /* +0x28 */ int         pool_slots;     // [H] the Init argument: broken panes alive at once; game_init 5
+    /* +0x24 */ int32_t     ring_cursor;    // [H] advanced modulo pool_slots when a pane retires (§2)
+    /* +0x28 */ int32_t     pool_slots;     // [H] the Init argument: broken panes alive at once; game_init 5
     /* +0x2c */ float       gravity_x;      // [H] 0.0
     /* +0x30 */ float       gravity_y;      // [H] -8.0 (0xc1000000)
     /* +0x34 */ float       gravity_z;      // [H] 0.0
@@ -57,7 +57,7 @@ typedef struct S_DICE {
     /* +0x08 */ I3D_frame **merged_end;     // [H] the fused frames: end
     /* +0x0c */ I3D_frame **merged_cap;     // [H] the fused frames: capacity
     /* +0x10 */ S_DICE_OBJ *shards;         // [H] the loose shard array
-    /* +0x14 */ int         shard_count;    // [H] entries in shards
+    /* +0x14 */ int32_t     shard_count;    // [H] entries in shards
 } S_DICE;
 ```
 
@@ -73,7 +73,7 @@ shard array is walked.
 
 ```c
 typedef struct S_DICE_OBJ {
-    /* +0x00 */ I3D_frame  *frame;          // [H] the 'OBJ_' frame carrying this triangle
+    /* +0x00 */ I3D_object *frame;          // [H] the 'OBJ_' object carrying this triangle
     /* +0x04 */ float       vel_x;          // [H] impact direction x a random -0.20..+0.79 factor
     /* +0x08 */ float       vel_y;          // [H] the same, y
     /* +0x0c */ float       vel_z;          // [H] the same, z
@@ -90,6 +90,33 @@ typedef struct S_DICE_OBJ {
 
 The three bytes are all seeded to **1** by `glass_shatter_break_frame`, so a fresh shard is
 animating, falling and un-probed.
+
+### 1c. `I3D_triface` — one triangle of the cut mesh (`0x06`)
+
+```c
+typedef struct I3D_triface {
+    /* +0x00 */ uint16_t vertex[3];         // [H] indices into the vertex array (0x20-byte vertices)
+} I3D_triface;
+```
+
+`glass_shatter_cut_mesh` keeps a `std::vector<I3D_triface>` of loose triangles, each built as
+`{3i, 3i + 1, 3i + 2}`; the `glass_shatter_triface_list_*` helpers of §3 are its insert, size and copy
+primitives. `glass_shatter_merge_settled_shards` fills the face group of a fused pane in the reversed order
+`{3i + 2, 3i + 1, 3i}`.
+
+### 1d. `I3D_vertex` — one vertex of the cut mesh (`0x20`)
+
+```c
+typedef struct I3D_vertex {
+    /* +0x00 */ S_vector position;          // [H] vertex position
+    /* +0x0c */ S_vector normal;            // [H] vertex normal
+    /* +0x18 */ float    tu;                // [H] texture u
+    /* +0x1c */ float    tv;                // [H] texture v
+} I3D_vertex;
+```
+
+`glass_shatter_cut_mesh` keeps a `std::vector<I3D_vertex>` beside the triangle list, moves each vertex into world
+space, and gives a vertex on a cut edge the interpolated position and texture coordinates and the summed normal.
 
 ## 2. Field evidence
 
@@ -117,17 +144,17 @@ The cells of §2a and §2b come from the bodies: the functions walk both records
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
 | +0x0 | merged_alloc | H | `folded_vector_ctor_at_0x04_0044a120` (each pool slot, through `crt_ehvec_ctor` in `glass_shatter_init`), `glass_shatter_pane_construct_copy` (the record copy) | `glass_shatter_pane_construct_copy` (the copy's source) | copied with the record; nothing tests it |
-| +0x4 | merged_begin | H | `glass_shatter_dtor`, `glass_shatter_merge_settled_shards` | `glass_shatter_done`, `glass_shatter_dtor`, `glass_shatter_tick` | - |
-| +0x8 | merged_end | H | `glass_shatter_dtor`, `glass_shatter_merge_settled_shards` | `glass_shatter_done`, `glass_shatter_dtor`, `glass_shatter_tick` | - |
-| +0xc | merged_cap | H | `glass_shatter_dtor`, `glass_shatter_merge_settled_shards` | `glass_shatter_merge_settled_shards` | - |
-| +0x10 | shards | H | `glass_shatter_break_frame`, `glass_shatter_tick` | `glass_shatter_done`, `glass_shatter_merge_settled_shards`, `glass_shatter_tick` | - |
-| +0x14 | shard_count | H | `glass_shatter_break_frame` | `glass_shatter_done`, `glass_shatter_merge_settled_shards`, `glass_shatter_tick` | - |
+| +0x4 | merged_begin | H | `glass_shatter_dtor`, `glass_shatter_merge_settled_shards` | `glass_shatter_done`, `glass_shatter_dtor`, `glass_shatter_tick`, `glass_shatter_pane_construct_copy` | - |
+| +0x8 | merged_end | H | `glass_shatter_dtor`, `glass_shatter_merge_settled_shards` | `glass_shatter_done`, `glass_shatter_dtor`, `glass_shatter_tick`, `glass_shatter_pane_construct_copy` | - |
+| +0xc | merged_cap | H | `glass_shatter_dtor`, `glass_shatter_merge_settled_shards` | `glass_shatter_merge_settled_shards`, `glass_shatter_pane_construct_copy` | - |
+| +0x10 | shards | H | `glass_shatter_break_frame`, `glass_shatter_tick` | `glass_shatter_done`, `glass_shatter_merge_settled_shards`, `glass_shatter_tick`, `glass_shatter_pane_list_insert_n`, `glass_shatter_pane_construct_copy` | - |
+| +0x14 | shard_count | H | `glass_shatter_break_frame`, `glass_shatter_pane_list_insert_n`, `glass_shatter_pane_construct_copy` | `glass_shatter_done`, `glass_shatter_merge_settled_shards`, `glass_shatter_tick`, `glass_shatter_pane_list_insert_n`, `glass_shatter_pane_construct_copy` | - |
 
 ### 2b. `S_DICE_OBJ`
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x0 | frame | H | `glass_shatter_break_frame` | `glass_shatter_done`, `glass_shatter_merge_settled_shards`, `glass_shatter_tick` | - |
+| +0x0 | frame | H | `glass_shatter_break_frame` | `glass_shatter_done`, `glass_shatter_merge_settled_shards`, `glass_shatter_tick` | an `'OBJ_'` visual: the merge reads its `mesh_object` (`+0x1e0`) and `parent` (`+0x120`) |
 | +0x4 | vel_x | H | `glass_shatter_break_frame`, `glass_shatter_tick` | `glass_shatter_tick` | - |
 | +0x8 | vel_y | H | `glass_shatter_break_frame`, `glass_shatter_tick` | `glass_shatter_tick` | - |
 | +0xc | vel_z | H | `glass_shatter_break_frame`, `glass_shatter_tick` | `glass_shatter_tick` | - |
@@ -139,6 +166,21 @@ The cells of §2a and §2b come from the bodies: the functions walk both records
 | +0x31 | falling | H | `glass_shatter_break_frame`, `glass_shatter_tick` | `glass_shatter_tick` | 0 makes the next tick take the final-placement branch that clears `+0x30` |
 | +0x32 | probed | H | `glass_shatter_break_frame`, `glass_shatter_tick` | `glass_shatter_tick` | set after a probe, cleared on a bounce so the next descent re-probes |
 | +0x33 | pad33 | H | - | - | no access; the float members round the record to `0x34` |
+
+### 2c. `I3D_triface`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x0 | vertex | H | `glass_shatter_cut_mesh`, `glass_shatter_triface_list_fill_n`, `glass_shatter_triface_list_insert_at`, `glass_shatter_triface_list_insert_n`, `glass_shatter_triface_list_uninit_copy` | `glass_shatter_cut_mesh`, `glass_shatter_triface_list_fill_n`, `glass_shatter_triface_list_insert_at`, `glass_shatter_triface_list_insert_n`, `glass_shatter_triface_list_uninit_copy`, `glass_shatter_prepare_object` | the copies move entries 0 and 1 as one dword and entry 2 as a word |
+
+### 2d. `I3D_vertex`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | position | H | `glass_shatter_cut_mesh` | `glass_shatter_cut_mesh`, `glass_shatter_prepare_object` | multiplied by the pane's matrix as a unit |
+| +0x0c | normal | H | `glass_shatter_cut_mesh` | `glass_shatter_cut_mesh` | rotated by the pane's matrix as a unit |
+| +0x18 | tu | H | - | `glass_shatter_cut_mesh` | interpolated along a cut edge |
+| +0x1c | tv | H | - | `glass_shatter_cut_mesh` | interpolated along a cut edge |
 
 ## 3. Method family
 

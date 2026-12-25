@@ -1,6 +1,6 @@
 # `C_ShotSkeleton` — the per-limb hit locator
 
-**Created** 2026-08-26 11:13 +0200 · **Modified** 2026-11-01 10:31 +0100
+**Created** 2026-08-26 11:13 +0200 · **Modified** 2026-12-25 02:09 +0100
 
 `C_ShotSkeleton` answers one question: *when a shot ray passes near a person, which body part
 did it hit?* It does that by wrapping the character's animated skeleton in **ten capsules**,
@@ -25,7 +25,7 @@ nearest capsule the ray intersects.
 ```c
 typedef struct C_ShotSkeleton {            /* 0x130 bytes */
     /* +0x00 */ I3D_frame *joint[16];      // [H] the joints, resolved by name at Init (§5)
-    /* +0x40 */ S_bone     bone[10];       // [H] the capsules, a verbatim copy of the template (§5)
+    /* +0x40 */ S_bone    bone[10];        // [H] the capsules, a verbatim copy of the template (§5)
 } C_ShotSkeleton;
 ```
 
@@ -45,7 +45,7 @@ typedef struct S_bone {                    /* 0x18 bytes */
     /* +0x08 */ float    t_start;          // [H] parametric start along the a->b segment
     /* +0x0c */ float    t_end;            // [H] parametric end along the a->b segment
     /* +0x10 */ float    radius;           // [H] capsule radius, world units
-    /* +0x14 */ uint32_t body_part;        // [H] 1..6, the value shot_skeleton_test_collision returns
+    /* +0x14 */ E_body_part body_part;     // [H] the value shot_skeleton_test_collision returns (§2b)
 } S_bone;
 ```
 
@@ -69,6 +69,21 @@ Both methods walk the arrays with a moving pointer, so the cells come from readi
 | +0x10 | radius | H | `shot_skeleton_init` | `shot_skeleton_test_collision` | offsets the two side planes |
 | +0x14 | body_part | H | `shot_skeleton_init` | `shot_skeleton_test_collision` | the return value |
 
+### 2b. `E_body_part` — the struck part of a human
+
+A 4-byte enum: `S_bone.body_part`, the return value of `shot_skeleton_test_collision`, the `body_part` parameter of every `*_hit` override
+(slot 31) and `S_msg_hit.body_part` (`structs/net_event_msg.md` §1g). The value names are this project's.
+
+| Value | Name | Set or passed by |
+|---|---|---|
+| 0 | `BODY_PART_NONE` | `shot_skeleton_test_collision` (miss); as a constant `airplane_update`, `actor_apply_explosion_damage`, `car_update`, `dog_ai`, `fire_tick`, `game_new_explosion`, `game_tick_shoot`, `human_ai`, `human_collision`, `human_shooting` |
+| 1 | `BODY_PART_RIGHT_ARM` | the template; `human_hit` (a strong explosion takes 1 to 4 at random) |
+| 2 | `BODY_PART_LEFT_ARM` | the same |
+| 3 | `BODY_PART_RIGHT_LEG` | the same; `human_hit` (a dog bite takes 3 or 4 at random) |
+| 4 | `BODY_PART_LEFT_LEG` | the same |
+| 5 | `BODY_PART_TORSO` | the template; `human_hit`; `human_ai` (torso or head at random); as a constant `bridge_collision`, `car_extended_update`, `car_update`, `human_do_throw_occupant_from_car`, `human_movement_intern`, `opponent_play_death`, `pedestrian_spawn_gang_on_hit`, `program_process_command`, `railway_hit` |
+| 6 | `BODY_PART_HEAD` | the template; `human_ai` |
+
 ## 3. Method family
 
 2 of 2 PS2 methods mapped; the class is closed. The unit's CRT pair has no PS2 counterpart.
@@ -89,7 +104,7 @@ None.
 | PC VA | PC name | PS2 twin | PS2 VA | Status | Role |
 |---|---|---|---|---|---|
 | 0x005922f0 | `shot_skeleton_init` | `Init__14C_ShotSkeletonFP9I3D_frame` | 0x002e73e0 | CONFIRMED | resolve all 16 joints from the model, then copy the 10-capsule template in |
-| 0x00592350 | `shot_skeleton_test_collision` | `TestCollision__14C_ShotSkeletonFRC8S_vectorRC8S_vectorf` | 0x002e74c0 | CONFIRMED | test a ray against all 10 capsules; return the body part of the nearest hit, or 0 |
+| 0x00592350 | `shot_skeleton_test_collision` | `TestCollision__14C_ShotSkeletonFRC8S_vectorRC8S_vectorf` | 0x002e74c0 | CONFIRMED | test a ray against all 10 entries (§6); return the `E_body_part` of the nearest hit, `BODY_PART_NONE` for a miss |
 
 ### 3d. Free helpers
 
@@ -158,17 +173,26 @@ The body-part ids are what the shooting code consumes; the class itself never in
 
 ## 6. How the test works
 
-`shot_skeleton_test_collision(start, dir, best)` walks the capsules in order. For each it
-refreshes both joints' world matrices (behind the `I3D_frame` `& 0x20` dirty flag), builds the
-bone axis as `joint_b.pos - joint_a.pos`, crosses it with the ray direction, normalises with a
-degenerate-safe ladder (if `|len²| < 1e-08`, snap to ±1 on whichever component is non-zero),
-and offsets by the capsule radius to get the two side planes. A candidate is kept only when
-its squared parameter beats the running best — `param_4` seeds that best, so a caller can cap
-the search distance. The return is `bone[i].body_part`, so **0 means no hit**.
+`shot_skeleton_test_collision(from, dir, max_dist_sq)` tests the straight line from `from` along `dir` against the ten
+entries of `bone` in order. An entry is not round for this test: it is a flat rectangle turned towards the shot. Its
+middle line runs from `joint_a` to `joint_b`, cut to `t_start` .. `t_end`; its half width is `radius`; there are no round
+ends. For each entry:
 
-The `+0.01 * i` term added to the hit parameter inside the loop is a tie-break bias, not a
-distance: it makes later capsules lose to earlier ones at equal range, which is what keeps a
-torso hit from stealing an arm hit.
+1. it brings the world matrices of both joints up to date (behind the `I3D_frame` `& 0x20` dirty flag) and takes the bone
+   axis `joint_b.pos - joint_a.pos`;
+2. `side` is the unit vector across bone and shot, times `radius`. A shot along the bone gives no such vector (`|len²| <
+   1e-08`); then ±1 on one coordinate axis is used;
+3. the line must pass between the two long edges and between the two ends;
+4. the hit parameter is where the line meets the plane of the rectangle, in lengths of `dir`, plus `0.01 * i`. The entry
+   is kept when the square of that sum is below the best square so far.
+
+`max_dist_sq` seeds the best square, so a caller can cap the distance; `human_ai` and `pedestrian_crowd_hit` pass
+`FLT_MAX`. The return is `bone[i].body_part`, or `BODY_PART_NONE` without a hit.
+
+The `0.01 * i` is a tie-break, not a distance: at nearly the same distance the entry with the smaller index wins, arms
+before legs before torso before head. That holds in front of the start. Because the parameter is squared, its sign is
+lost: an entry behind the start of the shot counts as a hit too when it is near enough. No other test of the sign is in
+the function (static reading, not observed in game).
 
 ### 6a. What the body part decides
 

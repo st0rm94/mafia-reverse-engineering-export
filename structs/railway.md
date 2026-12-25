@@ -1,8 +1,8 @@
 # `C_railway` — the ambient rail-traffic system (entity kind 8)
 
-**Created** 2026-08-16 22:24 +0200 · **Modified** 2026-11-09 18:18 +0100
+**Created** 2026-08-16 22:24 +0200 · **Modified** 2026-12-25 19:42 +0100
 
-`C_railway` is the trams **and** the elevated train; the split against `C_wagon` is documented in `entity_kind.md` §3. The track
+`C_railway` is the trams **and** the elevated train; the split against `C_wagon` is documented in `basic/artifacts/actor_kind.md` §3. The track
 switches are a separate class, `C_turnout` (entity kind `0x18`, PC prefix `railway_switch_`, `structs/railway_switch.md`): its AI
 calls `wagon_rebuild_all_forward_paths`, and the two shipped turnouts are in `MISE15-PRISTAV`, a scene with no `C_railway`, so they
 route the mission wagons, not the trams. `railway_switch_` extends this class's prefix, so a prefix match on `railway_` also catches
@@ -25,14 +25,14 @@ the turnout's functions.
 
 The record holds every offset the class's code accesses; `unused_114` is a band with no access at all.
 
-The vectors are MSVC `std::vector`: an allocator byte, then begin, end and capacity. `+0x1a8` is the designer's trailing-vagon count, so `vagon_positions` and `vagon_frames` hold `vagon_count + 1` entries, the engine being index 0. `spring_phases`, `position_deltas`, `direction_deltas` and `interior_coll_lists` hold `vagon_count + 1` entries too; `vagon_directions` holds one per vagon.
+The vectors are MSVC `std::vector`: an allocator byte, then begin, end and capacity. `+0x1a8` is the designer's trailing-vagon count, so `vagon_positions` and `vagon_frames` hold `vagon_count` entries, vagon 1 at index 0; the engine is the actor's own frame. `spring_phases`, `position_deltas`, `direction_deltas` and `interior_coll_lists` hold `vagon_count + 1` entries too; `vagon_directions` holds one per vagon.
 
 `back_nodes` begins at the target node ahead of the front bogie and runs back along the route behind it; `forward_nodes` holds the route beyond the target. The back builder follows links whose flag byte has bit `0x80`, the forward builder links without it. When the front bogie passes the target, `railway_place_on_track` moves `forward_nodes_begin[0]` to the head of `back_nodes`; `railway_must_stop` tests `back_nodes_begin[0]` and then walks `forward_nodes`.
 
 ### 1a. `C_railway`
 
 ```c
-typedef struct C_railway {            // 0x36c bytes; C_actor base, 0x70 bytes
+typedef struct C_railway {            // : C_actor, 0x36c bytes; base +0x00..+0x70
     /* +0x70 */ S_vector direction; // [H] front bogie to the target node; the node-passed test (§2a)
     /* +0x7c */ uint8_t back_nodes_alloc; // [H] allocator byte of the back node vector
     /* +0x80 */ C_web_node ** back_nodes_begin; // [H] the target node ahead, then the route behind, begin
@@ -48,7 +48,7 @@ typedef struct C_railway {            // 0x36c bytes; C_actor base, 0x70 bytes
     /* +0xb8 */ float * spring_phases; // [H] per-carriage sway phase, vagon_count + 1 entries
     /* +0xbc */ S_vector * vagon_positions; // [H] one position per vagon, stride 0xc
     /* +0xc0 */ S_vector * vagon_directions; // [H] one direction per vagon
-    /* +0xc4 */ I3D_frame ** vagon_frames; // [H] index 0 is the engine's own frame
+    /* +0xc4 */ I3D_frame ** vagon_frames; // [H] one frame per vagon, vagon 1 at index 0
     /* +0xc8 */ S_vector * position_deltas; // [H] each body's position change in the last place; no consumer (.text scan)
     /* +0xcc */ S_vector * direction_deltas; // [H] each body's direction change in the last place; no consumer (.text scan)
     /* +0xd0 */ float target_speed; // [H] seeded from speed_scale by railway_game_init, recomputed by railway_ai
@@ -57,18 +57,18 @@ typedef struct C_railway {            // 0x36c bytes; C_actor base, 0x70 bytes
     /* +0xdc */ uint32_t run_state; // [H] written by railway_set_state, railway_ai and the ctor
     /* +0xe0 */ uint32_t held_state; // [H] the state saved while holding behind another vehicle
     /* +0xe4 */ uint32_t ai_flags; // [H] railway_ai tests bit 2; saved with the game
-    /* +0xe8 */ void * vagon_collisions; // [H] per-vagon dynamic-collision records, stride 0x48
+    /* +0xe8 */ tDynamicCollObject *vagon_collisions; // [H] per-vagon dynamic-collision records, an array
     /* +0xec */ uint8_t coll_records_alloc; // [H] allocator byte of the RAIL_COLL record vector
     /* +0xf0 */ tDynamicCollObject ** coll_records_begin; // [H] the RAIL_COLL collision records (0x48 bytes, type 0x40), begin
     /* +0xf4 */ tDynamicCollObject ** coll_records_end; // [H] one past the last record
     /* +0xf8 */ tDynamicCollObject ** coll_records_cap; // [H] end of the vector's storage
-    /* +0xfc */ void * interior_coll_lists; // [H] per-carriage collision-list vectors, 16 bytes each, vagon_count + 1
+    /* +0xfc */ std::vector<tDynamicCollObject *> *interior_coll_lists; // [H] per-carriage collision-list vectors, 16 bytes each, vagon_count + 1
     /* +0x100 */ uint8_t added_persons_alloc; // [H] allocator byte of the vector below
     /* +0x104 */ tDynamicCollObject ** added_persons_begin; // [H] boarding persons' collision records (0x48 bytes, type 0x42)
     /* +0x108 */ tDynamicCollObject ** added_persons_end; // [H] one past the last element
     /* +0x10c */ tDynamicCollObject ** added_persons_cap; // [H] end of the vector's storage
     /* +0x110 */ S_matrix * vagon_matrices; // [H] allocated by railway_game_init, read as matrices by railway_update
-    /* +0x114 */ uint8_t unused_114[0x44]; // [U] no access; no load or store (.text scan)
+    /* +0x114 */ uint8_t unused_114[68];   // [U] no access; no load or store (.text scan)
     /* +0x158 */ uint32_t cycle_accum_ms; // [H] ctor 0; railway_ai accumulates
     /* +0x15c */ uint32_t cycle_period_ms; // [H] ctor 200
     /* +0x160 */ C_railway * vehicle_ahead; // [H] the rail vehicle ahead, found by railway_find_vehicle_ahead
@@ -99,17 +99,17 @@ typedef struct C_railway {            // 0x36c bytes; C_actor base, 0x70 bytes
     /* +0x264 */ void * unread_vector_260_begin; // [U] ctor and dtor; the dtor's load only feeds the free (.text scan)
     /* +0x268 */ void * unread_vector_260_end; // [U] ctor and dtor; no reader (.text scan)
     /* +0x26c */ void * unread_vector_260_cap; // [U] ctor and dtor; no reader (.text scan)
-    /* +0x270 */ S_rail_entry * inner_entries; // [H] published inner bank, stride 0x38
-    /* +0x274 */ S_rail_entry * outer_entries; // [H] published outer bank, stride 0x38
+    /* +0x270 */ S_using_object * inner_entries; // [H] published inner bank, stride 0x38
+    /* +0x274 */ S_using_object * outer_entries; // [H] published outer bank, stride 0x38
     /* +0x278 */ uint8_t person_slots_alloc; // [H] allocator byte of the 0x24-stride vector
-    /* +0x27c */ void * person_slots_begin; // [H] records of stride 0x24; +0x1c holds an S_rail_human *
-    /* +0x280 */ void * person_slots_end; // [H] one past the last record
-    /* +0x284 */ void * person_slots_cap; // [H] end of the vector's storage
+    /* +0x27c */ S_rail_person_slot * person_slots_begin; // [H] one record per passenger figure
+    /* +0x280 */ S_rail_person_slot * person_slots_end; // [H] one past the last record
+    /* +0x284 */ S_rail_person_slot * person_slots_cap; // [H] end of the vector's storage
     /* +0x288 */ uint32_t boarding_lock; // [H] counter: railway_lock raises, railway_unlock lowers
-    /* +0x28c */ void * sound_running; // [H] sound object 1, the running loop (§5b)
-    /* +0x290 */ void * sound_bell_or_door; // [H] sound object 2 (§5b)
-    /* +0x294 */ void * sound_squeal; // [H] sound object 3, the curve squeal (§5b)
-    /* +0x298 */ void * unread_298; // [U] only 0 stored, null-tested before release; no non-zero store (.text scan)
+    /* +0x28c */ I3D_sound *sound_running; // [H] sound object 1, the running loop (§5b)
+    /* +0x290 */ I3D_sound *sound_bell_or_door; // [H] sound object 2 (§5b)
+    /* +0x294 */ I3D_sound *sound_squeal; // [H] sound object 3, the curve squeal (§5b)
+    /* +0x298 */ I3D_frame * unread_298; // [U] only 0 stored, null-tested before release; no non-zero store (.text scan)
     /* +0x29c */ uint32_t sound_id_running; // [H] sounds.dat id of object 1
     /* +0x2a0 */ uint32_t sound_id_bell_or_door; // [H] sounds.dat id of object 2
     /* +0x2a4 */ uint32_t sound_id_squeal; // [H] sounds.dat id of object 3
@@ -117,7 +117,7 @@ typedef struct C_railway {            // 0x36c bytes; C_actor base, 0x70 bytes
     /* +0x2ac */ uint32_t material_id; // [H] collision material; written by railway_hit
     /* +0x2b0 */ S_rail_human driver; // [H] the driver, embedded (§1d)
     /* +0x340 */ float bound_mid_z; // [H] the bound box's local z mid-point; the seat-side test
-    /* +0x344 */ float bound_volume[10]; // [H] copy of the frame's bound volume: box min, box max, sphere
+    /* +0x344 */ float bound_volume[10];  // [H] copy of the frame's bound volume: box min, box max, sphere
 } C_railway;
 ```
 
@@ -140,7 +140,7 @@ typedef struct S_rail_seat_row {      // 0x38 bytes; a row is a bench
     /* +0x24 */ uint32_t base_seat;       // [H] the row's first seat index
     /* +0x28 */ uint32_t seat_count;      // [H] seats on this bench
     /* +0x2c */ uint32_t carriage;        // [H] the carriage index, 0 the engine
-    /* +0x30 */ uint8_t  *occupancy;      // [H] one state per seat, §6a
+    /* +0x30 */ uint32_t *occupancy;      // [H] one state per seat, §6a
     /* +0x34 */ void    **owners;         // [H] one owner per seat
 } S_rail_seat_row;
 ```
@@ -165,7 +165,7 @@ typedef struct S_rail_human {         // 0x90 bytes (operator_new in railway_gam
     /* +0x44 */ uint32_t saved_state;     // [H] state saved while panicking
     /* +0x48 */ uint32_t saved_anim;      // [H] applied_anim saved while panicking
     /* +0x4c */ S_matrix inverse;         // [H] the inverse transform for the collision record
-    /* +0x8c */ void    *collision;       // [H] the published 0x48-byte dynamic-collision record (type 0x40)
+    /* +0x8c */ tDynamicCollObject *collision; // [H] the published dynamic-collision record (type 0x40)
 } S_rail_human;
 ```
 
@@ -195,7 +195,7 @@ typedef struct rail_glass {           // 0x14 bytes, at C_railway + 0x234
     /* +0x04 */ uint32_t window_count;    // [H] windows in the array
     /* +0x08 */ rail_window *windows;     // [H] the array, stride 0x14
     /* +0x0c */ void    *source_material; // [H] the first window's material
-    /* +0x10 */ void    *cracked_material; // [H] the per-vehicle clone window hits swap in
+    /* +0x10 */ I3D_material *cracked_material; // [H] the per-vehicle clone window hits swap in
 } rail_glass;
 ```
 
@@ -204,10 +204,10 @@ typedef struct rail_glass {           // 0x14 bytes, at C_railway + 0x234
 ```c
 typedef struct rail_window {          // 0x14 bytes, seeded {1, 0, -1, 0, 0}
     /* +0x00 */ uint32_t hit_state;       // [H] 1 intact, 2 cracked; the next hit breaks it
-    /* +0x04 */ I3D_frame *frame;         // [H] the window's frame; rail_window_hit reads its +0x1e0
+    /* +0x04 */ I3D_object *frame;        // [H] the window's frame; rail_window_hit reads its +0x1e0
     /* +0x08 */ uint32_t carriage;        // [H] the carriage index: seed -1, 0 the engine, i + 1 vagon i
-    /* +0x0c */ void    *crack_material;  // [H] the clone rail_window_hit binds while cracked, released by rail_window_restore
-    /* +0x10 */ void    *saved_material;  // [H] the original material kept for rail_window_restore
+    /* +0x0c */ I3D_mesh_object *crack_mesh;  // [H] the copy rail_window_hit binds while cracked, released by rail_window_restore
+    /* +0x10 */ I3D_mesh_object *saved_mesh;  // [H] the frame's own mesh, kept for rail_window_restore
 } rail_window;
 ```
 
@@ -216,8 +216,99 @@ typedef struct rail_window {          // 0x14 bytes, seeded {1, 0, -1, 0, 0}
 ```c
 typedef struct rail_entries {         // 8 bytes, at C_railway + 0x1e0
     /* +0x00 */ uint32_t count;           // [H] source entries
-    /* +0x04 */ void    *entries;         // [H] source records, stride 0x18: start point, end point, flags
+    /* +0x04 */ rail_entry *entries;      // [H] source records, stride 0x18 (§1l)
 } rail_entries;
+```
+
+### 1i. `S_rail_person_slot` — one seated passenger figure, 0x24 bytes
+
+```c
+typedef struct S_rail_person_slot { // 0x24 bytes
+    /* +0x00 */ S_vector position;   // [H] in the space of the carriage frame
+    /* +0x0c */ S_quat rotation;     // [H] in the space of the carriage frame
+    /* +0x1c */ I3D_frame *figure;   // [H] the passenger's frame
+    /* +0x20 */ I3D_frame *carriage; // [H] the frame the slot moves with
+} S_rail_person_slot;
+```
+
+`railway_update` transforms `position` and `rotation` by the carriage frame's world matrix and writes the result into `figure`.
+
+### 1j. `S_rail_dummy` — one tagged frame of the enumeration, 0x10 bytes
+
+`railway_enumerate_scene_frames` collects these into a `std::vector<S_rail_dummy>` through the two enumeration
+callbacks, `railway_cb_enum_dummies` (the train model) and `railway_cb_enum_dummies_vagons` (each wagon).
+
+```c
+typedef struct S_rail_dummy {
+    /* +0x00 */ uint32_t   kind;    // [H] 0 RAIL_ENTRY, 1 RAIL_ROW, 2 RAIL_COLL, 3 RAIL_DOOR, 4 [DEFORM GLASS]
+    /* +0x04 */ int32_t    number;  // [H] the number after the tag; 0 for kinds 2 and 4
+    /* +0x08 */ uint32_t   side;    // [H] the letter after the number: S or R = 0, E or L = 1
+    /* +0x0c */ I3D_frame *frame;   // [H] the tagged frame
+} S_rail_dummy;
+```
+
+### 1k. `gcol_CurveSphereStruct` — one point of the look-ahead curve, 0x10 bytes
+
+`railway_fill_track_curve` rebuilds a `std::vector<gcol_CurveSphereStruct>` for
+`railway_clamp_movement_against_traffic`: the first point lies just ahead of the train's front, the next
+ones are the web-path nodes ahead, until the look-ahead distance `speed * 6 + 0.2` is used up. The clamp
+walks the points in pairs and passes the vector to `railway_sweep_sphere_along_curve`. The record is
+`g_collision`'s curve sample (the developers' name, §7): `racing_fill_driver_curve` fills the same
+vector type for the two curves of `racing_predict_car_collision`, and
+`collision_earliest_contact_between_paths` reads two such curves.
+
+```c
+typedef struct gcol_CurveSphereStruct {             // 0x10 bytes
+    /* +0x00 */ S_vector position;             // [H] the front point, then web-path node positions
+    /* +0x0c */ float travel_fraction;         // [H] share of the look-ahead distance covered at the point (§2k)
+} gcol_CurveSphereStruct;
+```
+
+### 1l. `rail_entry` — one boarding point, 0x18 bytes
+
+`railway_enumerate_scene_frames` builds one from each pair of `RAIL_ENTRY` frames and hands it to
+`rail_entries_add_entry`. `railway_gen_entries` publishes both points of every record once per body of the
+train: the inner point in the bank at `+0x270`, the outer one in the bank at `+0x274`.
+
+```c
+typedef struct rail_entry {              // 0x18 bytes
+    /* +0x00 */ S_vector inner_position; // [H] the point inside the carriage, in the space of its frame
+    /* +0x0c */ S_vector outer_position; // [H] the point on the street side, in the same space
+} rail_entry;
+```
+
+### 1m. `S_rail_schedule_entry` — one line of the departure log, 8 bytes
+
+`railway_is_on_schedule` keeps a vector of pointers to these in `g_rail_schedule_log_*`, one per stop
+node asked about, and refuses a second departure from the same stop within 60 seconds (`0xea61` ms).
+
+```c
+typedef struct S_rail_schedule_entry {    // 8 bytes
+    /* +0x00 */ void    *stop_node;         // [H] the stop node the caller passed
+    /* +0x04 */ uint32_t last_departure_ms; // [H] timeGetTime() of its last accepted departure
+} S_rail_schedule_entry;
+```
+
+### 1n. `U_matrix_or_bound_volume` — a record two or more temporaries share
+
+`railway_update` keeps a matrix in this stack slot and, in another block, a frame's bounds.
+
+```c
+typedef union U_matrix_or_bound_volume { // 0x40 bytes
+    /* +0x00 */ S_matrix matrix;                // [H] a transform
+    /* +0x00 */ S_bound_volume bounds;          // [H] a frame's bounds
+} U_matrix_or_bound_volume;
+```
+
+### 1o. `U_rail_dummy_or_tag` — a record two or more temporaries share
+
+`railway_cb_enum_dummies` builds the tag of a dummy in this stack slot and then the record it appends.
+
+```c
+typedef union U_rail_dummy_or_tag {     // 0x10 bytes
+    /* +0x00 */ S_rail_dummy dummy;             // [H] the record to append
+    /* +0x00 */ char tag[11];                   // [H] the name tag, 11 bytes
+} U_rail_dummy_or_tag;
 ```
 
 ## 2. Field evidence
@@ -255,7 +346,7 @@ typedef struct rail_entries {         // 8 bytes, at C_railway + 0x1e0
 | +0xf0 | coll_records_begin | H | `railway_ctor`, `railway_dtor` | `railway_dtor`, `railway_enumerate_scene_frames`, `railway_game_done` | `RAIL_COLL` dynamic-collision records, `0x48` bytes, type `0x40`, owner `this`, two heap matrices at `+0x3c` / `+0x40`: `railway_enumerate_scene_frames` builds and inserts them; `railway_game_done` frees each record's two matrices and the record |
 | +0xf4 | coll_records_end | H | `railway_ctor`, `railway_dtor` | `railway_enumerate_scene_frames` | - |
 | +0xf8 | coll_records_cap | H | `railway_ctor`, `railway_dtor` | - | - |
-| +0xfc | interior_coll_lists | H | `railway_game_init` | `railway_enumerate_scene_frames`, `railway_game_done`, `railway_game_init`, `railway_traffic_ai` | `vagon_count + 1` collision-list vectors of 16 bytes (`crt_ehvec_ctor`, `gif_vector_ctor`); `railway_enumerate_scene_frames` adds every `RAIL_COLL` record to each list (`collision_dyn_take_out_to_list`); `railway_traffic_ai` (boarding states 5 and 6) and `railway_game_init` (the seated start passengers) drop a passenger onto the floor with `collision_test_line_in_vehicle` on the carriage's list; destroyed by `railway_game_done` (`crt_ehvec_dtor`) |
+| +0xfc | interior_coll_lists | H | `railway_game_init` | `railway_enumerate_scene_frames`, `railway_game_done`, `railway_game_init`, `railway_traffic_ai`, `human_movement_intern`, `human_test_move_coll_in_owner` | `vagon_count + 1` collision-list vectors of 16 bytes (`crt_ehvec_ctor`, `gif_vector_ctor`); `railway_enumerate_scene_frames` adds every `RAIL_COLL` record to each list (`collision_dyn_take_out_to_list`); `railway_traffic_ai` (boarding states 5 and 6) and `railway_game_init` (the seated start passengers) drop a passenger onto the floor with `collision_test_line_in_vehicle` on the carriage's list; destroyed by `railway_game_done` (`crt_ehvec_dtor`) |
 | +0x100 | added_persons_alloc | H | `railway_ctor` | `railway_add_person`, `railway_on_collision`, `railway_update` | - |
 | +0x104 | added_persons_begin | H | `railway_ctor`, `railway_dtor` | `railway_dtor`, `railway_game_done`, `railway_hit`, `railway_on_collision`, `railway_traffic_ai`, `railway_update` | the element points at a `0x48`-byte dynamic-collision record: type `0x42`, flags `0x2002`, `+0x04` the boarding person's frame, `+0x44` owner `this`; `railway_add_person` builds and inserts it (`collision_dyn_insert`); `railway_traffic_ai` state 5 (boarded), `railway_on_collision`, `railway_hit`, `railway_update` (out of range) and `railway_game_done` erase it (`collision_dyn_erase`); `railway_update` refreshes each record's centre |
 | +0x108 | added_persons_end | H | `railway_ctor`, `railway_dtor`, `railway_game_done`, `railway_hit`, `railway_traffic_ai` | `railway_add_person`, `railway_game_done`, `railway_hit`, `railway_traffic_ai`, `railway_update` | - |
@@ -277,10 +368,10 @@ typedef struct rail_entries {         // 8 bytes, at C_railway + 0x1e0
 | +0x1c4 | braking_distance | H | `railway_place_on_track`, `railway_save_game_load` | `railway_ai`, `railway_clamp_movement_against_traffic`, `railway_get_safe_speed`, `railway_place_on_track`, `railway_save_game_save` | `speed^2 / (2 * acceleration)` each frame; `railway_ai` state 0 brakes for a stop point inside it (state 9); `railway_get_safe_speed` looks `+ 4.0` ahead, `railway_clamp_movement_against_traffic` `+ 4.3` (at least 4.0); `railway_place_on_track` and `railway_save_game_load` build the forward path `+ 5.0` long; saved with the game |
 | +0x1c8 | inverse_inertia | H | `railway_game_init` | `railway_collide` | `1 / (avg_extent^2 * mass * 0.25)`; `railway_collide` scales the contact lever cross products by it (car and box arms) |
 | +0x1cc | contact_velocity | H | `railway_collide`, `railway_save_game_load` | `railway_collide`, `railway_save_game_save` | `dir * speed` stored before each impulse (the box arm stores the contact solver's output); the car-arm impulse reads it as the relative velocity; 12 bytes in the savegame |
-| +0x1d8 | is_elevated | H | `railway_game_init` | `railway_ai`, `railway_clamp_movement_against_traffic`, `railway_game_done`, `railway_game_init`, `railway_gen_entries`, `railway_get_safe_speed`, `railway_is_in_stop`, `railway_is_possible_coll`, `railway_on_act_state_changed`, `railway_remove_person`, `railway_traffic_ai`, `railway_update` | - |
-| +0x1d9 | collision_latch | H | `railway_clamp_movement_against_traffic`, `railway_collide`, `railway_ctor`, `railway_game_init`, `railway_on_collision` | `railway_clamp_movement_against_traffic` | set to 1 by `railway_on_collision` (a collider touched one of the tram's records) and by `railway_collide` (after the human, car and kind `0x13` arms); `railway_clamp_movement_against_traffic` clears it and returns blocked once, so `railway_ai` state 0 goes to state 7 (stop for traffic); `railway_game_init` clears it, the ctor copies `g_ambient_ai_suspended` (0) |
+| +0x1d8 | is_elevated | H | `railway_game_init` | `railway_ai`, `railway_clamp_movement_against_traffic`, `railway_game_done`, `railway_game_init`, `railway_gen_entries`, `railway_get_safe_speed`, `railway_is_in_stop`, `railway_is_possible_coll`, `railway_on_act_state_changed`, `railway_remove_person`, `railway_traffic_ai`, `railway_update`, `human_use_actor`, `pedestrian_tick` | - |
+| +0x1d9 | collision_latch | H | `railway_clamp_movement_against_traffic`, `railway_collide`, `railway_ctor`, `railway_game_init`, `railway_on_collision` | `railway_clamp_movement_against_traffic` | set to 1 by `railway_on_collision` (a collider touched one of the tram's records) and by `railway_collide` (after the human, car and kind `0x13` arms); `railway_clamp_movement_against_traffic` clears it and returns blocked once, so `railway_ai` state 0 goes to state 7 (stop for traffic); `railway_game_init` clears it, the ctor copies `g_railway_suspended` (0) |
 | +0x1dc | semaphore_phase | H | `railway_ctor`, `railway_is_semaphore_point`, `railway_save_game_load` | `railway_ai`, `railway_is_semaphore_point` | ctor 0; set to the mission object's `+0x19c` or `+0x1a0` (`g_act_mission +0x24`), by whether the heading runs more along x or z; `railway_is_semaphore_point` and `railway_ai` state 10 index `g_railway_semaphore_states` with the phase it points at and test bits 1 / 4 |
-| +0x1e0 | entries | H | `railway_enumerate_scene_frames` (0, then by address, `rail_entries_add_entry`) | `railway_add_inner_entries`, `railway_add_outer_entries`, `railway_add_person`, `railway_enumerate_scene_frames`, `railway_export_entries`, `railway_game_done`, `railway_gen_entries`, `railway_get_inner_entry_for_actor`, `railway_get_inner_entry_near`, `railway_get_outer_entry_at`, `railway_get_outer_entry_for_actor`, `railway_get_outer_entry_near`, `railway_remove_inner_entries`, `railway_remove_outer_entries` | embedded |
+| +0x1e0 | entries | H | `railway_enumerate_scene_frames` (0, then by address, `rail_entries_add_entry`) | `railway_add_inner_entries`, `railway_add_outer_entries`, `railway_add_person`, `railway_enumerate_scene_frames`, `railway_export_entries`, `railway_game_done`, `railway_gen_entries`, `railway_get_inner_entry_for_actor`, `railway_get_inner_entry_near`, `railway_get_outer_entry_at`, `railway_get_outer_entry_for_actor`, `railway_get_outer_entry_near`, `railway_remove_inner_entries`, `railway_remove_outer_entries`, `ai_follow_manager_get_car_seat_for_follower`, `ai_follow_manager_group_fits_leader_vehicle` | embedded |
 | +0x1e8 | doors | H | `railway_ai` (by address, `rail_doors_tick`, `rail_doors_open`, `rail_doors_close`), `railway_enumerate_scene_frames` (0, then by address, `rail_doors_init`, `rail_doors_add_leaf_frame`), `railway_update` (by address, `rail_doors_place`) | `railway_ai`, `railway_enumerate_scene_frames`, `railway_game_done`, `railway_update` | embedded, reached by `lea` |
 | +0x234 | glass | H | `railway_enumerate_scene_frames` (0, then by address, `rail_glass_add_window`), `railway_game_done` (by address, `rail_glass_game_done`), `railway_game_init` (by address, `rail_glass_game_init`) | `railway_enumerate_scene_frames`, `railway_game_done`, `railway_game_init`, `railway_hit`, `railway_on_collision` | embedded, reached by `lea` |
 | +0x248 | seats | H | `railway_enumerate_scene_frames` (0, then by address, `rail_seats_add_row`), `railway_game_init` (by address, `rail_seats_init`) | `railway_add_person`, `railway_enumerate_scene_frames`, `railway_game_done`, `railway_game_init`, `railway_hit`, `railway_on_collision`, `railway_traffic_ai`, `railway_update` | embedded, reached by `lea` |
@@ -323,14 +414,14 @@ typedef struct rail_entries {         // 8 bytes, at C_railway + 0x1e0
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x0 | start | H | `rail_seats_add_row` | `rail_seats_get_seat_pos` | through the row pointer, which the census cannot follow |
+| +0x0 | start | H | `rail_seats_add_row`, `rail_seats_duplicate_rows` | `rail_seats_get_seat_pos`, `rail_seats_init` | through the row pointer, which the census cannot follow |
 | +0xc | end | H | `rail_seats_add_row` | `rail_seats_get_seat_pos` | - |
-| +0x18 | facing | H | `rail_seats_add_row` | `rail_seats_get_seat_dir` | - |
+| +0x18 | facing | H | `rail_seats_add_row`, `rail_seats_init` | `rail_seats_get_seat_dir` | - |
 | +0x24 | base_seat | H | `rail_seats_add_row`, `rail_seats_init` | `rail_seats_find_free_seat` | - |
-| +0x28 | seat_count | H | `rail_seats_add_row` | `rail_seats_find_free_seat`, `rail_seats_count_free` | - |
+| +0x28 | seat_count | H | `rail_seats_add_row`, `rail_seats_init` (= 1) | `rail_seats_find_free_seat`, `rail_seats_count_free` | - |
 | +0x2c | carriage | H | `rail_seats_init` | `rail_seats_find_free_seat`, `rail_seats_count_free` | - |
-| +0x30 | occupancy | H | `rail_seats_init` | `rail_seats_empty_seat`, `rail_seats_reserve_seat`, `rail_seats_occupy_seat` | §6a |
-| +0x34 | owners | H | `rail_seats_init` | `rail_seats_empty_seat`, `rail_seats_reserve_seat`, `rail_seats_occupy_seat` | - |
+| +0x30 | occupancy | H | `rail_seats_init` | `rail_seats_empty_seat`, `rail_seats_reserve_seat`, `rail_seats_occupy_seat`, `rail_seats_destroy` | §6a |
+| +0x34 | owners | H | `rail_seats_init` | `rail_seats_empty_seat`, `rail_seats_reserve_seat`, `rail_seats_occupy_seat`, `rail_seats_destroy` | - |
 
 ### 2d. `S_rail_human`
 
@@ -344,7 +435,7 @@ typedef struct rail_entries {         // 8 bytes, at C_railway + 0x1e0
 | +0x14 | requested_anim | H | `rail_passenger_do_panic`, `rail_passenger_kill`, `rail_passenger_move_to`, `rail_passenger_rotate_to` | `rail_passenger_set_anim` | - |
 | +0x18 | carriage | H | `railway_game_init`, `railway_add_person`, `railway_traffic_ai` (by address, `railway_get_outer_entry_near`) | `railway_do_panic` | - |
 | +0x1c | seat | H | `railway_game_init`, `railway_traffic_ai` | `railway_hit`, `railway_update` | `railway_traffic_ai` state 6 |
-| +0x20 | anim_finished | H | `rail_passenger_set_anim` | `railway_traffic_ai` | - |
+| +0x20 | anim_finished | H | `rail_passenger_set_anim`, `railway_add_person` | `railway_traffic_ai` | - |
 | +0x24 | walk_target | H | `railway_traffic_ai` | `railway_traffic_ai` | the point the passenger walks to |
 | +0x30 | walk_target_dir | H | `railway_traffic_ai` | `railway_traffic_ai` | the direction at that point |
 | +0x3c | panic_elapsed_ms | H | `rail_passenger_ctor`, `rail_passenger_do_panic`, `railway_traffic_ai` | `railway_traffic_ai` | zeroed by `rail_passenger_do_panic`; `railway_traffic_ai` states `0x15` / `0x16` add the frame time and end the panic when it passes `panic_duration_ms` |
@@ -385,17 +476,70 @@ typedef struct rail_entries {         // 8 bytes, at C_railway + 0x1e0
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
 | +0x0 | hit_state | H | `rail_window_hit`, `rail_window_restore` | `rail_window_hit` | - |
-| +0x4 | frame | H | `rail_glass_add_window` | `rail_window_hit`, `rail_window_restore` | - |
+| +0x4 | frame | H | `rail_glass_add_window` | `rail_window_hit`, `rail_window_restore`, `railway_on_collision` | a visual with a mesh: `rail_window_hit` and `rail_glass_game_init` read its `mesh_object` (`+0x1e0`) |
 | +0x8 | carriage | H | `rail_glass_add_window`, `railway_enumerate_scene_frames` | `railway_hit`, `railway_on_collision` | seed -1; `railway_enumerate_scene_frames` passes 0 for the engine's windows and `i + 1` for vagon i's; the two readers match it against the hit carriage |
-| +0xc | crack_material | H | `rail_window_hit`, `rail_window_restore` | `rail_window_hit`, `rail_window_restore` | `rail_window_hit` creates the clone, `rail_window_restore` releases it |
-| +0x10 | saved_material | H | `rail_window_hit`, `rail_window_restore` | `rail_window_hit`, `rail_window_restore` | - |
+| +0xc | crack_mesh | H | `rail_window_hit`, `rail_window_restore`, `railway_enumerate_scene_frames` | `rail_window_hit`, `rail_window_restore` | `rail_window_hit` creates it with `create_mesh`, copies `saved_mesh` into it (`duplicate`) and binds it (`set_mesh`); `rail_window_restore` releases it |
+| +0x10 | saved_mesh | H | `rail_window_hit`, `rail_window_restore`, `railway_enumerate_scene_frames` | `rail_window_hit`, `rail_window_restore` | `frame->mesh_object` at the first hit; `rail_window_restore` binds it again with `set_mesh` |
 
 ### 2h. `rail_entries`
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x0 | count | H | `rail_entries_add_entry` | `rail_entries_add_entry` | - |
-| +0x4 | entries | H | `rail_entries_add_entry` | `rail_entries_add_entry`, `rail_entries_destroy` | - |
+| +0x0 | count | H | `rail_entries_add_entry` | `rail_entries_add_entry`, `ai_follow_manager_get_car_seat_for_follower`, `ai_follow_manager_group_fits_leader_vehicle` | - |
+| +0x4 | entries | H | `rail_entries_add_entry` | `rail_entries_add_entry`, `rail_entries_destroy`, `railway_get_outer_entry_at`, `railway_get_outer_entry_for_actor`, `railway_get_outer_entry_near`, `railway_export_entries`, `railway_gen_entries`, `railway_get_inner_entry_for_actor` | - |
+
+### 2i. `S_rail_person_slot`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | position | H | `railway_game_init` | `railway_update` | in the space of the carriage frame |
+| +0x0c | rotation | H | `railway_game_init` | `railway_update` | in the space of the carriage frame |
+| +0x1c | figure | H | `railway_game_init` | `railway_game_done`, `railway_update` | the passenger's frame |
+| +0x20 | carriage | H | `railway_game_init` | `railway_update` | the frame the slot moves with |
+
+### 2j. `S_rail_dummy`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | kind | H | `railway_cb_enum_dummies`, `railway_cb_enum_dummies_vagons`, `railway_enumerate_scene_frames` | `railway_enumerate_scene_frames` | the callbacks test the frame name against each tag |
+| +0x04 | number | H | `railway_cb_enum_dummies`, `railway_cb_enum_dummies_vagons`, `railway_enumerate_scene_frames` | `railway_enumerate_scene_frames` | `crt_atoi` of the digits up to the next `_` |
+| +0x08 | side | H | `railway_cb_enum_dummies`, `railway_cb_enum_dummies_vagons`, `railway_enumerate_scene_frames` | `railway_enumerate_scene_frames` | RAIL_ENTRY and RAIL_ROW use S / E, RAIL_DOOR uses R / L |
+| +0x0c | frame | H | `railway_cb_enum_dummies`, `railway_cb_enum_dummies_vagons` | `railway_enumerate_scene_frames` | the frame the callback was called with |
+
+### 2k. `gcol_CurveSphereStruct`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | position | H | `railway_fill_track_curve` | `railway_clamp_movement_against_traffic` | the first point is the front position plus 0.2 times the cached forward vector; the others are web-path node positions |
+| +0x0c | travel_fraction | H | `railway_fill_track_curve` | `railway_clamp_movement_against_traffic` | 0 at the first point, `1 / (L / (L - remaining))` at a node, L = `speed * 6 + 0.2`; the clamp interpolates between two points with it |
+
+### 2l. `rail_entry`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | inner_position | H | `railway_enumerate_scene_frames`, `rail_entries_add_entry` (the record copy) | `rail_entries_add_entry`, `railway_export_entries`, `railway_gen_entries`, `railway_get_inner_entry_for_actor`, `railway_get_inner_entry_near`, `railway_get_outer_entry_at`, `railway_get_outer_entry_for_actor`, `railway_get_outer_entry_near` | - |
+| +0x0c | outer_position | H | `railway_enumerate_scene_frames`, `rail_entries_add_entry` (the record copy) | `rail_entries_add_entry`, `railway_export_entries`, `railway_gen_entries`, `railway_get_inner_entry_for_actor`, `railway_get_inner_entry_near`, `railway_get_outer_entry_at`, `railway_get_outer_entry_for_actor`, `railway_get_outer_entry_near` | - |
+
+### 2m. `S_rail_schedule_entry`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | stop_node | H | `railway_is_on_schedule` | `railway_is_on_schedule` | compared with the argument |
+| +0x04 | last_departure_ms | H | `railway_is_on_schedule` | `railway_is_on_schedule` | - |
+
+### 2n. `U_matrix_or_bound_volume`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | matrix | H | `railway_update` | `railway_update` | - |
+| +0x00 | bounds | H | `railway_update` | `railway_update` | - |
+
+### 2o. `U_rail_dummy_or_tag`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | dummy | H | `railway_cb_enum_dummies` | `railway_cb_enum_dummies` | - |
+| +0x00 | tag | H | `railway_cb_enum_dummies` | `railway_cb_enum_dummies` | - |
 
 ## 3. Method family
 
@@ -568,8 +712,8 @@ typedef struct rail_entries {         // 8 bytes, at C_railway + 0x1e0
 
 | PC VA | PC name | PS2 twin | PS2 VA | Status | Role |
 |---|---|---|---|---|---|
-| 0x004e7e90 | `rail_window_restore` | `Restore__11rail_windowFP12I3D_material` | 0x001f5960 | CONFIRMED | sets the record's state back to 1 and, when a cloned material exists, unbinds it, restores the original and releases the clone |
-| 0x004e7f00 | `rail_window_hit` | `Hit__11rail_windowFRC8S_vectorP12I3D_materialP12I3D_material` | 0x001f5a00 | CONFIRMED | in state 1 it clones the window's material so the crack texture can be swapped in, advances to state 2 and re-binds the frame |
+| 0x004e7e90 | `rail_window_restore` | `Restore__11rail_windowFP12I3D_material` | 0x001f5960 | CONFIRMED | sets the record's state back to 1 and, when a cracked mesh copy exists, binds the saved mesh again and releases the copy |
+| 0x004e7f00 | `rail_window_hit` | `Hit__11rail_windowFRC8S_vectorP12I3D_materialP12I3D_material` | 0x001f5a00 | CONFIRMED | in state 1 it copies the window's mesh so the crack texture can be swapped in on the copy, advances to state 2 and binds the copy to the frame |
 
 #### `rail_entries`
 
@@ -583,8 +727,8 @@ typedef struct rail_entries {         // 8 bytes, at C_railway + 0x1e0
 | PC VA | PC name | PS2 twin | PS2 VA | Status | Role |
 |---|---|---|---|---|---|
 | 0x004e9e90 | `vec_count_stride_0x24` | - | - | - | returns 0 when begin is null, else `(end - begin) / 0x24` |
-| 0x004e9ec0 | `vec_insert_stride_0x10` | - | - | - | reallocates when the capacity at `+0xc` is exhausted, copies the existing records and appends the new one |
-| 0x004ea0a0 | `vec_erase_tail_stride_0x24` | - | - | - | shifts 0x24-byte records down over the erased span and truncates the vector's end pointer at `+0x8` |
+| 0x004e9ec0 | `curve_sphere_vector_insert` | - | - | - | reallocates when the capacity at `+0xc` is exhausted, copies the existing records and appends the new one |
+| 0x004ea0a0 | `vec_erase_range_stride_0x20` | - | - | - | erases a range of 0x20-byte records: moves the tail down and lowers the vector's end pointer at `+0x8` |
 | 0x004ea0f0 | `stl_fill_n_stride_0x24` | - | - | - | copies 9 dwords from the template into each of `param_2` records |
 | 0x004ea120 | `stl_fill_n_dwords` | - | - | - | std::fill_n<int*> for trivially-copyable |
 | 0x004ea150 | `stl_copy_stride_0x24` | - | - | - | copies 9 dwords per record from `[param_1, param_2)` to `param_3` |
@@ -622,7 +766,7 @@ A rail vehicle is an engine plus *n* trailing vagons, running a route of `C_web_
 * **Shooting a tram breaks its windows and kills passengers.** `railway_hit` breaks up to
   three windows, kills up to three passengers and panics the rest.
 * **Everything stops for a cutscene.** `railway_ai` returns immediately while
-  `g_ambient_ai_suspended` is set.
+  `g_railway_suspended` is set.
 
 ### 5a. The globals
 
@@ -633,7 +777,7 @@ All four file-scope vectors have an MSVC static-init/atexit group in
 |---|---|
 | `g_railway_list_*` | every live rail vehicle |
 | `g_rail_semaphore_list_*` | the rail signals |
-| `g_rail_schedule_log_*` | `{node, last-departure-ms}` pairs |
+| `g_rail_schedule_log_*` | pointers to `S_rail_schedule_entry` (§1m) |
 | `g_rail_clamp_candidates_*` | never filled: the file holds 11 references to its four addresses — the zero-init, the atexit free and the one reader, `railway_clamp_movement_against_traffic` — so as shipped that loop never runs |
 | `g_rail_rain_dummy` | the shared rain-exclusion volume |
 | `g_rail_seat_search_cursor` | the rotating seat-search cursor |
@@ -706,14 +850,16 @@ bank (`leaf_rot_a` from `-angle`, `leaf_rot_b` from `+angle`, so the two banks s
 
 A window is `0x14` bytes seeded `{1, 0, -1, 0, 0}`. `rail_glass_game_init` clones the
 source material per vehicle so one broken window does not crack every tram in the city.
-**Two hits break a window**: `rail_window_hit` state 1 swaps in the cracked material,
-state 2 calls the glass-breaking helper with the sound literal `lustr1.wav`. The window's `+0x0c` holds the clone bound while it is cracked, `+0x10` the original; `+0x08` is its carriage index, which `railway_hit` and `railway_on_collision` match against the hit carriage.
+**Two hits break a window**: `rail_window_hit` state 1 binds a cracked copy of the window's mesh,
+state 2 calls the glass-breaking helper with the sound literal `lustr1.wav`. The window's `+0x0c` holds the copy bound while it is cracked, `+0x10` the original mesh; `+0x08` is its carriage index, which `railway_hit` and `railway_on_collision` match against the hit carriage.
 
 ### 6e. `rail_entries` — the boarding points
 
-Entries are `0x18`-byte records (a start point, an end point and flags). There are two
+Entries are `rail_entry` records (§1l: an inner and an outer point). There are two
 banks, **inner** (`+0x270`) and **outer** (`+0x274`), each holding
-`(vagon count + 1) × entry count` published records — `railway_gen_entries` allocates both.
+`(vagon count + 1) × entry count` published `S_using_object` records — `railway_gen_entries` allocates
+both and fills each record's position (raised by 1.0), squared radius (0.8), transform, owner, action code
+and self pointer.
 
 The public accessor is `railway_get_entry_for_actor`: an actor of kind 2, 3 or `0x1b`
 that is **riding a vehicle** gets an interior entry, everyone else the street side. The
@@ -747,7 +893,7 @@ What is *not* a simple 1:1 is listed here:
 
 ¹ `C_rail_generator::AI` calls `ReGenerate`, which calls `Place(node)` and `GeneratePersonTrafic`;
 `C_rail_generator::GetFreeRailHuman` calls `FreePersonTrafic`. None of the four is virtual, and
-`C_rail_generator` (entity kind `0x26`) exists only on the PS2 (`structs/entity_kind.md` §4), so the
+`C_rail_generator` (entity kind `0x26`) exists only on the PS2 (`basic/artifacts/actor_kind.md` §4), so the
 band has no caller a PC function could mirror.
 
 **Field deltas measured** (do NOT extrapolate — this class is not a uniform shift):
@@ -776,7 +922,7 @@ arrays at `+0x30`/`+0x34` against `+0x3c`/`+0x40`.
 **Static class members.** Two of this class's globals are PS2 static members rather than
 instance fields, which is why one object serves every vehicle:
 `rain_dummy__9C_railway` (→ `g_rail_rain_dummy`) and **`salina_v_kine__9C_railway`**
-(→ `g_ambient_ai_suspended`). The latter is Brno slang for a tram at the cinema,
+(→ `g_railway_suspended`). The latter is Brno slang for a tram at the cinema,
 so the flag's origin is literally "stop the trams, a cutscene is playing".
 The PC name is kept because its consumer census is much wider than rail.
 
@@ -808,7 +954,7 @@ on the PC.
 
 ## 8. Related
 
-`structs/entity_kind.md` §1 (kind 8) and §3 (`C_railway` vs `C_wagon`) · `structs/seagull_flock.md` (the unit immediately after this
+`basic/artifacts/actor_kind.md` §1 (kind 8) and §3 (`C_railway` vs `C_wagon`) · `structs/seagull_flock.md` (the unit immediately after this
 one) · `structs/anim_machine.md` (`S_rail_human` is one of its six owners) · `structs/railway_switch.md` (the turnout).
 
 ## 9. Open items

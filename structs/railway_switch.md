@@ -1,6 +1,6 @@
 # `C_turnout` — the railway turnout (points / track switch, kind `0x18`)
 
-**Created** 2026-08-17 15:33 +0200 · **Modified** 2026-10-30 12:24 +0100
+**Created** 2026-08-17 15:33 +0200 · **Modified** 2026-12-25 19:42 +0100
 
 A **turnout** is the railway engineering term for the movable track junction, the points. This class
 is a swinging blade, two alternative rail pieces and a navigation-graph edit: at each end stop it
@@ -25,15 +25,15 @@ Only the class's own band; `+0x00..+0x70` is the `C_actor` base (`structs/actor.
 uses the kind `+0x10`, the cached position `+0x24` and forward row `+0x30`, and the frame `+0x68`.
 
 ```c
-typedef struct C_turnout {                    // 0x1a0 bytes; C_actor base +0x00..+0x70
+typedef struct C_turnout {                    // : C_actor, 0x1a0 bytes; base +0x00..+0x70
     /* +0x70 */ float    blade_travel;        // [H] radians either side of centre (ctor 0.5)
     /* +0x74 */ float    blade_speed;         // [H] radians per millisecond (ctor 0.004)
     /* +0x78 */ uint32_t sound_id;            // [H] sounds.dat id of the switching noise (ctor 0x85)
     /* +0x7c */ uint32_t web_node_common;     // [H] node id on both connections (ctor 0x7b)
     /* +0x80 */ uint32_t web_node_branch_a;   // [H] connected at rest position 0 (ctor 0x7c)
     /* +0x84 */ uint32_t web_node_branch_b;   // [H] connected at rest position 1 (ctor 0x7d)
-    /* +0x88 */ char     rail_a_name[0x20];   // [H] frame shown at rest position 0 (ctor "rail1")
-    /* +0xa8 */ char     rail_b_name[0x20];   // [H] frame shown at rest position 1 (ctor "rail2")
+    /* +0x88 */ char     rail_a_name[32];     // [H] frame shown at rest position 0 (ctor "rail1")
+    /* +0xa8 */ char     rail_b_name[32];     // [H] frame shown at rest position 1 (ctor "rail2")
     /* +0xc8 */ uint8_t  start_at_b;          // [H] 0: GameInit enters rest 0; else rest 1
     /* +0xcc */ S_matrix rotation;            // [H] the frame's rotation matrix, for the centre
     /* +0x10c */ S_using_object use_record;   // [H] the action-menu record, 0x38 bytes (§1a)
@@ -238,7 +238,7 @@ to `C_using_object`, the *symbol* to no class).
 
 `structs/actor.md` (the base) · `structs/web_path.md` (the graph it edits) · `structs/wagon.md`
 (the vehicles it routes) · `structs/using_object.md` (the action-menu record) ·
-`structs/collision.md` (the dyn-coll record) · `structs/entity_kind.md` §1 (the kind map).
+`structs/collision.md` (the dyn-coll record) · `basic/artifacts/actor_kind.md` §1 (the kind map).
 
 ## 10. Open items
 

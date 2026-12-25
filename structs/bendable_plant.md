@@ -1,11 +1,12 @@
 # `bendable_plant` — a patch of cloned props that bends and springs back (entity kind `0x1d`)
 
-**Created** 2026-08-14 14:23 +0200 · **Modified** 2026-10-30 15:49 +0100
+**Created** 2026-08-14 14:23 +0200 · **Modified** 2026-12-25 19:42 +0100
 
 A `C_actor` subclass whose single instance is a **clump**, not one object: it grows a patch of cloned
 props around its own frame, publishes each clone as a dynamic-collision record, and runs a damped
 spring on every clone, so anything moving through the patch **bends** the clones aside and they
-**spring back upright**. Nothing in the shipped game constructs one (§6).
+**spring back upright**. Nothing in the shipped game constructs one (§6); placed by a modified
+scene file, it works in game exactly as §4 describes (§6a).
 
 | | |
 |---|---|
@@ -27,8 +28,8 @@ spring on every clone, so anything moving through the patch **bends** the clones
 > non-blocking, bends when you walk through it and recovers: grass, reeds or a bush. Nothing in the
 > binary names the cloned prop (the class clones whatever `OBJ_` child frames the designer parented
 > to its frame, and no string, table, material, asset or consumer says "plant"), no shipped scene
-> constructs one, so no in-game observation backs the noun either, and there is no PS2 counterpart
-> (§7). `C_actor_track` and `C_recorder` are project-invented names of the same kind.
+> constructs one, so no shipped placement shows what the designers grew with it (the in-game test
+> of §6a used a bush model chosen for the test), and there is no PS2 counterpart (§7). `C_actor_track` and `C_recorder` are project-invented names of the same kind.
 
 ## 1. Base field layout
 
@@ -38,7 +39,7 @@ exclusion byte `+0x65` (set to 1 by `bendable_plant_game_init`, so the savegame 
 and the frame `+0x68`, whose CHILD frames are the clone prototypes.
 
 ```c
-typedef struct C_bendable_plant {             // 0xa0 bytes; C_actor base +0x00..+0x70
+typedef struct C_bendable_plant {             // : C_actor, 0xa0 bytes; base +0x00..+0x70
     /* +0x70 */ uint8_t                elem_alloc;   // [H] allocator byte of the element vector
     /* +0x74 */ S_bendable_element    *elem_begin;   // [H] one record per clone, stride 0x74 (§1a)
     /* +0x78 */ S_bendable_element    *elem_end;     // [H] one past the last clone's record
@@ -136,7 +137,7 @@ The class has no accessor.
 
 | PC VA | PC name | Status | Role |
 |---|---|---|---|
-| 0x00477700 | `stub_ret0_cdecl_00477700` | - | slot 22, `SaveGameGetSize`: returns 0, so the patch adds nothing to the savegame; a generic stub shared by 39 vtables |
+| 0x00477700 | `stub_ret0_args0_00477700` | - | slot 22, `SaveGameGetSize`: returns 0, so the patch adds nothing to the savegame; a generic stub shared by 39 vtables |
 | 0x00477710 | `stub_rettrue_args4_00477710` | - | slots 23 and 24, `SaveGameSave` / `SaveGameLoad`: a 2 → 1 fold onto one stub that returns true and touches nothing; shared by 17 vtables |
 | 0x004af0d0 | `bendable_plant_init` | - | slot 18; refuses a null frame or a frame whose type is not 9, then `actor_init` |
 | 0x004af100 | `bendable_plant_save_data` | - | slot 19; `+0x80` (4 bytes) and `+0x84` (`0x1c` bytes) |
@@ -164,7 +165,7 @@ and only if something physically passes through it.
 For each child-frame index `i` in 0..6 whose frame type (`frame+0x110`) is **1** (an `OBJ_` model),
 the prototype is cloned `clone_count[i]` times. Each clone:
 
-1. gets a fresh `OBJ_` frame from the I3D driver (FourCC `0x5f4a424f`);
+1. gets a fresh visual of class `I3D_VISUAL_OBJECT` from the I3D driver;
 2. is placed at `sqrt(rand * 1/32768) * radius` from the centre, at angle `rand * 0.00019175345`
    (= 2π/32767): **uniform sampling of a disc**, not of a square;
 3. is dropped onto the ground by `collision_test_line_vertical_thunk`;
@@ -183,6 +184,11 @@ the prototype is cloned `clone_count[i]` times. Each clone:
 * **Orientation**: an orthonormal basis is built from `(tilt.x, 1.0, tilt.z)` via `vec3_cross_to`
   and written with `S_matrix::SetDir3(frame+0x50)`, followed by the rotation-dirty rewrite
   `& 0xfffffed3 | 0x40000010`.
+
+The basis replaces the clone frame's whole rotation on every tick, and at rest it is the identity,
+so a prototype must be modelled upright in its own mesh space: a flat mesh that only its frame
+rotation stands up would lie flat once cloned. This is read from `bendable_plant_ai` and not
+observed in game.
 
 `bendable_plant_push_element(record, query)` is the only thing that ever disturbs it:
 
@@ -248,6 +254,19 @@ juniper frames and two laundry frames, and `MISE09-KRAJINA`'s drives `Truck.Mesh
 through it and springing back. Then one of (a), (b) or the scene set is wrong, and (a) is the
 cheapest to recheck.
 
+### 6a. Placed in a modified scene: it works
+
+**Method:** a copy of FREERIDE's `scene2.bin` with one added MODEL frame (`0x4011` = 9) that loads
+`s_ker.i3d`, a bush whose single mesh stands upright in its own space, and one added `0xAE21` object
+definition of kind `0x1d` bound to it, whose `0xAE24` data is `radius` 3.0 and `clone_count`
+{10, 0, 0, 0, 0, 0, 0}.
+
+**In-game observation by the player-tester:** the patch appears as a cluster of bushes; walking
+through it bends them aside and they spring back upright, the mechanism of §4. So
+`mission_open_bin` accepts kind `0x1d` from a scene (its `0xAE21` arm has no kind filter), and
+`Init`, `LoadData`, `GameInit` and `AI` run as read: nothing in the class itself keeps it out of
+the shipped game.
+
 ## 7. PC vs PS2
 
 **There is no PS2 side**, with evidence in both directions:
@@ -278,7 +297,7 @@ MISE09 `rmorf.bin` files of §6 are what it plays.
 
 - `structs/actor.md` — the `C_actor` base, its frame `+0x68` and the savegame exclusion `+0x65`.
 - `structs/collision.md` §5c — the dynamic-collision record and type `0x47`.
-- `structs/entity_kind.md` §1 — kind `0x1d`.
+- `basic/artifacts/actor_kind.md` §1 — kind `0x1d`.
 - `structs/random_morph.md` — the MISE09 tree bending, a different subsystem.
 
 ## 9. Open items

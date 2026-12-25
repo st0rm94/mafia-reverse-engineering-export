@@ -1,6 +1,6 @@
 # `G_GarageClass` — the player's car garage and its three screens
 
-**Created** 2026-08-25 22:28 +0200 · **Modified** 2026-10-31 11:17 +0100
+**Created** 2026-08-25 22:28 +0200 · **Modified** 2026-12-25 19:27 +0100
 
 The garage is where the player's owned cars are kept between missions. It has a hard capacity, and when a
 mission ends with more cars than the cap the game forces the player to discard some: two of the three screens
@@ -30,7 +30,7 @@ and `+0x1d0..+0x1e7` belong to `structs/loadsave.md`.
 typedef struct G_GarageClass {              // a band of G_LoadSaveClass, no object of its own
     /* +0x098 */ uint32_t      steal_mask;              // [H] bit n = car group 'A' + n may be stolen (§4b)
     /* +0x0a0 */ S_garage_slot slots[25];               // [H] the parked cars
-    /* +0x168 */ uint32_t      previous_packed_ids[25]; // [H] slots[n].packed_car_id at the last results screen
+    /* +0x168 */ uint32_t    previous_packed_ids[25];   // [H] slots[n].packed_car_id at the last results screen
     /* +0x1cc */ uint8_t       show_results_request;    // [H] one-shot, set by the script command garage_show
     /* +0x1cd */ uint8_t       add_last_stolen_request; // [H] one-shot, set by garage_addlaststolen
     /* +0x1e8 */ C_car        *last_entered_car;        // [H] the last car the player got into
@@ -66,7 +66,7 @@ the cars standing in the garage area. It has no set count.
 typedef struct S_garage_work_car {
     /* +0x00 */ uint32_t packed_car_id;  // [H] as S_garage_slot; 0 when only `live` is known
     /* +0x04 */ C_car   *live;           // [H] the car, or 0 for a car that is not in the scene
-    /* +0x08 */ int      parked_slot;    // [H] index into slots (0..24), or -1 for a car not in the table
+    /* +0x08 */ int32_t  parked_slot;    // [H] index into slots (0..24), or -1 for a car not in the table
 } S_garage_work_car;
 ```
 
@@ -78,7 +78,7 @@ typedef struct S_garage_work_car {
 typedef struct GM_GarageSelect {        // : GM_Menu
     /* +0x48 */ void *cars;             // [H] the caller's vector of S_garage_work_car; the screen builds a row per entry
     /* +0x4c */ void *ticked;           // [H] the caller's vector of row indices ticked for discard
-    /* +0x50 */ int  *focused_id;       // [H] the caller's int: the focused widget's id survives the reopen
+    /* +0x50 */ int32_t  *focused_id;   // [H] the caller's int: the focused widget's id survives the reopen
 } GM_GarageSelect;
 ```
 
@@ -222,7 +222,7 @@ written up in `basic/artifacts/garage/storing-cars-in-the-garage.md`.
 
 Do not confuse these with the script commands `garage_generatecars` (case `0x5b`) and
 `garage_releasecars` (case `0x5c`), which are a dead pair — both are one call to the shared
-do-nothing stub `stub_noop_cdecl_00574a40` and reach neither function above.
+do-nothing stub `stub_noop_args0_00574a40` and reach neither function above.
 
 ### 4b. The two car-group letter masks
 
@@ -312,7 +312,7 @@ table by VA range, ignoring the class column, finds all of them.
 
 **The over-cap loop is an inline.** MSVC inlined the PS2 method `HlidejPocetVect__13G_GarageClassF…`
 (*watch the count*) into `garage_game_done`; on the PS2 `GameDone` calls it
-out of line. The site carries a `// ===== PS2-INLINED HERE: … =====` banner in the annotated
+out of line. The site carries a `// ===== PS2-INLINED HERE: … =====` banner in the
 decomp. The loop also identifies the design-`0x26` screen as `GM_GarageFull`: the shared car-name
 composition would fit either discard screen, but only one of them is constructed inside this loop.
 
@@ -354,8 +354,8 @@ PS2-only script command `GARAGE_VRATA` sets; `DoFreerideMenu`, reached only from
 |---|---|---|
 | 0x0048a8a0 | `Vysum__13G_GarageClassFP5C_car` | the PC callers call nothing in this unit and touch no slot (`structs/loadsave.md`) |
 | 0x0048a900 | `AutoVybuchlo__13G_GarageClassFP5C_car` | `car_update` calls nothing in this unit and touches no slot (`structs/loadsave.md`) |
-| 0x0048bed0 | `GenerateCars__13G_GarageClassFv` | an empty body on both builds; the PC arm calls the shared `stub_noop_cdecl_00574a40` (§4a) |
-| 0x0048bee0 | `ReleaseCars__13G_GarageClassFv` | an empty body on both builds; the PC arm calls the shared `stub_noop_cdecl_00574a40` (§4a) |
+| 0x0048bed0 | `GenerateCars__13G_GarageClassFv` | an empty body on both builds; the PC arm calls the shared `stub_noop_args0_00574a40` (§4a) |
+| 0x0048bee0 | `ReleaseCars__13G_GarageClassFv` | an empty body on both builds; the PC arm calls the shared `stub_noop_args0_00574a40` (§4a) |
 | 0x0048c040 | `CanStart__13G_GarageClassFPUc` | `player_ai_drive` starts the engine with no car-mask test (`structs/loadsave.md`) |
 | 0x0048c0d0 | `SaveGameLoad__13G_GarageClassFP19G_SaveGame_GameHead` | open-coded in `loadsave_savegame_load`, which walks `slots` and `previous_packed_ids` itself |
 | 0x0048c180 | `SaveGameSave__13G_GarageClassFP19G_SaveGame_GameHead` | open-coded in `loadsave_savegame_save`, which walks `slots` and `previous_packed_ids` itself |

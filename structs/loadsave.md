@@ -1,6 +1,6 @@
 # `G_LoadSaveClass` and the `g_loadsave` translation unit
 
-**Created** 2026-08-23 16:22 +0200 · **Modified** 2026-11-17 10:40 +0100
+**Created** 2026-08-23 16:22 +0200 · **Modified** 2026-12-25 17:48 +0100
 
 The profile, savegame, replay, objective, Free Ride, settings and credits singleton, with the encrypted stream class and the car
 permission record of the same unit. `G_CarDatabase`, the unit's second singleton, has its own document, `structs/car_database.md`, and the
@@ -43,7 +43,7 @@ typedef struct G_LoadSaveClass {                  // 0x5d8 bytes, singleton at 0
     /* +0x094 */ uint32_t race_unlock_mask;       // [H] the cars unlocked for racing
     /* +0x098 */ uint32_t steal_mask;             // [H] the garage's steal permission mask; typed in structs/garage.md section 1
     /* +0x09c */ uint32_t freeride_cars;          // [H] the Free Ride enabled-car mask: bit n = car group 'A' + n
-    /* +0x0a0 */ uint8_t  garage_band_b[0x12e];   // [H] the 25-slot garage table, its snapshot and the two request bytes; structs/garage.md section 1
+    /* +0x0a0 */ uint8_t  garage_band_b[302];     // [H] the 25-slot garage table, its snapshot and the two request bytes; structs/garage.md section 1
     /* +0x1d0 */ uint32_t mission_name_id;        // [H] the textdb id stored in a new slot's header
     /* +0x1d4 */ uint8_t  suppress_next_save;     // [H] one-shot (section 10h)
     /* +0x1d8 */ uint8_t  objectives_alloc;       // [H] the empty allocator of the objectives vector
@@ -65,8 +65,8 @@ typedef struct G_LoadSaveClass {                  // 0x5d8 bytes, singleton at 0
     /* +0x4e8 */ float    music_volume;           // [H] g_music_volume
     /* +0x4ec */ float    cars_volume;            // [H] g_cars_volume
     /* +0x4f0 */ float    speech_volume;          // [H] g_speech_volume
-    /* +0x4f4 */ uint32_t camera_onfoot_mode;     // [H] g_camera_last_onfoot_mode; loadsave_apply_settings resets it to 1 when out of range
-    /* +0x4f8 */ uint32_t camera_vehicle_mode;    // [H] g_camera_last_vehicle_mode; loadsave_apply_settings resets it to 7 when out of range
+    /* +0x4f4 */ E_camera_mode camera_onfoot_mode; // [H] g_camera_last_onfoot_mode; loadsave_apply_settings resets it to 1 when out of range
+    /* +0x4f8 */ E_camera_mode camera_vehicle_mode; // [H] g_camera_last_vehicle_mode; loadsave_apply_settings resets it to 7 when out of range
     /* +0x4fc */ float    gamma;                  // [H] g_gamma, slider
     /* +0x500 */ float    ff_global_volume;       // [H] g_force_feedback_global_volume, car force-feedback slider
     /* +0x504 */ float    ff_suspension;          // [H] g_force_feedback_suspension, car force-feedback slider
@@ -79,19 +79,21 @@ typedef struct G_LoadSaveClass {                  // 0x5d8 bytes, singleton at 0
     /* +0x51d */ uint8_t  side_roll_enabled;      // [H] g_side_roll_enabled, the Side Roll toggle
     /* +0x51e */ uint8_t  mouse_inverted;         // [H] g_mouse_control_inverted, mouse Y inversion
     /* +0x51f */ uint8_t  subtitles_enabled;      // [H] g_subtitles_enabled, the Subtitles toggle
-    /* +0x520 */ uint8_t  net_settings[0x9c];     // [H] g_net_settings_saved, the saved multiplayer settings, structs/net_session.md section 1b
+    /* +0x520 */ S_net_settings net_settings;     // [H] g_net_settings_saved, the saved multiplayer settings, structs/net_session.md section 1b
     /* +0x5bc */ uint32_t unread_5bc[6];          // [U] cleared by the constructor; never read
-    /* +0x5d4 */ void    *load_progress_screen;   // [H] the screen shown while a savegame reopens its mission
+    /* +0x5d4 */ S_gui_load_progress *load_progress_screen; // [H] the screen shown while a savegame reopens its mission
 } G_LoadSaveClass;
 ```
 
 **The arrays.** `bindings` has 60 entries because `loadsave_get_key_binding_label_id` bounds its slot at `0x3c` and the two conflict walkers
-cover `0..0x20` and `0x21..0x3b` (§9). `net_settings` is `0x9c` bytes because the stream reads and writes exactly that block and it mirrors
-the session's settings record. `unread_5bc` has six dwords because the constructor's clear loop counts six; **it is touched only by that
+cover `0..0x20` and `0x21..0x3b` (§9). `unread_5bc` has six dwords because the constructor's clear loop counts six; **it is touched only by that
 clear.** No instruction references its absolute range `0x0067256c..0x00672583`; inside this unit the clear is the only access at
 displacements `0x5bc..0x5d3`; and none of the 125 instructions that load the singleton's address is followed by an access in that range. It
 is not part of the profile stream. The `garage_band_*` lines are byte ranges only here, because `structs/garage.md` §1 types those fields
 with the same PC offsets.
+
+**The settings record.** `net_settings` is the session's `S_net_settings` (`structs/net_session.md` §1b, `0x9c` bytes): the stream
+reads and writes exactly that block, and `net_session_settings_save` fills it field by field (`structs/net_session.md` §6a).
 
 **The profile file** streams `+0x20` (`0x54`), `+0x1f4` (`0x2d0`), `+0x4c4` (`0x5c`) and `+0x520` (`0x9c`) in that order:
 `loadsave_profile_load` and `loadsave_profile_save` are exact inverses, which is how the block sizes are byte-proven.
@@ -104,7 +106,7 @@ typedef struct S_profile_head {                   // 0x54 bytes; PS2 type G_Save
     /* +0x04 */ uint32_t version;                 // [H] 1, written on save, tested on load
     /* +0x08 */ uint32_t number;                  // [H] the profile's number in savegame\mafia%03d.sav; a load keeps the number it had
     /* +0x0c */ uint32_t unread_0c;               // [U] loadsave_profile_save writes 0; never read
-    /* +0x10 */ char     name[0x34];              // [H] the profile name, g_loadsave_active_profile_name for the active record
+    /* +0x10 */ char     name[52];                // [H] the profile name, g_loadsave_active_profile_name for the active record
     /* +0x44 */ uint32_t freeride_mode;           // [H] the copy of G_LoadSaveClass+0x1f0 in the file
     /* +0x48 */ uint32_t freeride_cars;           // [H] the copy of G_LoadSaveClass+0x9c in the file
     /* +0x4c */ uint32_t unread_4c;               // [U] loadsave_profile_save writes 0; never read
@@ -204,11 +206,11 @@ and keeps only `steal_mask`, in the first.
 
 ```c
 typedef struct S_savegame_scene {                 // 0x108 bytes
-    /* +0x000 */ char     mission_name[0x20];     // [H] the mission's name; NUL at +0x1f
+    /* +0x000 */ char     mission_name[32];       // [H] the mission's name; NUL at +0x1f
     /* +0x020 */ uint32_t game_block_size;        // [H] game_save_game_get_size; the game block that follows
     /* +0x024 */ uint32_t unread_024;             // [U] zeroed, never filled; no reader
     /* +0x028 */ uint32_t packed_car_ids[25];     // [H] the garage slots' packed_car_id (§2h)
-    /* +0x08c */ uint32_t previous_packed_ids[25]; // [H] the garage's previous_packed_ids
+    /* +0x08c */ uint32_t previous_packed_ids[25];   // [H] the garage's previous_packed_ids
     /* +0x0f0 */ uint32_t ai_groups_size;         // [H] ai_groups_get_save_size; 0 = no block
     /* +0x0f4 */ uint32_t ai_follow_size;         // [H] ai_follow_manager_get_save_size; 0 = no block
     /* +0x0f8 */ uint32_t freeride_active;        // [H] g_freeride_active
@@ -228,8 +230,8 @@ three passes. The two car-id arrays are 25 entries because the garage table has 
 
 ```c
 typedef struct S_savegame_actor_head {            // 0x8c bytes; PS2 type G_SaveGame_ActorHead
-    /* +0x00 */ char     frame_name[0x40];        // [H] the actor's frame name; NUL at +0x3f
-    /* +0x40 */ char     model_name[0x40];        // [H] a MODEL frame's model file name without its directory; else empty
+    /* +0x00 */ char     frame_name[64];          // [H] the actor's frame name; NUL at +0x3f
+    /* +0x40 */ char     model_name[64];          // [H] a MODEL frame's model file name without its directory; else empty
     /* +0x80 */ uint32_t kind;                    // [H] the actor's kind (+0x10)
     /* +0x84 */ uint32_t block_size;              // [H] the size of the actor's block that follows
     /* +0x88 */ int32_t  garage_slot;             // [H] kind 4: its index in the 25-slot garage table; else -1
@@ -240,6 +242,25 @@ typedef struct S_savegame_actor_head {            // 0x8c bytes; PS2 type G_Save
 `frame_type` is 9), writes it and then the block the actor's own save slot fills. `loadsave_savegame_save`
 saves the kind-4 and kind-8 actors first, then the rest; `loadsave_savegame_load` reads records until the
 stream ends.
+
+### 1j. `G_CreditsStruct` — one line of the end credits
+
+```c
+typedef struct G_CreditsStruct {                  // 0x8c bytes; one tables\credits.def record
+    /* +0x00 */ uint32_t type;                    // [H] layout letter 'A'..'G'; any other value takes the default layout
+    /* +0x04 */ float    y;                       // [H] the line's scroll position, laid out by credits_parse
+    /* +0x08 */ char    *heading;                 // [H] a textdb id in the file, the string after credits_parse
+    /* +0x0c */ char     left_text[64];           // [H] the first text column
+    /* +0x4c */ char     right_text[64];          // [H] the second text column
+} G_CreditsStruct;
+```
+
+`loadsave_execute_credits` reads the whole file into `g_credits_array` (`g_credits_count` = file size /
+0x8c) and frees it when the scroll ends. `credits_parse` resolves each `heading` id and lays the lines out:
+`y` starts at 600.0 and grows by a step per `type` (A 60, B / D / G 25, C 80, E / F 20, default 30).
+`credits_render_one` draws one record at `y` minus the scroll position. The shipped file holds 234
+records: A 1, B 67, C 12, D 118, F 11, G 24 and one record of type 0; `y` is 0 in every record, and the one
+`A` record carries heading id 7000.
 
 ## 2. Field evidence
 
@@ -274,8 +295,8 @@ Cells come from a census of `loadsave_*` and `garage_*` over the singleton's rec
 | +0x1e4 | objectives_cap | H | `loadsave_ctor`, `loadsave_dtor` | `loadsave_objectives_add` | - |
 | +0x1e8 | garage_band_c | H | `garage_set_blocked_car`, `garage_set_last_entered_car`, `loadsave_init`, `loadsave_savegame_new_game` | `garage_run_car_select_menu` | `structs/garage.md` §2 |
 | +0x1f0 | freeride_mode | H | `loadsave_all_default`, `loadsave_freeride_set_mode`, `loadsave_init`, `loadsave_profile_load` | `gui_free_ride_ctor`, `gui_free_ride_mode_ctor`, `gui_main_menu_ctor`, `loadsave_freeride_apply_script_params`, `loadsave_profile_save` | - |
-| +0x1f4 | bindings | H | `loadsave_binding_clear_conflicts` (through `loadsave_binding_set`), `loadsave_binding_set`, `loadsave_binding_set_from_event`, `loadsave_ctor`, `loadsave_default_key_bindings`, `loadsave_profile_load` (by address, `stream_read_at`) | `input_binding_get_label`, `input_set_binding`, `input_update`, `loadsave_binding_clear_conflicts`, `loadsave_binding_find_conflict`, `loadsave_profile_save` (by address, `stream_write_at`) | §9; `loadsave_ctor` and `loadsave_default_key_bindings` zero the whole table; `input_set_binding`, `input_update` and `input_binding_get_label` read it through their own pointer |
-| +0x4c4 | steering_linearity | H | `gui_options_audio_video_tick`, `gui_options_controls_tick`, `loadsave_default_settings` | `gui_options_controls_on_exchange`, `gui_options_controls_tick`, `human_intern_use_car`, `human_put_in_vehicle_at_seat`, `human_update`, `loadsave_ctor`, `loadsave_default_settings`, `loadsave_profile_load`, `loadsave_profile_save`, `player_update_controls` | - |
+| +0x1f4 | bindings | H | `loadsave_binding_clear_conflicts` (through `loadsave_binding_set`), `loadsave_binding_set`, `loadsave_binding_set_from_event`, `loadsave_ctor`, `loadsave_default_key_bindings`, `loadsave_profile_load` (by address, `stream_read_record`) | `input_binding_get_label`, `input_set_binding`, `input_update`, `loadsave_binding_clear_conflicts`, `loadsave_binding_find_conflict`, `loadsave_profile_save` (by address, `stream_write_record`) | §9; `loadsave_ctor` and `loadsave_default_key_bindings` zero the whole table; `input_set_binding`, `input_update` and `input_binding_get_label` read it through their own pointer |
+| +0x4c4 | steering_linearity | H | `gui_options_audio_video_tick`, `gui_options_controls_tick`, `loadsave_default_settings` | `gui_options_controls_on_exchange`, `gui_options_controls_tick`, `human_intern_use_car`, `human_put_in_car_at_seat`, `human_update`, `loadsave_ctor`, `loadsave_default_settings`, `loadsave_profile_load`, `loadsave_profile_save`, `player_update_controls` | - |
 | +0x4c8 | blood_level | H | `gui_options_audio_video_tick` | `gui_options_audio_video_ctor`, `gui_options_audio_video_tick`, `hud_push_blood_splat` | `hud_push_blood_splat` pushes a splat only at 0.9 or more |
 | +0x4cc | look_filter_scale | H | `loadsave_ctor` | `camera_tick` | `camera_tick` walks the 30 records of `g_camera_frame_time_filter_ring` and weights each older sample by `pow(look_filter_base, look_filter_scale × accumulated frame time × 100)`, then scales the mean by `aiming_sensitivity_x` / `_y`; only the zeroing and the profile stream write it, so it is 0 on the PC |
 | +0x4d0 | look_filter_base | H | `loadsave_ctor` | `camera_tick` | the base of that `pow` (`fld [0x00672480]` at `0x005d8cf9`); 0 on the PC |
@@ -301,7 +322,7 @@ Cells come from a census of `loadsave_*` and `garage_*` over the singleton's rec
 | +0x51d | side_roll_enabled | H | `gui_options_controls_tick`, `loadsave_default_settings` | `gui_options_controls_on_exchange`, `gui_options_controls_tick`, `player_ai_walk` | - |
 | +0x51e | mouse_inverted | H | `gui_options_controls_tick`, `loadsave_default_settings` | `camera_free_look`, `camera_free_look_base`, `gui_options_controls_on_exchange`, `gui_options_controls_tick`, `player_ai_walk` | - |
 | +0x51f | subtitles_enabled | H | `gui_options_controls_tick`, `loadsave_default_settings` | `gui_options_controls_on_exchange`, `gui_options_controls_tick`, `hud_render_all` | - |
-| +0x520 | net_settings | H | `net_session_settings_save` | `loadsave_all_default`, `loadsave_ctor`, `loadsave_profile_load`, `net_session_settings_apply_saved` | `net_session_settings_apply_saved` hands it back to the session; zeroed by `loadsave_all_default` |
+| +0x520 | net_settings | H | `net_session_settings_save` | `loadsave_all_default`, `loadsave_ctor`, `loadsave_profile_load`, `net_session_settings_apply_saved` | an `S_net_settings`, per-field cells in `structs/net_session.md` §2b; `net_session_settings_apply_saved` hands it back to the session; zeroed by `loadsave_all_default` |
 | +0x5bc | unread_5bc | U | `loadsave_ctor` | - | the constructor's clear is the only access (§1a) |
 | +0x5d4 | load_progress_screen | H | `game_init`, `loadsave_ctor`, `loadsave_savegame_load`, `mission_open` | `game_init`, `gui_show_load_progress`, `load_progress_callback`, `mission_open`, `race_net_load_sync` | `loadsave_savegame_load` creates it (`operator_new(0x50)`, `gui_load_progress_ctor`) and destroys it after `game_init` |
 
@@ -309,9 +330,9 @@ Cells come from a census of `loadsave_*` and `garage_*` over the singleton's rec
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x0 | sigil | H | `loadsave_profile_save` | `loadsave_profile_load` | - |
+| +0x0 | sigil | H | `loadsave_profile_save`, `loadsave_profile_create` | `loadsave_profile_load` | - |
 | +0x4 | version | H | `loadsave_profile_save` | `loadsave_profile_load` | - |
-| +0x8 | number | H | `loadsave_profile_enum_files`, `loadsave_profile_load`, `loadsave_profile_select` | `loadsave_profile_load`, `loadsave_profile_save`, `loadsave_replay_load`, `loadsave_replay_save`, `loadsave_savegame_load`, `loadsave_savegame_load_header`, `loadsave_savegame_save` | the file names |
+| +0x8 | number | H | `loadsave_profile_enum_files`, `loadsave_profile_load`, `loadsave_profile_select`, `loadsave_profile_create` | `loadsave_profile_load`, `loadsave_profile_save`, `loadsave_replay_load`, `loadsave_replay_save`, `loadsave_savegame_load`, `loadsave_savegame_load_header`, `loadsave_savegame_save` | the file names |
 | +0xc | unread_0c | U | `loadsave_profile_save` | - | `loadsave_profile_create` writes a zeroed head; the load reads back `+0x44`, `+0x48` and `+0x50` only |
 | +0x10 | name | H | `loadsave_profile_create`, `loadsave_profile_select` | `loadsave_profile_create` | `net_session_settings_init_defaults` copies it |
 | +0x44 | freeride_mode | H | `loadsave_profile_save` | `loadsave_profile_load` | - |
@@ -334,22 +355,22 @@ Cells come from a census of `loadsave_*` and `garage_*` over the singleton's rec
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x0 | mode | H | `loadsave_binding_set`, `loadsave_binding_set_from_event`, `loadsave_default_key_bindings` | `input_binding_get_label`, `input_set_binding`, `input_update`, `loadsave_binding_clear_conflicts`, `loadsave_binding_find_conflict` | - |
-| +0x4 | device_kind | H | `loadsave_binding_set`, `loadsave_binding_set_from_event`, `loadsave_default_key_bindings` | `input_binding_get_label`, `input_set_binding`, `input_update`, `loadsave_binding_clear_conflicts`, `loadsave_binding_find_conflict` | the two conflict walkers compare at `+0x06` and `+0x04` |
-| +0x6 | code | H | `loadsave_binding_set`, `loadsave_binding_set_from_event`, `loadsave_default_key_bindings` | `input_binding_get_label`, `input_set_binding`, `input_update`, `loadsave_binding_clear_conflicts`, `loadsave_binding_find_conflict` | - |
-| +0x8 | device_index | H | `loadsave_binding_set`, `loadsave_binding_set_from_event`, `loadsave_default_key_bindings` | `input_binding_get_label`, `input_set_binding`, `input_update`, `loadsave_binding_clear_conflicts`, `loadsave_binding_find_conflict` | - |
+| +0x0 | mode | H | `loadsave_binding_set`, `loadsave_binding_set_from_event`, `loadsave_default_key_bindings`, `gui_key_conflict_ctor` | `input_binding_get_label`, `input_set_binding`, `input_update`, `loadsave_binding_clear_conflicts`, `loadsave_binding_find_conflict`, `gui_key_conflict_ctor`, `gui_key_conflict_tick` | - |
+| +0x4 | device_kind | H | `loadsave_binding_set`, `loadsave_binding_set_from_event`, `loadsave_default_key_bindings`, `gui_key_conflict_ctor` | `input_binding_get_label`, `input_set_binding`, `input_update`, `loadsave_binding_clear_conflicts`, `loadsave_binding_find_conflict`, `gui_key_conflict_ctor`, `gui_key_conflict_tick` | the two conflict walkers compare at `+0x06` and `+0x04` |
+| +0x6 | code | H | `loadsave_binding_set`, `loadsave_binding_set_from_event`, `loadsave_default_key_bindings`, `gui_key_conflict_ctor` | `input_binding_get_label`, `input_set_binding`, `input_update`, `loadsave_binding_clear_conflicts`, `loadsave_binding_find_conflict`, `gui_key_conflict_ctor`, `gui_key_conflict_tick` | - |
+| +0x8 | device_index | H | `loadsave_binding_set`, `loadsave_binding_set_from_event`, `loadsave_default_key_bindings`, `gui_key_conflict_ctor` | `input_binding_get_label`, `input_set_binding`, `input_update`, `loadsave_binding_clear_conflicts`, `loadsave_binding_find_conflict`, `gui_key_conflict_ctor`, `gui_key_conflict_tick` | - |
 
 ### 2e. `G_Stream`
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x0 | encrypt | H | `stream_set_params` | `stream_end_block`, `stream_read_at`, `stream_read_block`, `stream_write_at` | - |
+| +0x0 | encrypt | H | `stream_set_params` | `stream_end_block`, `stream_read_record`, `stream_read_block`, `stream_write_record` | - |
 | +0x1 | unread_01 | U | `stream_set_params` | - | all eight `stream_set_params` calls pass `(magic, 1, 0)` |
 | +0x4 | key1 | H | `stream_ctor`, `stream_decrypt_dwords`, `stream_encrypt_dwords`, `stream_open_read`, `stream_open_write` | `stream_decrypt_dwords`, `stream_encrypt_dwords` | - |
 | +0x8 | key2 | H | `stream_ctor`, `stream_decrypt_dwords`, `stream_encrypt_dwords`, `stream_open_read`, `stream_open_write` | `stream_decrypt_dwords`, `stream_encrypt_dwords` | - |
 | +0xc | magic | H | `stream_set_params` | `stream_open_write` | - |
 | +0x10 | file_header | H | `stream_open_write` | `stream_open_write` | `stream_open_write` zeroes and writes it |
-| +0x28 | file | H | `stream_close`, `stream_ctor`, `stream_open_read`, `stream_open_write` | `stream_close`, `stream_end_block`, `stream_read_at`, `stream_read_block`, `stream_write_at` | - |
+| +0x28 | file | H | `stream_close`, `stream_ctor`, `stream_open_read`, `stream_open_write` | `stream_close`, `stream_end_block`, `stream_read_record`, `stream_read_block`, `stream_write_record` | - |
 | +0x2c | unread_2c | U | `stream_ctor` | - | - |
 | +0x2d | error_flag | M | `stream_ctor` | `stream_close` | no non-zero writer, so `stream_close` and its thunk return false (§10k) |
 | +0x30 | block_size | H | `stream_begin_block`, `stream_ctor`, `stream_end_block` | `stream_end_block` | - |
@@ -369,7 +390,7 @@ Cells come from a census of `loadsave_*` and `garage_*` over the singleton's rec
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x0 | slot_number | H | `loadsave_savegame_save` | `gui_load_game_tick` | the active slot's `number`; passed to `loadsave_get_screenshot_idx` for the `shot%03d.bmp` name |
+| +0x0 | slot_number | H | `loadsave_savegame_save`, `loadsave_savegame_load_header` | `gui_load_game_tick` | the active slot's `number`; passed to `loadsave_get_screenshot_idx` for the `shot%03d.bmp` name |
 | +0x4 | unread_04 | U | `loadsave_savegame_save` | - | zeroed, never filled; no reader (class census) |
 | +0x8 | save_second | H | `loadsave_savegame_save` | - | `wSecond`; no reader (class census) |
 | +0x9 | save_minute | H | `loadsave_savegame_save` | `gui_load_game_tick` | `wMinute`, in the format of textdb `0xaf` |
@@ -408,6 +429,16 @@ Cells come from a census of `loadsave_*` and `garage_*` over the singleton's rec
 | +0x80 | kind | H | `loadsave_save_actor_proc` | `loadsave_savegame_load` | `actor+0x10` |
 | +0x84 | block_size | H | `loadsave_save_actor_proc` | `loadsave_savegame_load` | the actor's save-size slot result; the size `stream_read_block` reads next |
 | +0x88 | garage_slot | H | `loadsave_save_actor_proc` | `loadsave_savegame_load` | the index whose `G_LoadSaveClass+0xa4 + 8i` is the actor, below 25; else -1 |
+
+### 2j. `G_CreditsStruct`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x0 | type | H | `loadsave_execute_credits` (the file read) | `credits_parse`, `credits_render_one` | both switch on the letter |
+| +0x4 | y | H | `loadsave_execute_credits` (the file read), `credits_parse` | `credits_render_one`, `loadsave_execute_credits` | the scroll stops when the offset passes the last record's `y` + 100.0 |
+| +0x8 | heading | H | `loadsave_execute_credits` (the file read), `credits_parse` | `credits_parse`, `credits_render_one` | `credits_parse` reads the id and stores `textdb_get_string_by_id_or_null`'s result; drawn by types A, C, D and F |
+| +0xc | left_text | H | `loadsave_execute_credits` (the file read) | `credits_render_one` (by address) | - |
+| +0x4c | right_text | H | `loadsave_execute_credits` (the file read) | `credits_render_one` (by address) | drawn by the default layout and type E |
 
 ## 3. Method family
 
@@ -515,7 +546,7 @@ CRT rows and the helpers the unit hosts; `G_CarDatabase` and `G_GarageClass` row
 
 | PC VA | PC name | PS2 twin | PS2 VA | Status | Role |
 |---|---|---|---|---|---|
-| 0x0055d040 | `thunk_stream_close` | - | - | - | Jump to `stream_close` |
+| 0x0055d040 | `stream_dtor` | - | - | - | Jump to `stream_close` |
 | 0x0055d050 | `stream_set_params` | `SetParams__8G_StreamFUibb` | 0x002bb900 | CONFIRMED | Sets the file magic and the encryption flags before opening |
 | 0x0055d070 | `stream_open_read` | `OpenRead__8G_StreamFPc` | 0x002bb920 | CONFIRMED | Opens a stream for reading and consumes its header |
 | 0x0055d0c0 | `stream_open_write` | `OpenWrite__8G_StreamFPc` | 0x002bb9e0 | CONFIRMED | Opens a stream for writing and stamps its header |
@@ -525,8 +556,8 @@ CRT rows and the helpers the unit hosts; `G_CarDatabase` and `G_GarageClass` row
 | 0x0055d1d0 | `stream_read_block` | `Read__8G_StreamFUi` | 0x002bbcc0 | CONFIRMED | Reads and decrypts a block, returning a freshly allocated buffer |
 | 0x0055d220 | `stream_encrypt_dwords` | `Crypt__8G_StreamFPvUi` | 0x002bbda0 | STRUCTURAL | Encrypts a dword-aligned buffer with the running-key cipher |
 | 0x0055d270 | `stream_decrypt_dwords` | `Decrypt__8G_StreamFPvUi` | 0x002bbdb0 | STRUCTURAL | Decrypts a dword-aligned buffer |
-| 0x0055d2b0 | `stream_write_at` | `WriteAdr__8G_StreamFPvUi` | 0x002bbdc0 | CONFIRMED | Writes a caller-owned buffer without modifying it |
-| 0x0055d340 | `stream_read_at` | `ReadAdr__8G_StreamFPvUi` | 0x002bc040 | CONFIRMED | Reads into a caller-owned buffer |
+| 0x0055d2b0 | `stream_write_record` | `WriteAdr__8G_StreamFPvUi` | 0x002bbdc0 | CONFIRMED | Writes a caller-owned buffer without modifying it |
+| 0x0055d340 | `stream_read_record` | `ReadAdr__8G_StreamFPvUi` | 0x002bc040 | CONFIRMED | Reads into a caller-owned buffer |
 
 #### `G_EnabledCars`
 
@@ -545,8 +576,8 @@ CRT rows and the helpers the unit hosts; `G_CarDatabase` and `G_GarageClass` row
 | 0x00560f50 | `stl_insert_n_grow_stride_0xc` | - | - | - | Shared `vector::insert`, stride `0xc`; callers outside the singleton too |
 | 0x00561480 | `stl_insert_n_stride_0x18` | - | - | - | Shared `vector::insert`, stride `0x18` |
 | 0x00561780 | `stl_insert_n_shift_stride_0xc` | - | - | - | Shared `vector::insert` shift, stride `0xc` |
-| 0x00561ab0 | `copy_range_stride_0x54` | - | - | - | Copies profile records; sole caller `loadsave_profile_enum_files` |
-| 0x00561af0 | `fill_n_stride_0x54` | - | - | - | Fills profile records; sole caller `loadsave_profile_enum_files` |
+| 0x00561ab0 | `profile_head_uninit_copy_range` | - | - | - | Copies profile records; sole caller `loadsave_profile_enum_files` |
+| 0x00561af0 | `profile_head_uninit_fill_n` | - | - | - | Fills profile records; sole caller `loadsave_profile_enum_files` |
 | 0x00561b20 | `vec3_copy` | - | - | - | Copies one vector; shared by the callers outside this doc too |
 
 ## 4. What the translation unit is
@@ -628,7 +659,7 @@ its own sibling rather than against the PS2, because **the PS2 bodies of `Crypt`
 will round-trip.
 
 `stream_set_params(magic, encrypt, unread_01)` decides whether a given stream is encrypted at
-all; `stream_write_at` copies to scratch before encrypting so a caller's buffer is never
+all; `stream_write_record` copies to scratch before encrypting so a caller's buffer is never
 mutated in place.
 
 ## 7. Free Ride
@@ -765,7 +796,7 @@ Read as raw instruction words, each is 8 bytes. Seven are `jr ra; nop`, i.e. emp
 `{ return; }`. On the PC the inventory and stream ones are real code: the port gutted the PC's
 four-band inventory and its savegame encryption. `GenerateCars` / `ReleaseCars` are empty on both
 builds: their script arms (`GARAGE_GENERATECARS` / `GARAGE_RELEASECARS`) call the shared empty
-`stub_noop_cdecl_00574a40` on the PC.
+`stub_noop_args0_00574a40` on the PC.
 
 ⇒ **A PS2 method count is an upper bound whose entries can be hollow.** Five rows in this unit
 are graded STRUCTURAL for exactly this reason (`HaveSpaceFor`, `SetCanHaveBigWeapon`, `_Sesyp`,

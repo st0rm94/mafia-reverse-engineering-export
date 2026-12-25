@@ -1,6 +1,6 @@
 # `C_bottle` — the small thrown-physics-prop base class
 
-**Created** 2026-08-05 12:38 +0200 · **Modified** 2026-11-09 10:33 +0100
+**Created** 2026-08-05 12:38 +0200 · **Modified** 2026-12-25 19:42 +0100
 
 A `C_actor` subclass: a small prop that flies a ballistic arc, tumbles, bounces off people,
 reacts to being shot, and is replicated to other machines. Its own functions are the clearest
@@ -24,7 +24,7 @@ instances the shipped game places are **tin cans** (§7a).
 | PC translation unit | `[0x00453a20, 0x00456460)` (§8) |
 | PS2 class | `C_bottle` (tag `8C_bottle`), 17 methods: 13 CONFIRMED twins, 1 STRUCTURAL and 3 base stubs, all mapped in §3 |
 
-¹ Byte-proven from the ctor and corroborated twice: `structs/entity_kind.md` documents kind `0xa`,
+¹ Byte-proven from the ctor and corroborated twice: `basic/artifacts/actor_kind.md` documents kind `0xa`,
 and `recorder_new_track`'s kind→prefix switch falls through to `unk_` for it, so the recorder does
 not track bottles.
 
@@ -60,7 +60,7 @@ typedef struct C_bottle {                   // 0x138 bytes; PC offsets
     /* +0x128 */ uint8_t    broadcast_on;       // [H] 1 = the state broadcast runs
     /* +0x12c */ int32_t    ground_material;    // [H] surface material of the ground hit
     /* +0x130 */ void      *ground_dyn_obj;     // [H] owner of the proxy the ground ray hit, else 0
-    /* +0x134 */ uint8_t    ray_all_layers;     // [H] ground-ray mask: 0 = mask 2, 1 = every layer
+    /* +0x134 */ uint8_t    ray_static_only;    // [H] ground ray: 1 = static world only, 0 = moving objects too
 } C_bottle;
 ```
 
@@ -75,12 +75,12 @@ Measured by a census of every operand with each displacement in the `bottle_*`, 
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x000 | base | H | `bottle_ctor` (through `actor_ctor`; kind `+0x10` = `0xa`, `may_broadcast` `+0x6d` = 1) | `folded_get_dword_0x10` (the kind), `bottle_on_collision`; the methods of §3 | of the base band this class uses the guid `+0x18` (its high byte selects the owner), the owner slot `+0x1b` (`net_session_get_peer_clock_ms`), `+0x20` (this machine is not authoritative: `bottle_on_collision` and `bottle_hit` report upstream instead of simulating), the position `+0x24` and frame direction `+0x30` (saved; `+0x30` feeds `S_matrix::SetDir3`), the frame `+0x68`, and `may_broadcast` `+0x6d` (`structs/actor.md`), half of the host-role broadcast guard (§5a) |
-| +0x070 | flight_dir | H | `bottle_set_flight_impulse`, `bottle_apply_net_event_msg`, `bottle_ai_tick`, `bottle_save_game_load` | `bottle_ai_tick`, `bottle_on_collision`, `bottle_hit`, `bottle_game_init`, `bottle_post_state_net_event_msg`, `bottle_save_game_save` | saved |
+| +0x000 | base | H | `bottle_ctor` (through `actor_ctor`; kind `+0x10` = `0xa`, `may_broadcast` `+0x6d` = 1), `game_new_cartridge`, `game_new_smoke_trail`, `net_session_handle_event_msg` | `folded_get_dword_0x10` (the kind), `bottle_on_collision`; the methods of §3, `bottle_save_game_get_size`, `game_clear_cartridges`, `game_done`, `game_done_intern`, `game_new_cartridge`, `game_new_smoke_trail` | of the base band this class uses the guid `+0x18` (its high byte selects the owner), the owner slot `+0x1b` (`net_session_get_peer_latency_ms`), `+0x20` (this machine is not authoritative: `bottle_on_collision` and `bottle_hit` report upstream instead of simulating), the position `+0x24` and frame direction `+0x30` (saved; `+0x30` feeds `S_matrix::SetDir3`), the frame `+0x68`, and `may_broadcast` `+0x6d` (`structs/actor.md`), half of the host-role broadcast guard (§5a) |
+| +0x070 | flight_dir | H | `bottle_set_flight_impulse`, `bottle_apply_net_event_msg`, `bottle_ai_tick`, `bottle_save_game_load`, `bottle_hit`, `bottle_on_collision` | `bottle_ai_tick`, `bottle_on_collision`, `bottle_hit`, `bottle_game_init`, `bottle_post_state_net_event_msg`, `bottle_save_game_save` | saved |
 | +0x07c | flight_speed | H | `bottle_set_flight_impulse`, `bottle_apply_net_event_msg`, `bottle_game_init`, `bottle_ai_tick` (× `restitution` on a bounce), `bottle_on_collision`, `bottle_hit`, `bottle_save_game_load` | `bottle_ai_tick`, `bottle_on_collision`, `bottle_hit`, `bottle_game_init`, `bottle_post_state_net_event_msg`, `cartridge_ai_tick`, `smoke_trail_ai_tick`, `bottle_save_game_save` | saved |
 | +0x080 | fall_accum | H | `bottle_set_flight_impulse`, `bottle_game_init`, `bottle_ai_tick` (`+= dt × 0.01`), `cartridge_ai_tick`, `grenade_ai_tick`, `bottle_save_game_load` | `bottle_ai_tick`, `bottle_game_init`, `bottle_post_state_net_event_msg`, `cartridge_ai_tick`, `grenade_ai_tick`, `smoke_trail_ai_tick`, `bottle_save_game_save` | saved. **The flight ends when it passes 50.0** |
 | +0x084 | end_sets_act_state | H | `bottle_game_init` (= 1), `cartridge_game_init`, `grenade_game_init`, `smoke_trail_game_init` (= 0), `bottle_save_game_load` | `bottle_ai_tick`, `bottle_save_game_save` | saved. At the flight end (`fall_accum` past 50.0, or speed and fall both at rest) a set flag switches the act state — 2 after the fall cut-off, 1 at rest; a clear flag only clears `broadcast_on`. So a bottle leaves the active list when it lands and the three subclasses stay in it |
-| +0x088 | restitution | H | `bottle_game_init` (= 0.4), `cartridge_set_type` (0.2 for type B) | `bottle_ai_tick` | on a bounce the new speed is the old speed × `restitution` |
+| +0x088 | restitution | H | `bottle_game_init` (= 0.4), `cartridge_set_shotgun_shell` (0.2 for type B) | `bottle_ai_tick` | on a bounce the new speed is the old speed × `restitution` |
 | +0x08c | contact_normal | H | `bottle_ai_tick` (each bounce), `bottle_game_init` (clear), `bottle_save_game_load` | `bottle_on_collision`, `bottle_hit`, `bottle_save_game_save` | saved. Sent in the type-`0x15` collision message and added × 0.01 as a push-off |
 | +0x098 | tumble_rate | H | `bottle_game_init`, `bottle_on_collision`, `bottle_hit` (3 × `rand_float` each), `bottle_apply_net_event_msg` | `bottle_ai_tick`, `bottle_net_apply_remote_state` | re-rolled on every impact, which is why a bottle never tumbles the same way twice |
 | +0x0a4 | radius | H | `bottle_game_init`, `cartridge_game_init`, `smoke_trail_game_init`, `bottle_save_game_load` | `bottle_ai_tick`, `bottle_game_init`, `bottle_save_game_save` | saved. Half the diagonal of the frame's hierarchical bound volume, after world scale |
@@ -96,7 +96,7 @@ Measured by a census of every operand with each displacement in the `bottle_*`, 
 | +0x128 | broadcast_on | H | `bottle_ctor` (= 1), `bottle_ai_tick` (= 0 at the flight end, §2 `+0x084`) | `bottle_post_state_net_event_msg` | the store runs only when `end_sets_act_state` is clear, so on the three subclasses; a bottle changes its act state at the flight end instead |
 | +0x12c | ground_material | H | `bottle_game_init`, `bottle_ai_tick`, `bottle_save_game_load` | `cartridge_ai_tick`, `grenade_ai_tick`, `bottle_save_game_save` | saved. `cartridge_ai_tick` picks the landing sound from it and `on_ground` |
 | +0x130 | ground_dyn_obj | H | `bottle_game_init`, `bottle_ai_tick` (each ground ray; 0 when the hit is static) | `grenade_ai_tick` | the hit proxy's `+0x44`. When a grenade's fire starts, `grenade_ai_tick` takes this object's frame (`+0x68`), converts the fire position into its local space and passes the frame to `game_new_fire`, so the fire moves with whatever the projectile landed on |
-| +0x134 | ray_all_layers | H | `bottle_game_init` (= 0), `cartridge_game_init` (= 1) | `bottle_ai_tick` | selects the ground-ray mask: 2 when clear, every layer (`0xffffffff`) when set |
+| +0x134 | ray_static_only | H | `bottle_game_init` (= 0), `cartridge_game_init` (= 1) | `bottle_ai_tick` | the mask of moving objects that the ground ray leaves out: 2 when clear, all of them (`0xffffffff`) when set |
 
 ## 3. Method family
 
@@ -189,13 +189,13 @@ not from an id: there is no `FUN_004773f0`, but the thunk is a real function.
 | 26 | 0x004554b0 | `bottle_game_done` | `GameDone__8C_bottleFv` |
 | 27 | 0x0060b700 | `crt_atexit_noop_dtor_0060b700` | `ChangeState__7C_actorFv` |
 | 28 | 0x0044e8a0 | `actor_get_actor_speed` | `GetActorSpeed__7C_actorFR8S_vector` |
-| 29 | 0x00574a40 | `stub_noop_cdecl_00574a40` | `Death__7C_actorFv` |
+| 29 | 0x00574a40 | `stub_noop_args0_00574a40` | `Death__7C_actorFv` |
 | 30 | 0x004558d0 | `bottle_on_collision` | `Collision__8C_bottleFP7C_actorRC8S_vectorRC8S_vectorRC8S_vectorfP9I3D_frame` |
 | 31 | 0x00455bc0 | `bottle_hit` | `Hit__8C_bottleF10E_hit_typeRC8S_vectorRC8S_vectorRC8S_vectorfP7C_actorUiP9I3D_frame` |
 | 32 | 0x00425420 | `stub_ret0_args4_00425420` | `GetMaterialID__7C_actorFP9I3D_frame` |
 | 33 | 0x0044cf90 | `stub_retfalse_args40_0044cf90` | `IsPossibleColl__7C_actorFP7C_actorR8S_vectorR8S_vectorfRfPP7C_actor` |
 | 34 | 0x0044cfa0 | `actor_get_bound_points_2d` | `GetBoundPoints2D__7C_actorFRQ23std48vector<9S_vector2,Q23std21allocator<9S_vector2>>P9I3D_frame` |
-| 35 | 0x00477700 | `stub_ret0_cdecl_00477700` | `GetProgram__7C_actorFv` |
+| 35 | 0x00477700 | `stub_ret0_args0_00477700` | `GetProgram__7C_actorFv` |
 | 36 | 0x004776f0 | `stub_noop_args4_004776f0` | `cbCollTester__7C_actorFP18tDynamicCollObject` |
 | 37 | 0x004776f0 | `stub_noop_args4_004776f0` | `SoundsChange__7C_actorFi` |
 | 38 | 0x00455eb0 | `bottle_apply_net_event_msg` | - |
@@ -254,7 +254,7 @@ chain to. Full write-up: `structs/net_event_msg.md`.
 A census of `bottle_ctor`'s callers finds exactly these three plus the two casing pools. The
 subclasses differ from the base in the fields their `GameInit` and constructor rewrite: all three
 clear `end_sets_act_state`; `cartridge_ctor` and `smoke_trail_ctor` set `coll_registered`
-and `may_broadcast` to 0, from one `xor al, al`; `cartridge_game_init` sets `ray_all_layers` and `frame_axis`.
+and `may_broadcast` to 0, from one `xor al, al`; `cartridge_game_init` sets `ray_static_only` and `frame_axis`.
 
 **All three share ONE `Init` implementation**, `bottle_subclass_init_require_frame`
 (`0x0048af90`), and that is a measurement: a scan of `.rdata` for the address as a pointer returns
@@ -385,7 +385,7 @@ is the `NetDirect` slot of the shared class interface, with **empty bodies**:
 
 | PS2 `NetDirect` size | Classes |
 |---|---|
-| **8 bytes (empty)** | **19** — `C_actor`, `C_actor_shot`, `C_airplane`, **`C_bottle`**, `C_bridge`, `C_crash_obj`, `C_detector`, `C_drop_in_weapon`, `C_entity`, `C_grenade`, `C_human`, `C_irenka`, `C_PhThing`, `C_public_physics`, `C_railway`, `C_smoke_trail`, `C_traffic_car`, `C_traffic_generator`, `C_wagon` |
+| **8 bytes (empty)** | **19** — `C_actor`, `C_actor_shot`, `C_airplane`, **`C_bottle`**, `C_bridge`, `C_crash_obj`, `C_detector`, `C_drop_in_weapon`, `C_entity`, `C_grenade`, `C_human`, `C_spike_strip`, `C_PhThing`, `C_public_physics`, `C_railway`, `C_smoke_trail`, `C_traffic_car`, `C_traffic_generator`, `C_wagon` |
 | 16 bytes | `C_player` |
 | 68 bytes | `C_door` |
 
@@ -436,7 +436,7 @@ into `bottle_subclass_init_require_frame` on the PC.
 - `structs/actor.md` — the base class; `structs/actor_track.md` — vtable slots 0–12.
 - `structs/grenade.md`, `structs/smoke_trail.md`, `structs/cartridge.md` — the three subclasses.
 - `structs/airplane.md` — the preceding class in the link order; `structs/box.md` — the next one.
-- `structs/entity_kind.md` — the kind enum.
+- `basic/artifacts/actor_kind.md` — the kind enum.
 - `structs/net_event_msg.md`, `structs/net_session.md` — the replication layer.
 
 ## 11. Open items

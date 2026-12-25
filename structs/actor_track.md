@@ -1,6 +1,6 @@
 # `C_actor_track` — the base class of `C_actor`, and the `C_recorder` client interface
 
-**Created** 2026-08-04 18:07 +0200 · **Modified** 2026-10-29 22:29 +0100
+**Created** 2026-08-04 18:07 +0200 · **Modified** 2026-12-25 03:28 +0100
 
 `C_actor_track` is the 13-virtual base that every `C_actor`-family class inherits. Its
 entire purpose is to give one scene object a **keyframe track** in the `C_recorder`
@@ -33,12 +33,97 @@ The interface has no data of its own. These are the fields of the `C_actor` obje
 typedef struct C_actor_track {              // view of a C_actor; PC offsets
     /* +0x00 */ void      *vtable;              // [H] the derived class's vptr
     /* +0x04 */ uint32_t   mode_flags;          // [H] playback / recording state (§2a)
-    /* +0x08 */ void      *track;               // [H] the C_recorder track
+    /* +0x08 */ S_track   *track;               // [H] the recorder track (structs/recorder.md §1d)
     /* +0x10 */ int32_t    kind;                // [H] the derived class's kind, forwarded to the recorder
     /* +0x60 */ void      *pending_event;       // [H] 0x48-byte event record queued for the next key
     /* +0x68 */ I3D_frame *frame;               // [H] the bound scene frame
 } C_actor_track;
 ```
+
+### 1a. `S_actor_key` — one key of a `C_actor` track
+
+The `0x5c`-byte record `actor_track_create` declares for every key type of a `C_actor` (§6). The
+playback slots 1 to 5 read it; `C_actor` records none itself, since its slot 0 is the `-1` default.
+
+```c
+typedef struct S_actor_key {                // 0x5c bytes
+    /* +0x00 */ uint32_t time_ms;             // [H] the key's time, compared with the playback clock
+    /* +0x04 */ uint32_t type;                // [H] indexes the track's key_size table
+    /* +0x08 */ S_vector position;            // [H] the frame's local position at this key
+    /* +0x14 */ S_quat   rotation;            // [H] the frame's local rotation at this key
+    /* +0x24 */ S_vector tangent_out;         // [H] the position tangent leaving this key
+    /* +0x30 */ S_vector tangent_in;          // [H] the position tangent arriving at this key
+    /* +0x3c */ uint8_t  unread_3c[12];       // [U] no reader in the playback slots
+    /* +0x48 */ float    pos_ease_in;         // [H] position ease arriving at this key
+    /* +0x4c */ float    pos_ease_out;        // [H] position ease leaving this key
+    /* +0x50 */ float    rot_ease_in;         // [H] rotation ease arriving at this key
+    /* +0x54 */ float    rot_ease_out;        // [H] rotation ease leaving this key
+    /* +0x58 */ uint32_t anim_flags;          // [H] texture-animation id, flag bits and start frame (§2d)
+} S_actor_key;
+```
+
+### 1b. `S_actor_shot_key` — one key of a `C_actor_shot` track
+
+The `0x10`-byte record `actor_shot_track_create` declares; `actor_shot_track_apply_key_effects`
+plays it back.
+
+```c
+typedef struct S_actor_shot_key {           // 0x10 bytes
+    /* +0x00 */ uint32_t time_ms;             // [M] the key's time, compared with the playback clock
+    /* +0x04 */ uint32_t type;                // [M] indexes the track's key_size table
+    /* +0x08 */ int32_t  value;               // [H] the weapon id or the particle id the flags select
+    /* +0x0c */ uint32_t flags;               // [H] particle and shot-state bits (§2e)
+} S_actor_shot_key;
+```
+
+### 1c. `S_human_key` — one key of a `C_human` track
+
+The record `human_track_create` declares in three sizes, `0x28`, `0x2c` and `0x38` for key types 1 to 3
+(§6); `human_track_record_key` writes types 1 and 3 and the playback slots of §4a read all three. The
+field names `animid` and `animflags` are the game's own, from `human_track_dump_keys`'s format strings
+(`key[%d](%d):   animid = %d      animflags = %d`), which print the dword at `+0x24`.
+
+```c
+typedef struct S_human_key {                // 0x38 bytes, the largest of the three sizes
+    /* +0x00 */ int32_t  time_ms;             // [H] the key's time, compared with the playback clock
+    /* +0x04 */ E_human_key_type type;        // [H] 1, 2 or 3 (§2f); indexes the track's key_size table
+    /* +0x08 */ S_vector position;            // [H] the frame's local position at this key
+    /* +0x14 */ S_quat   rotation;            // [H] the frame's local rotation at this key
+    /* +0x24 */ uint32_t anim_word;           // [H] animid, animflags, the queued event and the pose request (§2f)
+    /* +0x28 */ uint32_t type2_word;          // [M] the clip's start offset in the low 12 bits, written for type 2
+    /* +0x2c */ S_vector look_point;          // [H] type-3 keys only: the pose look point
+} S_human_key;
+```
+
+### 1d. `S_rigid_key` — one key of a `C_box` or `C_DropOut` track
+
+```c
+typedef struct S_rigid_key { // 0x24 bytes
+    /* +0x00 */ int32_t time_ms;   // [H] the key time
+    /* +0x04 */ uint32_t type;     // [H] 1
+    /* +0x08 */ S_vector position; // [H] the frame position
+    /* +0x14 */ S_quat rotation;   // [H] the frame rotation
+} S_rigid_key;
+```
+
+`box_track_create` registers key sizes 0x28, 0x28 and 0x30: the last four bytes of a box key are not written by `box_track_record_key`.
+
+### 1e. `S_car_key` — one key of a `C_car` track
+
+```c
+typedef struct S_car_key { // 0x38 bytes
+    /* +0x00 */ int32_t time_ms;     // [H] the key time
+    /* +0x04 */ uint32_t type;       // [H] 1, or 2 with a dropped part
+    /* +0x08 */ S_vector position;   // [H] the frame position
+    /* +0x14 */ S_quat rotation;     // [H] the frame rotation
+    /* +0x24 */ uint32_t drive_word; // [H] revs in bits 0..15, steering in 16..23, gear + 1 in 24..31
+    /* +0x28 */ uint32_t wheel_mask; // [H] one bit per wheel with flags 8 and 0x10
+    /* +0x2c */ uint32_t part_word;  // [H] type 2: the kind in the low bits, the part position above
+    /* +0x30 */ char part_name[8];   // [H] type 2: the binding name of the part
+} S_car_key;
+```
+
+`car_track_create` registers 0x2c bytes for type 1, which ends before `part_word`, and 0x38 bytes for types 2 and 3.
 
 ## 2. Field evidence
 
@@ -46,12 +131,15 @@ typedef struct C_actor_track {              // view of a C_actor; PC offsets
 |---|---|---|---|---|---|
 | +0x00 | vtable | H | `actor_ctor` (writes `&g_actor_vt`) and every subclass ctor | virtual dispatch | there is no base vptr: `actor_ctor` writes the derived one at `+0x00` |
 | +0x04 | mode_flags | H | `actor_ctor` (=0), `actor_track_set_recording`, `actor_track_set_playback`, `actor_track_apply_mode_changes`, `recorder_add_track` (bit `0x10`) | `actor_tick`, `car_update`, `car_on_act_state_changed`, `human_update`, `entity_suspend_ai_and_hide`, `human_track_queue_anim_event`, `dropout_on_act_state_changed`, `dropout_game_done`, `game_init` | a dword; the bit map is §2a |
-| +0x08 | track | H | `recorder_add_track` | every slot of §4 | the `C_recorder` track |
+| +0x08 | track | H | `recorder_add_track` | every slot of §4 | an `S_track` (`structs/recorder.md` §1d) |
 | +0x10 | kind | H | the derived class's ctor (`structs/actor.md` §2) | `recorder_new_track` (switches on it), `actor_track_apply_pose_at_time` (gated on `kind == 1`) | the `C_entity` type enum |
 | +0x60 | pending_event | H | `human_track_queue_anim_event` | `human_track_record_key` | the `0x48`-byte record is encoded into the next key and its byte 0 cleared (`structs/actor.md` §2) |
 | +0x68 | frame | H | `actor_init` (`structs/actor.md` §2) | slots 1, 2 and 3 | the playback slots write its local position and quaternion |
 
 ### 2a. The `+0x04` flag word
+
+The 4-byte enum `E_track_flags`: `TRACK_PLAYBACK` `0x01`, `TRACK_RECORDING` `0x02`, `TRACK_PLAYBACK_REQUEST` `0x04`,
+`TRACK_RECORDING_REQUEST` `0x08`, `TRACK_PRESENT` `0x10`. The names are this project's.
 
 | Value | Meaning | Evidence |
 |---|---|---|
@@ -65,12 +153,99 @@ typedef struct C_actor_track {              // view of a C_actor; PC offsets
 and only when the mode is not active; `set(false)` clears the active and request bits together.
 So a mode change always lands at a controlled point.
 
+### 2b. `S_actor_key`
+
+The key stream reaches a `C_actor` whole, from the replay file (`recorder_load_replay_file`); no
+`Game.exe` function writes a single field of it.
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | time_ms | H | the replay file | `actor_track_apply_key_texture_anim`, `actor_track_apply_pose_at_clock`, `actor_track_apply_pose_at_time`, `actor_track_get_pos_at_time`, `actor_track_get_rot_at_time` | the bracket test against the clock or the requested time, and the interpolation fraction |
+| +0x04 | type | H | the replay file | `actor_track_apply_pose_at_time`, `actor_track_get_pos_at_time`, `actor_track_get_rot_at_time` | the next key is `key + key_size[type]` |
+| +0x08 | position | H | the replay file | `actor_track_apply_pose_at_clock`, `actor_track_apply_pose_at_time`, `actor_track_get_pos_at_time` | the Hermite end points; copied to the frame's `position` |
+| +0x14 | rotation | H | the replay file | `actor_track_apply_pose_at_clock`, `actor_track_apply_pose_at_time`, `actor_track_get_rot_at_time` | the `S_quat::Slerp` end points; copied to the frame's `rotation` |
+| +0x24 | tangent_out | H | the replay file | `actor_track_apply_pose_at_clock`, `actor_track_apply_pose_at_time`, `actor_track_get_pos_at_time` | weighted by `t³ - 2t² + t` on the earlier key of the bracket |
+| +0x30 | tangent_in | H | the replay file | `actor_track_apply_pose_at_clock`, `actor_track_apply_pose_at_time`, `actor_track_get_pos_at_time` | weighted by `t³ - t²` on the later key of the bracket |
+| +0x3c | unread_3c | U | the replay file | - | not read by any slot of §4 |
+| +0x48 | pos_ease_in | H | the replay file | `actor_track_apply_pose_at_clock`, `actor_track_apply_pose_at_time`, `actor_track_get_pos_at_time` | the later key's argument of the position `curve_ease_in_out` |
+| +0x4c | pos_ease_out | H | the replay file | `actor_track_apply_pose_at_clock`, `actor_track_apply_pose_at_time`, `actor_track_get_pos_at_time` | the earlier key's argument of the same call |
+| +0x50 | rot_ease_in | H | the replay file | `actor_track_apply_pose_at_clock`, `actor_track_apply_pose_at_time`, `actor_track_get_pos_at_time` | the later key's argument of the rotation `curve_ease_in_out`; `actor_track_get_pos_at_time` computes and discards it |
+| +0x54 | rot_ease_out | H | the replay file | `actor_track_apply_pose_at_clock`, `actor_track_apply_pose_at_time`, `actor_track_get_pos_at_time` | the earlier key's argument of the same call |
+| +0x58 | anim_flags | H | the replay file | `actor_track_apply_key_texture_anim`, `actor_track_apply_pose_at_clock`, `actor_track_apply_pose_at_time` | one dword: every flag test loads all four bytes; the high half is a 16-bit read (§2d) |
+
+### 2c. `S_actor_shot_key`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | time_ms | M | the replay file | - | the common key header of §6 |
+| +0x04 | type | M | the replay file | - | the common key header of §6 |
+| +0x08 | value | H | the replay file | `actor_shot_track_apply_key_effects` | the particle id for `particle_manager_create_particle` (flag bit `0x1`), the weapon id for `actor_shot_set_weapon` (bit `0x2000`) |
+| +0x0c | flags | H | the replay file | `actor_shot_track_apply_key_effects` | §2e |
+
+### 2d. `S_actor_key.anim_flags` — the bit map
+
+| Value | Meaning | Evidence |
+|---|---|---|
+| `0x07ff` | the texture-animation id | `recorder_get_object_by_id(flags & 0x7ff)` in `actor_track_apply_key_texture_anim` and `actor_track_apply_pose_at_time` |
+| `0x1000` | the key carries a texture animation | both functions apply it only when the bit is set and the frame is a model (type 9) |
+| `0x2000` | the animation loops | set: the time is taken modulo the animation's length and the set's `default_options` is `ANIMOPTIONS_LOOP`; clear: `ANIMOPTIONS_PLAY_ONCE` (`structs/i3d_cache.md` §6b) |
+| `0x4000` | capture the pose | `actor_track_apply_pose_at_time` fills the recorder's captured pose (§6); `actor_track_apply_pose_at_clock` copies the frame's world pose to the active camera |
+| `0x8000` | hold the key | the playback slots snap to the earlier key instead of interpolating |
+| `0xffff0000` | the animation frame at the key's time, 40 ms each | `actor_track_apply_key_texture_anim` reads the high half and sets the animation time to `frame * 40 - time_ms + playback_time` |
+
+### 2e. `S_actor_shot_key.flags` — the bit map
+
+| Value | Meaning | Evidence |
+|---|---|---|
+| `0x0001` | start a particle | with bit `0x2` or alone: the live particle is destroyed and a new one created from `value` |
+| `0x0002` | a particle key | without bit `0x1`: the live particle is destroyed and the handle set to -1 |
+| `0x1000` | the shot is enabled | copied to `C_actor_shot.enabled` when bits `0x1` and `0x2` are clear |
+| `0x2000` | change the weapon | calls `actor_shot_set_weapon(value)` in the same case |
+| `0x8000` | fire along the frame direction | copied to `C_actor_shot.use_frame_dir` in the same case |
+
+### 2f. `S_human_key`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | time_ms | H | `human_track_record_key`, the replay file | `human_track_apply_pose_at_time`, `human_track_apply_pose_at_clock`, `human_track_dump_keys`, `human_track_get_pos_at_time`, `human_track_get_rot_at_time`, `human_track_apply_key_anim` | the record time `now_ms` |
+| +0x04 | type | H | `human_track_record_key`, the replay file | `human_track_apply_pose_at_time`, `human_track_dump_keys`, `human_track_get_pos_at_time`, `human_track_get_rot_at_time`, `human_track_apply_key_anim` | 1 or 3 from the writer; the next key is `key + key_size[type]` |
+| +0x08 | position | H | `human_track_record_key`, the replay file | `human_track_apply_pose_at_time`, `human_track_apply_pose_at_clock`, `human_track_get_pos_at_time` | the frame's `position` at the key |
+| +0x14 | rotation | H | `human_track_record_key`, the replay file | `human_track_apply_pose_at_time`, `human_track_apply_pose_at_clock`, `human_track_get_pos_at_time`, `human_track_get_rot_at_time` | the frame's `rotation`, refreshed with `S_quat::Make` when flag `0x8` is clear |
+| +0x24 | anim_word | H | `human_track_record_key`, the replay file | `human_track_apply_pose_at_time`, `human_track_apply_pose_at_clock`, `human_track_dump_keys`, `human_track_get_pos_at_time`, `human_track_get_rot_at_time`, `human_track_apply_key_anim` | bits 0-10 `animid` (`anim_slot & 0x7ff`), 11-15 `animflags` (bit 15 tested), 16-27 the queued event of `pending_event`, 28-31 the pose request (1 to 4) |
+| +0x28 | type2_word | M | the replay file | `human_track_apply_pose_at_time`, `human_track_get_pos_at_time`, `human_track_get_rot_at_time`, `human_track_apply_key_anim` | `human_track_apply_pose_at_time`: type 2 only, steps of 40 ms; `human_track_apply_key_anim`: types 2 and 3, steps of 40 ms; the two `get` functions: types 2 and 3, percent of the clip's length. The writer leaves it unset in a type 3 key |
+| +0x2c | look_point | H | `human_track_record_key`, the replay file | `human_track_apply_pose_at_time` | `C_human.pose_look_point`, written for pose requests 1, 3, 10 and 11 (key type 3) |
+
+The values of `type` are the 4-byte enum `E_human_key_type`, named by this project: 1 `HUMAN_KEY_POSE` (pose and `anim_word`),
+2 `HUMAN_KEY_CLIP_OFFSET` (adds `type2_word`), 3 `HUMAN_KEY_LOOK` (adds `look_point`).
+
 **Where the meanings come from.** The three setters have **0 direct callsites and 35 vtable
 datarefs each**, so no caller passes a literal and the meaning comes from the readers.
 `0x02 = recording` rests on a closed writer→reader data chain plus the `C_DropOut` readers;
 `0x01 = playback` on the suppression readers above, which always test it together with its own
 *requested* bit `0x04` and never with `0x02` or `0x08`. The readers were found by disassembling
 every function for bit tests on displacement `+0x04` and keeping those whose receiver is the actor.
+
+### 2g. `S_rigid_key`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | time_ms | H | `box_track_record_key`, `dropout_track_record_key` | - | the key time |
+| +0x04 | type | H | `box_track_record_key`, `dropout_track_record_key` | - | 1 from both writers |
+| +0x08 | position | H | `box_track_record_key`, `dropout_track_record_key` | `box_track_record_key`, `dropout_track_record_key` | the frame position |
+| +0x14 | rotation | H | `box_track_record_key`, `dropout_track_record_key` | `box_track_record_key`, `dropout_track_record_key` | the frame rotation |
+
+### 2h. `S_car_key`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | time_ms | H | `car_track_record_key` | - | the key time |
+| +0x04 | type | H | `car_track_record_key` | `car_track_record_key`, `car_track_spawn_dropout_part` | 1, or 2 with a dropped part |
+| +0x08 | position | H | `car_track_record_key` | - | the frame position |
+| +0x14 | rotation | H | `car_track_record_key` | - | the frame rotation |
+| +0x24 | drive_word | H | `car_track_record_key` | - | revs in bits 0..15, steering in 16..23, gear + 1 in 24..31 |
+| +0x28 | wheel_mask | H | `car_track_record_key` | - | one bit per wheel with flags 8 and 0x10 |
+| +0x2c | part_word | H | `car_track_record_key` | `car_track_spawn_dropout_part` | type 2: the kind in the low bits, the part position above |
+| +0x30 | part_name | H | - | `car_track_record_key`, `car_track_spawn_dropout_part` | type 2: the binding name of the part |
 
 ## 3. Method family
 
@@ -248,17 +423,9 @@ PC ships no RTTI and the PS2 has neither the class nor the 13 methods (§7). A `
 
 ## 6. The key record
 
-Field names below are **the game's own**, taken from `human_track_dump_keys`'s format
-strings (`lastKeyTime = %d`, `key %d: %d, animid = %d animflags = %d`).
-
-| Offset | Field |
-|---|---|
-| `key[0]` | time (ms) |
-| `key[1]` | **type** — indexes the track's size table at `track+0x44` |
-| `key[2..4]` | position |
-| `key[5..8]` | rotation quaternion |
-| `key[9]` | `animid` (`& 0x7ff`) \| `animflags` (`& 0xf800`) |
-| `key[0x0b..0x0d]` | an extra vec3, key types `0x0a`/`0x0b` only |
+Every key record starts with the 8-byte header `time_ms`, `type` (`structs/recorder.md` §1s): `type`
+indexes the track's size table at `track+0x44`. The typed records are `C_actor`'s (§1a), `C_actor_shot`'s
+(§1b) and `C_human`'s (§1c); `C_actor` keeps its `animid` word at `+0x58`, `C_human` at `+0x24`.
 
 Records are **variable-size**: each class declares its own per-type sizes through its slot-9
 override, and every walk takes the stride from `track+0x44 + key[1]*4`.
@@ -275,8 +442,8 @@ override, and every walk takes the stride from `track+0x44 + key[1]*4`.
 Keys are bump-allocated into chunks (`recorder_key_stream_alloc`) linked by an **`0xEEEEEEEE`**
 sentinel; entry 0 of the size table is the 8-byte chunk-link record.
 
-**The captured pose.** When `actor_track_apply_pose_at_time` plays back a key whose word
-`key[0x16]` (the last dword of `C_actor`'s `0x5c` record) has bit `0x4000`, it fills
+**The captured pose.** When `actor_track_apply_pose_at_time` plays back a key whose `anim_flags`
+(§1a) has bit `0x4000`, it fills
 `g_actor_track_captured_pose` (`0x00656464`, 0x20 bytes): `valid` is set to 1 by a byte store,
 `pos` takes the frame's world position and `rot0`..`rot3` its rotation quaternion. Nothing in the
 image reads it back: every dword in every section whose value falls in

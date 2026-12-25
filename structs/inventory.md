@@ -1,6 +1,6 @@
 # `G_Inventory` — the per-person item and weapon inventory
 
-**Created** 2026-07-26 21:35 +0200 · **Modified** 2026-11-04 09:26 +0100
+**Created** 2026-07-26 21:35 +0200 · **Modified** 2026-12-25 13:56 +0100
 
 The item and weapon store every person carries: cops, gangsters, pedestrians and the player alike.
 It is not a heap object of its own but a `0xe4`-byte member **embedded at `C_human+0x480`**: six
@@ -69,8 +69,8 @@ typedef struct S_GameItem {                   // 0x10 bytes
 ```
 
 `S_GameItem` is what an inventory *holds*. Its definition is the `g_game_item_table` record loaded
-from `tables/predmety.def`, stride **`0xbc`**, property flag word at **`+0x20`**
-(`def-files-docs/predmety.md`). A membership query of the class is
+from `tables/predmety.def`, stride **`0xbc`**, property flag word at **`+0x20`** (§1b,
+`def-files-docs/predmety.md`). A membership query of the class is
 
 ```
 id != 0 && id < g_num_game_items && (g_game_item_table[id * 0xbc + 0x20] & mask) != 0
@@ -85,6 +85,46 @@ copies the whole 16 bytes, and the inventory keeps them as they arrive. No `inve
 reads it. `player_do_action_button_on_foot` follows the menu and taken copies back to the record, and
 `human_drop_out_items` copies a dropped slot's 16 bytes into the new `C_drop_in_weapon`.
 
+### 1b. `S_GameItemTable` — one item definition, 0xbc bytes
+
+```c
+typedef struct S_GameItemTable {             // 0xbc bytes, one per predmety.def record
+    /* +0x20 */ E_item_property flags;       // [H] property flag word (def-files-docs/predmety.md)
+    /* +0x24 */ char     model_name[32];      // [M] file name of the item's model
+    /* +0x4c */ uint32_t reload_clip_family; // [M] the gun number in the names of the reload clips
+    /* +0x50 */ uint32_t fire_clip_family;   // [M] the gun number in the names of the fire clips
+    /* +0x54 */ uint32_t fire_sound_id;      // [M] the sound id of the weapon's fire sound
+    /* +0x58 */ uint32_t reload_sound_id;    // [M] the sound id of the weapon's reload sound
+    /* +0x5c */ E_weapon_class weapon_class; // [H] copied to `C_human` `weapon_class` (`structs/human.md` §2b)
+    /* +0x60 */ uint32_t clip_capacity;      // [H] the rounds a full magazine holds
+    /* +0x64 */ uint32_t reserve_capacity;   // [H] the most rounds in reserve
+    /* +0x6c */ float    unk_6c;             // [U] 2 for melee items, 3, 4 or 5 for guns; meaning unknown
+    /* +0x70 */ float    best_range;         // [M] the preferred range of the weapon
+    /* +0x74 */ float    shot_range;         // [M] the length of a shot ray
+    /* +0x78 */ float    shot_damage;        // [M] the per-shot value handed to game_new_shoot
+    /* +0x84 */ float    accuracy_penalty;   // [M] the player's accuracy loss per shot
+    /* +0x88 */ float    spread;             // [H] works as an accuracy: 1 = no scatter
+    /* +0x8c */ S_weapon_phase fire_phases[6]; // [M] the fire cycle, ended by type 3 (§1c)
+} S_GameItemTable;
+```
+
+`g_game_item_table` points at `g_num_game_items` of these records. Only the fields above are typed,
+the other bytes are not (Open item 3). In the shipped file `+0x44` to `+0x50` hold the same gun number: 1 Colt
+1911, 2 the revolvers, 3 the rifles, 4 the Thompson, 7 the sawn-off, 8 the pump shotgun, 0 everything else.
+
+### 1c. `S_weapon_phase` — one phase of a weapon's fire cycle, 8 bytes
+
+```c
+typedef struct S_weapon_phase {              // 8 bytes; S_GameItemTable + 0x8c
+    /* +0x00 */ E_weapon_phase_type type;    // [H] what the phase does (§2b); type 3 ends the list, type 1 does not count toward the cycle
+    /* +0x04 */ uint16_t duration_ms;        // [M] the length of the phase
+} S_weapon_phase;
+```
+
+`actor_shot_update` re-arms its shot interval with the sum of `duration_ms` over the phases before the
+first type 3, skipping type 1, so the interval is the weapon's own fire cycle
+(`structs/actor_shot.md`). Six records fit between `+0x8c` and the record end.
+
 ## 2. Field evidence
 
 Measured by a census of every `this+N` access in the `inventory_*` functions, by body reads of
@@ -94,32 +134,85 @@ as a call, not a field access).
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x00 | can_carry_big_weapon | H | `inventory_reset` (1), `inventory_set_can_carry_big_weapon`, `inventory_savegame_load`, `human_game_init` (1), `human_activate` (1), `engine_new_mission` | `inventory_can_accept_item`, `inventory_place_in_free_slot`, `inventory_insert_item`, `inventory_select_slot`, `inventory_savegame_save`, `engine_new_mission` | withdrawing it spills `big_weapon` (§4) |
-| +0x04 | in_car | H | `inventory_reset` (0), `inventory_set_in_car`, `inventory_savegame_load` | `inventory_set_in_car`, `inventory_build_cycle_list`, `inventory_select_slot`, `inventory_select_by_id`, `inventory_holster`, `inventory_savegame_save` | saved as bit `0x80` of the record's flag byte |
-| +0x08 | extra_count | H | `inventory_reset` (0), `inventory_place_in_free_slot` (+1), `inventory_insert_item` (+1), `inventory_remove_item_by_id` (−1), `inventory_compact_slots`, `inventory_savegame_load` | `inventory_select_by_id`, `inventory_has_item_with_property`, `inventory_have_items`, `inventory_contains_item`, `inventory_can_accept_item`, `inventory_remove_slot`, `inventory_collect_items_to_list`, `inventory_remove_item_by_ptr`, `inventory_get_ammo_by_id`, `inventory_insert_item`, `inventory_place_in_free_slot`, `inventory_remove_item_by_id`, `inventory_compact_slots`, `inventory_savegame_save` | every `extra[]` loop is bounded by it |
-| +0x0c | cycle_order | H | `inventory_build_cycle_list` (erases the ids no longer carried, appends new ones); `end = begin` in `inventory_reset`, `human_game_init`, `human_activate`; freed by `inventory_dtor` and inline in `human_dtor`; copy-assigned in `engine_new_mission` | `inventory_build_cycle_list`, `inventory_cycle_to_prev`, `inventory_cycle_to_next` | ¹ |
-| +0x1c | cycle_current_id | H | `inventory_reset` (`0xffffff`), `inventory_cycle_to_prev`, `inventory_cycle_to_next` | `inventory_build_cycle_list`, `inventory_cycle_to_prev`, `inventory_cycle_to_next` | the in-hand id, then the id stepped to |
-| +0x20 | in_hand | H | `inventory_reset`, `inventory_select_slot`, `inventory_insert_new_item`, `inventory_insert_item`, `inventory_remove_slot`, `inventory_remove_item_by_id`, `inventory_remove_item_by_ptr`, `inventory_holster`, `inventory_consume_round`, `inventory_reload_magazine`, `inventory_reload_one_round`, `inventory_savegame_load`, `human_inventory_truncate` (the ammo pair), `human_start_weapon_effect` / `human_ai` (`magazine_out`) | `inventory_get_in_hand_item`, `inventory_get_in_hand_item_def`, every band walker, `inventory_get_active_weapon_ammo`, `inventory_can_reload_one_round`, `inventory_savegame_save`, `entity_process_command` (`clip_ammo`), `human_change_weapon_model` (`magazine_out`) | an `S_GameItem` (§1a) |
-| +0x30 | belt | H | `inventory_reset`, `inventory_place_in_free_slot`, `inventory_select_slot`, `inventory_insert_item`, `inventory_remove_slot`, `inventory_remove_item_by_id`, `inventory_remove_item_by_ptr`, `inventory_compact_slots`, `inventory_savegame_load` | every band walker, `inventory_savegame_save` | five `S_GameItem`, stride `0x10` |
-| +0x80 | big_weapon | H | `inventory_reset`, `inventory_place_in_free_slot`, `inventory_select_slot`, `inventory_insert_item`, `inventory_insert_new_item`, `inventory_remove_slot`, `inventory_remove_item_by_id`, `inventory_remove_item_by_ptr`, `inventory_set_can_carry_big_weapon` (spills it), `inventory_savegame_load` | every band walker, `inventory_can_accept_item`, `inventory_set_can_carry_big_weapon`, `inventory_savegame_save` | the one slot for flag `0x200000` |
-| +0x90 | extra | H | `inventory_reset`, `inventory_place_in_free_slot`, `inventory_select_slot`, `inventory_insert_item`, `inventory_remove_slot`, `inventory_remove_item_by_id`, `inventory_remove_item_by_ptr`, `inventory_compact_slots`, `inventory_savegame_load` | every band walker, `inventory_savegame_save` | stride `0x10`, live length `+0x08` |
-| +0xd0 | car_slot | H | `inventory_reset`, `inventory_holster` (stores the held item), `inventory_set_in_car` (empties it on entering a car), `inventory_select_slot`, `inventory_savegame_load` | `inventory_set_in_car` (re-inserts its item on leaving), `inventory_build_cycle_list` (counted only while `+0x04` is set), `inventory_select_slot`, `inventory_select_by_id`, `inventory_holster`, `inventory_savegame_save` | an `S_GameItem` |
-| +0xe0 | report_to_console | H | `inventory_reset` (0), `human_game_init` (0), `human_activate` (0), `player_game_init` (1), `engine_new_mission` (carries it across) | `inventory_holster`, `inventory_merge_ammo_into_slot` | gates the console lines textdb `0xd70`, `0xd6f` and `0xd6e`, so only the player is told |
+| +0x00 | can_carry_big_weapon | H | `inventory_reset` (1), `inventory_set_can_carry_big_weapon`, `inventory_savegame_load`, `human_game_init` (1), `human_activate` (1), `engine_new_mission`, `game_inventory_stack_push` | `inventory_can_accept_item`, `inventory_place_in_free_slot`, `inventory_insert_item`, `inventory_select_slot`, `inventory_savegame_save`, `engine_new_mission`, `game_inventory_stack_pop` | withdrawing it spills `big_weapon` (§4) |
+| +0x04 | in_car | H | `inventory_reset` (0), `inventory_set_in_car`, `inventory_savegame_load`, `engine_new_mission`, `game_inventory_stack_push` | `inventory_set_in_car`, `inventory_build_cycle_list`, `inventory_select_slot`, `inventory_select_by_id`, `inventory_holster`, `inventory_savegame_save`, `engine_new_mission`, `game_inventory_stack_pop` | saved as bit `0x80` of the record's flag byte |
+| +0x08 | extra_count | H | `inventory_reset` (0), `inventory_place_in_free_slot` (+1), `inventory_insert_item` (+1), `inventory_remove_item_by_id` (−1), `inventory_compact_slots`, `inventory_savegame_load`, `engine_new_mission`, `game_inventory_stack_push` | `inventory_select_by_id`, `inventory_has_item_with_property`, `inventory_have_items`, `inventory_contains_item`, `inventory_can_accept_item`, `inventory_remove_slot`, `inventory_collect_items_to_list`, `inventory_remove_item_by_ptr`, `inventory_get_ammo_by_id`, `inventory_insert_item`, `inventory_place_in_free_slot`, `inventory_remove_item_by_id`, `inventory_compact_slots`, `inventory_savegame_save`, `engine_new_mission`, `game_inventory_stack_pop` | every `extra[]` loop is bounded by it |
+| +0x0c | cycle_order | H | `inventory_build_cycle_list` (erases the ids no longer carried, appends new ones); `end = begin` in `inventory_reset`, `human_game_init`, `human_activate`; freed by `inventory_dtor` and inline in `human_dtor`; copy-assigned in `engine_new_mission`, `game_save_game_load`, `game_inventory_stack_pop`, `game_inventory_stack_push` | `inventory_build_cycle_list`, `inventory_cycle_to_prev`, `inventory_cycle_to_next`, `game_inventory_stack_pop`, `game_inventory_stack_push` | ¹ |
+| +0x1c | cycle_current_id | H | `inventory_reset` (`0xffffff`), `inventory_cycle_to_prev`, `inventory_cycle_to_next`, `engine_new_mission`, `game_inventory_stack_push` | `inventory_build_cycle_list`, `inventory_cycle_to_prev`, `inventory_cycle_to_next`, `engine_new_mission`, `game_inventory_stack_pop` | the in-hand id, then the id stepped to |
+| +0x20 | in_hand | H | `inventory_reset`, `inventory_select_slot`, `inventory_insert_new_item`, `inventory_insert_item`, `inventory_remove_slot`, `inventory_remove_item_by_id`, `inventory_remove_item_by_ptr`, `inventory_holster`, `inventory_consume_round`, `inventory_reload_magazine`, `inventory_reload_one_round`, `inventory_savegame_load`, `human_inventory_truncate` (the ammo pair), `human_start_weapon_effect` / `human_ai` (`magazine_out`), `engine_new_mission`, `game_inventory_stack_push` | `inventory_get_in_hand_item`, `inventory_get_in_hand_item_def`, every band walker, `inventory_get_active_weapon_ammo`, `inventory_can_reload_one_round`, `inventory_savegame_save`, `entity_process_command` (`clip_ammo`), `human_change_weapon_model` (`magazine_out`), `police_manager_tick`, `engine_new_mission`, `game_inventory_stack_pop`, `inventory_build_cycle_list`, `inventory_can_accept_item`, `inventory_contains_item`, `inventory_cycle_to_next`, `inventory_cycle_to_prev`, `inventory_has_item_with_property`, `inventory_have_items`, `inventory_select_by_id`, `inventory_collect_items_to_list`, `inventory_get_ammo_by_id`, `player_ai_walk`, `player_show_weapon_name`, `human_shooting` | an `S_GameItem` (§1a) |
+| +0x30 | belt | H | `inventory_reset`, `inventory_place_in_free_slot`, `inventory_select_slot`, `inventory_insert_item`, `inventory_remove_slot`, `inventory_remove_item_by_id`, `inventory_remove_item_by_ptr`, `inventory_compact_slots`, `inventory_savegame_load`, `game_inventory_stack_push` | every band walker, `inventory_savegame_save`, `engine_new_mission`, `inventory_build_cycle_list`, `inventory_can_accept_item`, `inventory_contains_item`, `inventory_has_item_with_property`, `inventory_have_items`, `inventory_insert_new_item`, `inventory_select_by_id`, `inventory_collect_items_to_list`, `inventory_get_ammo_by_id` | five `S_GameItem`, stride `0x10` |
+| +0x80 | big_weapon | H | `inventory_reset`, `inventory_place_in_free_slot`, `inventory_select_slot`, `inventory_insert_item`, `inventory_insert_new_item`, `inventory_remove_slot`, `inventory_remove_item_by_id`, `inventory_remove_item_by_ptr`, `inventory_set_can_carry_big_weapon` (spills it), `inventory_savegame_load`, `engine_new_mission` | every band walker, `inventory_can_accept_item`, `inventory_set_can_carry_big_weapon`, `inventory_savegame_save`, `engine_new_mission`, `game_inventory_stack_pop`, `inventory_build_cycle_list`, `inventory_contains_item`, `inventory_has_item_with_property`, `inventory_have_items`, `inventory_select_by_id`, `inventory_collect_items_to_list`, `inventory_get_ammo_by_id` | the one slot for flag `0x200000` |
+| +0x90 | extra | H | `inventory_reset`, `inventory_place_in_free_slot`, `inventory_select_slot`, `inventory_insert_item`, `inventory_remove_slot`, `inventory_remove_item_by_id`, `inventory_remove_item_by_ptr`, `inventory_compact_slots`, `inventory_savegame_load`, `game_inventory_stack_push` | every band walker, `inventory_savegame_save`, `engine_new_mission`, `inventory_contains_item`, `inventory_has_item_with_property`, `inventory_have_items`, `inventory_select_by_id`, `inventory_get_ammo_by_id` | stride `0x10`, live length `+0x08` |
+| +0xd0 | car_slot | H | `inventory_reset`, `inventory_holster` (stores the held item), `inventory_set_in_car` (empties it on entering a car), `inventory_select_slot`, `inventory_savegame_load`, `engine_new_mission` | `inventory_set_in_car` (re-inserts its item on leaving), `inventory_build_cycle_list` (counted only while `+0x04` is set), `inventory_select_slot`, `inventory_select_by_id`, `inventory_holster`, `inventory_savegame_save`, `engine_new_mission`, `game_inventory_stack_pop`, `player_show_weapon_name` | an `S_GameItem` |
+| +0xe0 | report_to_console | H | `inventory_reset` (0), `human_game_init` (0), `human_activate` (0), `player_game_init` (1), `engine_new_mission` (carries it across), `game_inventory_stack_push` | `inventory_holster`, `inventory_merge_ammo_into_slot`, `game_inventory_stack_pop` | gates the console lines textdb `0xd70`, `0xd6f` and `0xd6e`, so only the player is told |
 
 ¹ The elements are dwords: `vector_erase_range_dwords` indexes `+0x08` of the vector header as its
 end. A carried id keeps its place, so the cycle order is stable.
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x00 | item_id | H | the band writers of §2 (each copies or clears the whole record) | every band walker; `inventory_get_in_hand_item_def` (`g_game_item_table + id * 0xbc`) | 0 = the slot is empty |
-| +0x02 | magazine_out | H | `human_start_weapon_effect` (1), `human_ai` (0, the reload animation event) | `human_start_weapon_effect`, `human_change_weapon_model`, `human_drop_out_items` | ² |
-| +0x04 | clip_ammo | H | `inventory_consume_round` (−1), `inventory_reload_magazine`, `inventory_reload_one_round` (+1), `inventory_merge_ammo_into_slot` (the pickup's to 0), `human_inventory_truncate` | `inventory_get_active_weapon_ammo` (return value), `inventory_get_ammo_by_id`, `inventory_can_reload_one_round`, `inventory_merge_ammo_into_slot`, `entity_process_command`, `human_drop_out_items` | capped at `predmety.def +0x60` |
-| +0x08 | reserve_ammo | H | `inventory_reload_magazine`, `inventory_reload_one_round` (−1), `inventory_merge_ammo_into_slot`, `human_inventory_truncate` | `inventory_get_active_weapon_ammo` (out-parameter), `inventory_reload_magazine`, `inventory_can_reload_one_round`, `inventory_merge_ammo_into_slot` | capped at `predmety.def +0x64` |
-| +0x0c | source_record | H | the band writers of §2, as part of the record; the value is the world record's own address (`structs/using_object.md` §1a) | `player_do_action_button_on_foot` (the menu and taken copies), `human_drop_out_items` (a block copy) | §1a; no `inventory_*` method reads it (Open item 2) |
+| +0x00 | item_id | H | the band writers of §2 (each copies or clears the whole record); `police_manager_deploy_npc_from_pool`, `police_manager_try_dispatch_pursuit_for_target`, `police_manager_spawn_patrol_car_reinforcements_at_radius`, `inventory_savegame_save`, `player_do_action_button_in_car`, `game_inventory_stack_push`, `human_do_throw_occupant_from_car`, `inventory_holster`, `inventory_insert_new_item`, `inventory_remove_item_by_id`, `inventory_remove_slot`, `inventory_reset`, `inventory_select_slot`, `inventory_compact_slots`, `inventory_remove_item_by_ptr`, `inventory_set_can_carry_big_weapon`, `inventory_set_in_car`, `program_process_command` | every band walker; `inventory_get_in_hand_item_def` (`g_game_item_table + id * 0xbc`), `police_manager_tick`, `gui_gun_shop_format_slot_row`, `gui_inventory_format_slot_row`, `human_drop_out_items`, `engine_new_mission`, `game_inventory_stack_pop`, `inventory_savegame_save`, `entity_weapon_choose`, `player_do_action_button_in_car`, `player_do_action_button_on_foot`, `game_inventory_stack_push`, `using_object_find_near_objects`, `inventory_build_cycle_list`, `inventory_can_accept_item`, `inventory_contains_item`, `inventory_cycle_to_next`, `inventory_cycle_to_prev`, `inventory_get_in_hand_item`, `inventory_has_item_with_property`, `inventory_have_items`, `inventory_holster`, `inventory_insert_item`, `inventory_insert_new_item`, `inventory_merge_ammo_into_slot`, `inventory_place_in_free_slot`, `inventory_remove_item_by_id`, `inventory_select_by_id`, `inventory_select_slot`, `inventory_can_reload_one_round`, `inventory_collect_items_to_list`, `inventory_compact_slots`, `inventory_consume_round`, `inventory_get_active_weapon_ammo`, `inventory_get_ammo_by_id`, `inventory_reload_magazine`, `inventory_reload_one_round`, `inventory_savegame_load`, `inventory_set_can_carry_big_weapon`, `player_ai_walk`, `player_show_weapon_name`, `human_shooting` | 0 = the slot is empty |
+| +0x02 | magazine_out | H | `human_start_weapon_effect` (1), `human_ai` (0, the reload animation event); `police_manager_deploy_npc_from_pool`, `police_manager_try_dispatch_pursuit_for_target`, `police_manager_spawn_patrol_car_reinforcements_at_radius`, `inventory_set_can_carry_big_weapon`, `inventory_savegame_save`, `player_do_action_button_in_car`, `game_inventory_stack_push`, `human_do_throw_occupant_from_car`, `inventory_reset` | `human_start_weapon_effect`, `human_change_weapon_model`, `human_drop_out_items`, `inventory_set_can_carry_big_weapon`, `engine_new_mission`, `game_inventory_stack_pop`, `inventory_savegame_load`, `inventory_savegame_save`, `game_inventory_stack_push` | ² |
+| +0x04 | clip_ammo | H | `inventory_consume_round` (−1), `inventory_reload_magazine`, `inventory_reload_one_round` (+1), `inventory_merge_ammo_into_slot` (the pickup's to 0), `human_inventory_truncate`; `police_manager_deploy_npc_from_pool`, `police_manager_try_dispatch_pursuit_for_target`, `police_manager_spawn_patrol_car_reinforcements_at_radius`, `inventory_set_can_carry_big_weapon`, `inventory_savegame_save`, `player_do_action_button_in_car`, `game_inventory_stack_push`, `inventory_reset`, `program_process_command` | `inventory_get_active_weapon_ammo` (return value), `inventory_get_ammo_by_id`, `inventory_can_reload_one_round`, `inventory_merge_ammo_into_slot`, `entity_process_command`, `human_drop_out_items`, `gui_gun_shop_format_slot_row`, `gui_inventory_format_slot_row`, `game_inventory_stack_pop`, `inventory_savegame_load`, `player_do_action_button_in_car`, `player_do_action_button_on_foot`, `human_shooting` | capped at `predmety.def +0x60` |
+| +0x08 | reserve_ammo | H | `inventory_reload_magazine`, `inventory_reload_one_round` (−1), `inventory_merge_ammo_into_slot`, `human_inventory_truncate`; `police_manager_deploy_npc_from_pool`, `police_manager_try_dispatch_pursuit_for_target`, `police_manager_spawn_patrol_car_reinforcements_at_radius`, `inventory_set_can_carry_big_weapon`, `inventory_savegame_save`, `player_do_action_button_in_car`, `game_inventory_stack_push`, `inventory_reset`, `program_process_command` | `inventory_get_active_weapon_ammo` (out-parameter), `inventory_reload_magazine`, `inventory_can_reload_one_round`, `inventory_merge_ammo_into_slot`, `gui_gun_shop_format_slot_row`, `gui_inventory_format_slot_row`, `game_inventory_stack_pop`, `inventory_savegame_load`, `human_drop_out_items`, `inventory_get_ammo_by_id`, `human_shooting` | capped at `predmety.def +0x64` |
+| +0x0c | source_record | H | the band writers of §2, as part of the record; the value is the world record's own address (`structs/using_object.md` §1a), `inventory_reset` | `player_do_action_button_on_foot` (the menu and taken copies), `human_drop_out_items` (a block copy); `police_manager_deploy_npc_from_pool`, `police_manager_try_dispatch_pursuit_for_target`, `police_manager_spawn_patrol_car_reinforcements_at_radius`, `player_do_action_button_in_car` | §1a; no `inventory_*` method reads it (Open item 2) |
 
 ² `human_start_weapon_effect` sets the latch when it drops the spent magazine or clip of the
 in-hand gun as a physics prop and drops no second one while it is set; the reload animation event
 in `human_ai` clears it.
+
+`S_GameItemTable` and `S_weapon_phase`: `data_load_def_tables` reads `predmety.def` into the table
+whole, so it writes every field; the readers are the functions named.
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x20 | flags | H | `data_load_def_tables` | `inventory_has_item_with_property`, `inventory_can_accept_item`, `inventory_insert_new_item`, `actor_shot_update`, `gui_inventory_ctor`, `human_ai`, `human_change_weapon_model`, `human_hit`, `human_shooting`, `entity_equip_weapon_by_id`, `inventory_build_cycle_list`, `inventory_have_items`, `inventory_insert_item`, `inventory_place_in_free_slot`, `inventory_select_slot`, `inventory_reload_magazine`, `player_ai_walk`, `player_set_sniper_mode` | the bit table of `def-files-docs/predmety.md` |
+| +0x24 | model_name | M | `data_load_def_tables` | `human_change_weapon_model`, `human_drop_out_items`, `using_object_save_game_load` | - |
+| +0x4c | reload_clip_family | M | `data_load_def_tables` | `human_ai` | the number in the reload clip's file name |
+| +0x50 | fire_clip_family | M | `data_load_def_tables` | `human_do_corner_fire`, `human_do_corner_fire_aimed`, `human_shooting` | the number in the fire clip's file name; the corner fire functions test it for 4, the Thompson; `human_shooting` has a strafe clip for 3, 4 and 7, standing also for 8 |
+| +0x54 | fire_sound_id | M | `data_load_def_tables` | `actor_shot_set_weapon`, `human_change_weapon_model`, `human_notify_callback` | passed to `sound_table_construct_sound` |
+| +0x58 | reload_sound_id | M | `data_load_def_tables` | `human_change_weapon_model` | passed to `sound_table_construct_sound` |
+| +0x5c | weapon_class | H | `data_load_def_tables` | `human_ai`, `human_change_weapon_model` | - |
+| +0x60 | clip_capacity | H | `data_load_def_tables` | `gui_gun_shop_tick`, `gui_inventory_on_close_child`, `human_drop_out_items`, `human_inventory_truncate`, `inventory_can_reload_one_round`, `inventory_reload_magazine`, `inventory_reload_one_round` | - |
+| +0x64 | reserve_capacity | H | `data_load_def_tables` | `gui_gun_shop_tick`, `gui_inventory_on_close_child`, `human_drop_out_items`, `human_inventory_truncate`, `inventory_merge_ammo_into_slot` | - |
+| +0x6c | unk_6c | U | `data_load_def_tables` | `entity_weapon_choose`, `entity_weapon_get_info` | copied to the write-only `C_entity` `weapon_def_param` |
+| +0x70 | best_range | M | `data_load_def_tables` | `entity_weapon_get_info`, `entity_weapon_choose` | `C_entity` `weapon_best_range` copies it |
+| +0x74 | shot_range | M | `data_load_def_tables` | `actor_shot_update`, `entity_get_player_fire_metrics`, `entity_weapon_get_info`, `entity_weapon_choose`, `human_shooting` | scales the unit shot direction handed to `game_new_shoot`; from a car seat `human_shooting` passes its address to `vec3_scale_in_place`, which only reads it |
+| +0x78 | shot_damage | M | `data_load_def_tables` | `actor_shot_update`, `human_shooting` | `game_new_shoot`'s per-shot value, divided per pellet |
+| +0x84 | accuracy_penalty | M | `data_load_def_tables` | `player_add_shot_accuracy_penalty` | a tenth of it in the sniper view |
+| +0x88 | spread | H | `data_load_def_tables` | `entity_get_player_fire_metrics`, `entity_weapon_get_info`, `entity_weapon_choose`, `human_shooting` | 1 = no scatter: `human_shooting` turns the shot by up to 1 - `spread` * the Shooting property; `C_entity` `weapon_spread` copies it; the fire cones are cos(spread x 0.0002546479 + 0.17) and cos(spread x 0.0005092958 + 0.17) (`structs/entity.md` §1a) |
+| +0x8c | fire_phases | M | `data_load_def_tables` | `actor_shot_update`, `entity_weapon_choose`, `human_do_reload`, `human_shooting` (its address becomes the human's `fire_action`) | §1c |
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | type | H | `data_load_def_tables` | `actor_shot_update`, `entity_weapon_choose`, `entity_do_shoot_timed`, `human_ai`, `human_do_reload`, `human_repair_weapon_position`, `human_shooting`, `player_ai_car_fire`, `player_ai_drive`, `player_ai_walk` | 3 ends the walk, 1 is skipped |
+| +0x04 | duration_ms | M | `data_load_def_tables` | `actor_shot_update`, `entity_weapon_choose`, `human_ai`, `human_do_reload` | summed into the shot interval |
+
+### 2b. `E_weapon_phase_type` — the values of `S_weapon_phase.type` (`+0x00`)
+
+A 4-byte enum. The names are this project's. The shipped rows start with type 0; then come type 2 and 4 (guns with a cartridge), type 1 and the end mark.
+
+| Value | Name | Writer(s) | Meaning |
+|---|---|---|---|
+| 0 | `WEAPON_PHASE_SHOT` | `data_load_def_tables` | the shot's own time, 0 to 1200 ms; `human_ai` has no action for it |
+| 1 | `WEAPON_PHASE_RELOAD` | `data_load_def_tables` | reload, 400 to 4200 ms; not part of the fire cycle |
+| 2 | `WEAPON_PHASE_EJECT` | `data_load_def_tables` | eject the cartridge, 100 to 1000 ms |
+| 3 | `WEAPON_PHASE_END` | `data_load_def_tables` | ready again; ends the list |
+| 4 | `WEAPON_PHASE_RESTART` | `data_load_def_tables` | restart the clock of the step, 100 ms |
+
+### 2c. `E_inventory_band` — the band argument of `inventory_select_slot` and `inventory_remove_slot`
+
+A 4-byte enum, a closed `switch` in both functions. The names are this project's.
+
+| Value | Name | Band | `inventory_select_slot` | `inventory_remove_slot` |
+|---|---|---|---|---|
+| 0 | `INVENTORY_BAND_HAND` | `in_hand` | nothing to do | empties it |
+| 1 | `INVENTORY_BAND_BELT` | `belt[index]` | takes it | empties it, index below 5 |
+| 2 | `INVENTORY_BAND_BIG_WEAPON` | `big_weapon` | takes it | empties it |
+| 3 | `INVENTORY_BAND_EXTRA` | `extra[index]` | takes it | empties it, index below `extra_count` |
+| 4 | `INVENTORY_BAND_CAR_SLOT` | `car_slot` | takes it | does nothing |
+
+`inventory_select_by_id` passes the values 1 to 4, `gui_inventory_tick` all five, `gui_gun_shop_tick` 0 to 3, `human_notify_callback` 0.
 
 ## 3. Method family
 
@@ -148,36 +241,36 @@ and the two `*_item_def` readers index the item table.
 | 0x004a6090 | `inventory_get_in_hand_item` | - | - | - | an inline member in `C_human`'s unit (`+0x480`): returns the in-hand id and, when asked, the slot's address |
 | 0x00559ba0 | `inventory_get_in_hand_item_def` | `GetWeaponInRightHand__11G_InventoryFv` | 0x0047b250 | CONFIRMED | the in-hand id's `g_game_item_table` record, clamped to `g_num_game_items` with the table base as the miss value; 9 of 27 callsites pass `lea ecx,[esi+0x480]` |
 | 0x00559bd0 | `inventory_get_left_hand_item_def` | `GetWeaponInLeftHand__11G_InventoryFv` | 0x0047b2a0 | CONFIRMED | `return g_game_item_table;` on both builds (8 bytes on the PS2): no left-hand slot exists, so the answer is always the table's first record. Its one caller, `human_change_weapon_model`, passes the human's inventory |
-| 0x00559be0 | `inventory_select_slot` | `Select__11G_InventoryFUiUiPQ23gif22vector<10S_GameItem,8>` | 0x0047b2b0 | CONFIRMED | `(index, band, out_vector)`: swaps the chosen band slot with `in_hand` and spills what cannot be kept |
-| 0x0055a1f0 | `inventory_select_by_id` | `SelectByID__11G_InventoryFUiPQ23gif22vector<10S_GameItem,8>` | 0x0047b2f0 | CONFIRMED | finds the id band by band and selects it through `inventory_select_slot`; true at once when it is in hand |
-| 0x0055a2c0 | `inventory_holster` | `Holster__11G_InventoryFPQ23gif22vector<10S_GameItem,8>bb` | 0x0047b370 | CONFIRMED | puts the held item away, into `car_slot` while in a car |
-| 0x0055a540 | `inventory_has_item_with_property` | `HaveSomeWeapon__11G_InventoryFbUi` | 0x0047b5e0 | CONFIRMED | `(in_hand_only, mask)`: any carried item with a flag of the mask (§4) |
-| 0x0055a610 | `inventory_have_items` | `HaveItems__11G_InventoryFPQ23std52vector<10S_GameItem,Q23std23allocator<10S_GameItem>>Ui` | 0x0047b6d0 | CONFIRMED | collects the carried items matching a mask |
+| 0x00559be0 | `inventory_select_slot` | `Select__11G_InventoryFUiUiPQ23gif22vector<10S_GameItem,8>` | 0x0047b2b0 | CONFIRMED | `(index, band, dropped_items)`: takes the item of one slot into the hand. The held item first goes to a free slot, else it changes places with the chosen one where its kind allows that, else into an empty `car_slot` while in a car, else to the end of `dropped_items`; with a NULL vector it is lost |
+| 0x0055a1f0 | `inventory_select_by_id` | `SelectByID__11G_InventoryFUiPQ23gif22vector<10S_GameItem,8>` | 0x0047b2f0 | CONFIRMED | finds the id in the order `belt`, `big_weapon`, `extra`, `car_slot` (only in a car) and selects it through `inventory_select_slot`; true at once when it is in hand |
+| 0x0055a2c0 | `inventory_holster` | `Holster__11G_InventoryFPQ23gif22vector<10S_GameItem,8>bb` | 0x0047b370 | CONFIRMED | puts the held item away: into a free slot, else into an empty `car_slot` while in a car; without a place it stays in the hand when one of the two flags `(keep_in_hand, report_failure)` is set, else it goes to the end of `dropped_items` |
+| 0x0055a540 | `inventory_has_item_with_property` | `HaveSomeWeapon__11G_InventoryFbUi` | 0x0047b5e0 | CONFIRMED | `(in_hand_only, mask)`: any carried item with a flag of the mask (§4); `car_slot` is not looked at |
+| 0x0055a610 | `inventory_have_items` | `HaveItems__11G_InventoryFPQ23std52vector<10S_GameItem,Q23std23allocator<10S_GameItem>>Ui` | 0x0047b6d0 | CONFIRMED | empties the caller's vector and collects a copy of each carried item matching a mask; `car_slot` is not looked at |
 | 0x0055a790 | `inventory_build_cycle_list` | `CyclePrepare__11G_InventoryFv` | 0x0047b7c0 | CONFIRMED | reconciles `cycle_order` with the cyclable ids (§4) |
 | 0x0055a910 | `inventory_cycle_to_prev` | `CycleUp__11G_InventoryFPQ23gif22vector<10S_GameItem,8>` | 0x0047ba00 | CONFIRMED | one step back with wrap, then `inventory_select_by_id` |
 | 0x0055a9b0 | `inventory_cycle_to_next` | `CycleDown__11G_InventoryFPQ23gif22vector<10S_GameItem,8>` | 0x0047bdb0 | CONFIRMED | one step forward with wrap, then `inventory_select_by_id` |
-| 0x0055aa40 | `inventory_contains_item` | `IsIn__11G_InventoryFUib` | 0x0047c140 | CONFIRMED | `(id, include_hand)`: membership by id |
-| 0x0055aac0 | `inventory_can_accept_item` | `HaveSpaceFor__11G_InventoryFUib` | 0x0047c1e0 | STRUCTURAL | routes on flags `0x24` / `0x200000` / `0x2000` / `0x40000` and caps band 3 at 4; the PS2 body is a constant yes (§7) |
-| 0x0055ac60 | `inventory_merge_ammo_into_slot` | `DobijNaboje__11G_InventoryFP10S_GameItemP10S_GameItem` | 0x0047c1f0 | CONFIRMED | folds a pickup's ammo into a carried weapon's reserve, capped at `predmety.def +0x64` |
-| 0x0055ad00 | `inventory_place_in_free_slot` | - | - | - | the PC-only band router: weapon → first free belt slot, flag `0x200000` → `big_weapon`, anything else → `extra[count++]` |
-| 0x0055ae40 | `inventory_insert_new_item` | `InsertNew__11G_InventoryFP10S_GameItemPQ23gif22vector<10S_GameItem,8>` | 0x0047c2b0 | CONFIRMED | flag `0x2000` forces the hand; displaced items go to the caller's out-vector |
-| 0x0055b2d0 | `inventory_insert_item` | `Insert__11G_InventoryFP10S_GameItemb` | 0x0047cad0 | CONFIRMED | merges ammo into a carried copy or places the item through `inventory_place_in_free_slot` |
-| 0x0055b580 | `inventory_remove_slot` | `RemoveByIdx__11G_InventoryFUiUi` | 0x0047cf90 | CONFIRMED | `(index, band)`: empties one slot (band 0 hand, 1 belt, 2 `big_weapon`, 3 `extra`), then `inventory_compact_slots` |
-| 0x0055b600 | `inventory_remove_item_by_id` | `Remove__11G_InventoryFP10S_GameItemPQ23gif22vector<10S_GameItem,8>` | 0x0047d070 | CONFIRMED | locates by id and moves the item to the out-vector |
-| 0x0055b940 | `inventory_set_can_carry_big_weapon` | `SetCanHaveBigWeapon__11G_InventoryFbPQ23gif22vector<10S_GameItem,8>` | 0x0047d2c0 | STRUCTURAL | writes `+0x00`; on withdrawal re-places or spills `big_weapon`; the PS2 body is empty (§7) |
-| 0x0055bb80 | `inventory_set_in_car` | `SetInCar__11G_InventoryFbPQ23gif22vector<10S_GameItem,8>` | 0x0047d2d0 | CONFIRMED | writes `+0x04`; empties `car_slot` on entering, re-inserts its item on leaving. The PS2 body is empty; the grade rests on the callers (§7) |
-| 0x0055bbd0 | `inventory_collect_items_to_list` | `EnemyToList__11G_InventoryFPQ23gif23vector<P10S_GameItem,8>` | 0x0047d2e0 | CONFIRMED | clears the caller's vector and appends a pointer to every occupied slot; textdb `0xd48` ("Nothing found") when empty |
-| 0x0055bcd0 | `inventory_remove_item_by_ptr` | `RemoveByPtr__11G_InventoryFP10S_GameItem` | 0x0047d4a0 | CONFIRMED | zeroes the id of the slot at that address |
+| 0x0055aa40 | `inventory_contains_item` | `IsIn__11G_InventoryFUib` | 0x0047c140 | CONFIRMED | `(id, in_hand_only)`: membership by id; `car_slot` is not looked at |
+| 0x0055aac0 | `inventory_can_accept_item` | `HaveSpaceFor__11G_InventoryFUib` | 0x0047c1e0 | STRUCTURAL | `(id, hand_too)`: is there room for one more; the flag says that the hand counts as a free place. Routes on flags `0x24` / `0x200000` / `0x2000` / `0x40000` and caps band 3 at 4; the PS2 body is a constant yes (§7) |
+| 0x0055ac60 | `inventory_merge_ammo_into_slot` | `DobijNaboje__11G_InventoryFP10S_GameItemP10S_GameItem` | 0x0047c1f0 | CONFIRMED | moves a pickup's rounds, clip and reserve, into a carried weapon's reserve, capped at `reserve_capacity`; the rounds above the cap stay in the pickup's reserve. True when none is left |
+| 0x0055ad00 | `inventory_place_in_free_slot` | - | - | - | the PC-only band router: small weapon → first free belt slot, big weapon → `big_weapon`, a big item that is no weapon → refused, anything else → `extra[count++]`. Copies the record and leaves the source as it is |
+| 0x0055ae40 | `inventory_insert_new_item` | `InsertNew__11G_InventoryFP10S_GameItemPQ23gif22vector<10S_GameItem,8>` | 0x0047c2b0 | CONFIRMED | a weapon with flag `0x2000` always goes into the hand; another weapon merges its ammunition into the same weapon, else goes to an empty hand, a big one into the hand anyway, a small one to the belt; an item that is no weapon into an empty hand or `extra`. Displaced items go to the caller's out-vector |
+| 0x0055b2d0 | `inventory_insert_item` | `Insert__11G_InventoryFP10S_GameItemb` | 0x0047cad0 | CONFIRMED | `(item, no_merge)`: merges the ammunition into a carried copy, else stores the item in an empty hand, the belt, `big_weapon` or `extra`, else refuses it. Nothing is thrown out |
+| 0x0055b580 | `inventory_remove_slot` | `RemoveByIdx__11G_InventoryFUiUi` | 0x0047cf90 | CONFIRMED | `(index, band)`: empties one slot (§2c), then `inventory_compact_slots`; the item is not handed out |
+| 0x0055b600 | `inventory_remove_item_by_id` | `Remove__11G_InventoryFP10S_GameItemPQ23gif22vector<10S_GameItem,8>` | 0x0047d070 | CONFIRMED | finds the first match by id, appends it to the out-vector when there is one and closes the gap; `car_slot` is not looked at |
+| 0x0055b940 | `inventory_set_can_carry_big_weapon` | `SetCanHaveBigWeapon__11G_InventoryFbPQ23gif22vector<10S_GameItem,8>` | 0x0047d2c0 | STRUCTURAL | `(can_carry, dropped_items)`: writes `+0x00`. On withdrawal the item of `big_weapon` goes through `inventory_can_accept_item` and `inventory_insert_item`; only when one of them refuses it does it go to the end of `dropped_items`, and only then is the slot emptied. The hand is not checked. The PS2 body is empty (§7) |
+| 0x0055bb80 | `inventory_set_in_car` | `SetInCar__11G_InventoryFbPQ23gif22vector<10S_GameItem,8>` | 0x0047d2d0 | CONFIRMED | `(in_car, dropped_items)`: writes `+0x04`; empties `car_slot` on entering, hands its item to `inventory_insert_new_item` on leaving. The same state again moves nothing. The PS2 body is empty; the grade rests on the callers (§7) |
+| 0x0055bbd0 | `inventory_collect_items_to_list` | `EnemyToList__11G_InventoryFPQ23gif23vector<P10S_GameItem,8>` | 0x0047d2e0 | CONFIRMED | clears the caller's vector and appends the address of each slot in use, in the order `in_hand`, `belt`, `big_weapon`, `extra` (all live entries, without a test for an empty one); `car_slot` is not looked at. Textdb `0xd48` ("Nothing found") when the list stays empty |
+| 0x0055bcd0 | `inventory_remove_item_by_ptr` | `RemoveByPtr__11G_InventoryFP10S_GameItem` | 0x0047d4a0 | CONFIRMED | zeroes the id of the slot at that address, then `inventory_compact_slots`, so pointers to later slots of `belt` and `extra` are out of date; `car_slot` is not looked at |
 | 0x0055bd40 | `inventory_get_active_weapon_ammo` | `GetAmmo__11G_InventoryFPi` | 0x0047d5a0 | CONFIRMED | returns the in-hand clip, writes the reserve to the out-parameter |
-| 0x0055bd80 | `inventory_get_ammo_by_id` | `GetAmmoByID__11G_InventoryFUiPi` | 0x0047d620 | CONFIRMED | the same for a carried id |
+| 0x0055bd80 | `inventory_get_ammo_by_id` | `GetAmmoByID__11G_InventoryFUiPi` | 0x0047d620 | CONFIRMED | the same for a carried item found by its id; 0 for an item that is not carried; `car_slot` is not looked at |
 | 0x0055be70 | `inventory_consume_round` | `Vystrel__11G_InventoryFv` | 0x0047d6d0 | CONFIRMED | in-hand clip −1 |
-| 0x0055be90 | `inventory_reload_magazine` | `Nabij__11G_InventoryFv` | 0x0047d730 | CONFIRMED | moves reserve into clip, capped at `predmety.def +0x60`; item flag `0x2000000` selects a reserve-only variant |
+| 0x0055be90 | `inventory_reload_magazine` | `Nabij__11G_InventoryFv` | 0x0047d730 | CONFIRMED | by the item flag `0x2000000`: set, a new magazine from the reserve alone, the loaded rounds are lost (§4); clear, clip and reserve are added and the clip is filled from the sum, capped at `clip_capacity`. False only with an empty hand |
 | 0x0055bf20 | `inventory_reload_one_round` | `NabijJeden__11G_InventoryFv` | 0x0047d840 | CONFIRMED | clip +1, reserve −1, below capacity |
 | 0x0055bf60 | `inventory_can_reload_one_round` | `MuzeNabitJeden__11G_InventoryFv` | 0x0047d8e0 | CONFIRMED | the same test without the write |
-| 0x0055bfa0 | `inventory_compact_slots` | `_Sesyp__11G_InventoryFv` | 0x0047d950 | STRUCTURAL | closes the gaps in `belt` and `extra`; the PS2 body is empty (§7) |
-| 0x0055c020 | `inventory_savegame_get_size` | `SaveGameGetSize__11G_InventoryFv` | 0x0047d960 | CONFIRMED | returns `0xc4` |
+| 0x0055bfa0 | `inventory_compact_slots` | `_Sesyp__11G_InventoryFv` | 0x0047d950 | STRUCTURAL | moves the slots behind an empty one up, in `belt` and in `extra` (`extra_count` −1); of two empty slots side by side one call closes only the first. The PS2 body is empty (§7) |
+| 0x0055c020 | `inventory_savegame_get_size` | `SaveGameGetSize__11G_InventoryFv` | 0x0047d960 | CONFIRMED | returns `0xc4`, the size of `S_inventory_save_record`; the inventory is not read |
 | 0x0055c030 | `inventory_savegame_save` | `SaveGameSave__11G_InventoryFPPv` | 0x0047d970 | CONFIRMED | the `0xc4`-byte record of §4 |
-| 0x0055c150 | `inventory_savegame_load` | `SaveGameLoad__11G_InventoryFPPv` | 0x0047da50 | CONFIRMED | its field-for-field inverse; `extra_count` is recounted from the loaded slots |
+| 0x0055c150 | `inventory_savegame_load` | `SaveGameLoad__11G_InventoryFPPv` | 0x0047da50 | CONFIRMED | reads the record of `inventory_savegame_save`, all four `extra` slots included; `extra_count` is recounted from the loaded slots |
 
 ### 3d. Free helpers
 
@@ -187,28 +280,41 @@ The class's range holds no free helper. `vector_dispose_at_0x24` (`0x0048f7b0`),
 
 ## 4. Behaviour
 
-- **Band selector.** `inventory_remove_slot` takes 0 in-hand / 1 belt / 2 `big_weapon` / 3 `extra`
-  and then calls `inventory_compact_slots`, which closes gaps in the belt and in `extra`.
-- **Selection.** `inventory_select_slot(this, index, band, out_vector)` swaps the chosen slot with
-  the in-hand slot and spills what cannot be kept. The UI passes kind **0 Hands / 1 weapon / 2 Coat
-  / 3 item / 4 Car**; kind 2 is `big_weapon`, kind 4 `car_slot`.
+- **Bands.** `inventory_select_slot` and `inventory_remove_slot` name a slot by an `E_inventory_band`
+  (§2c) and an index. Both close the gaps in the belt and in `extra` with `inventory_compact_slots`
+  (the first only when it emptied a slot of those two bands).
+- **Selection.** The held item has to go before the chosen one is taken. It changes places with the
+  chosen one when it is a small weapon (`belt`), a big item the owner may carry (`big_weapon`, tried
+  before a free slot), no weapon (`extra`), or in any case (`car_slot`). So with a full
+  belt a pistol in the hand and the chosen belt weapon change places, while a rifle goes to `big_weapon`
+  and is given up when that slot is taken.
 - **Weapon cycling.** `inventory_build_cycle_list` collects the cyclable ids (in-hand gated on flag
   mask `0x24`, the five belt slots, `big_weapon`, and `car_slot` while in a car) and reconciles
   `cycle_order` with them; `inventory_cycle_to_prev` / `_next` step −1 / +1 with wrap and
   tail-call `inventory_select_by_id`.
-- **Insertion.** `inventory_insert_new_item`: flag `0x2000` forces the in-hand slot; displaced
-  items go to the caller's out-vector; `inventory_place_in_free_slot` (called twice) routes into a
-  band. `inventory_can_accept_item` routes on flag bits `0x24` / `0x200000` / `0x2000` /
-  `0x40000` and caps `extra` at 4.
+- **Insertion.** Two functions with different aims. `inventory_insert_new_item` prefers the hand: a new
+  big weapon or one with flag `0x2000` pushes the held item into a free slot
+  (`inventory_place_in_free_slot`) or into the caller's out-vector. `inventory_insert_item` never throws
+  anything out: an item without a place is refused. In both, flag `0x2000` only switches off the merge
+  of ammunition, and in the first it also forces the hand. `inventory_can_accept_item` routes on flag
+  bits `0x24` / `0x200000` / `0x2000` / `0x40000` and caps `extra` at 4; the last belt slot stands for
+  the whole belt, because the free slots are kept at its end.
 - **Ammo.** `inventory_merge_ammo_into_slot` adds the pickup's clip and reserve to the carried
-  weapon's reserve, capped at `predmety.def +0x64`, and on the player's inventory prints textdb
+  weapon's reserve, capped at `reserve_capacity`, and on the player's inventory prints textdb
   `0xd6f` ("The weapon is fully loaded") while the carried reserve is below the cap, else `0xd6e`
   (the weapon is carried). `inventory_consume_round` decrements `clip_ammo`;
-  `inventory_reload_magazine` moves `reserve_ammo` into `clip_ammo` capped at
-  `predmety.def +0x60`; `inventory_reload_one_round` moves one round below capacity.
+  `inventory_reload_magazine` moves `reserve_ammo` into `clip_ammo` up to `clip_capacity`;
+  `inventory_reload_one_round` moves one round below capacity.
+- **A full reload throws rounds away.** For an item with `ITEM_RESERVE_ONLY_RELOAD` (every firearm but the
+  two pump shotguns) the new magazine is filled from the reserve alone and the rounds still loaded are
+  lost. Observed in game: reloading a full magazine loses it. The pump shotguns keep their rounds.
 - **Removal.** `inventory_remove_item_by_id` locates by id; `inventory_remove_item_by_ptr` by
-  address. `inventory_collect_items_to_list` appends a pointer to every occupied slot in all four
-  bands, printing textdb `0xd48` ("Nothing found") when there is none.
+  address. `inventory_collect_items_to_list` lists the slots in use of the hand, `belt`, `big_weapon` and
+  `extra` by address, printing textdb `0xd48` ("Nothing found") when there is none.
+- **The big-weapon permission.** `inventory_set_can_carry_big_weapon` looks at `big_weapon` alone when the
+  permission goes. `inventory_can_accept_item` finds a weapon with ammunition in that very slot and
+  accepts it, and `inventory_insert_item` then merges it with itself: the weapon stays in the slot
+  without its rounds, or it is dropped when the sum is above the cap (static reading, not seen in game).
 - **Save record, `0xc4` bytes.** A flag dword (`can_carry_big_weapon`, with bit `0x80` added while
   `in_car`; the loader splits it as `& 0x7f` and `& 0x80`), then `0xc0` bytes cleared and filled
   with `in_hand`, `car_slot`, the five `belt` slots, `big_weapon` and the `extra_count` live
@@ -244,7 +350,7 @@ All three take a `G_Inventory *` and are the only UI that changes one directly. 
 
 The bands are visible in the UI component ids: `0x100` Hands, `0x102`..`0x106` the five weapon
 slots, `0x107` Coat, `0x108` Car, and a cloned row per item from `0x200`. Selecting a row calls
-`inventory_select_slot(index, kind, removed_items)` with the §4 kind enum. Item labels are textdb
+`inventory_select_slot(index, band, removed_items)` with an `E_inventory_band` (§2c). Item labels are textdb
 `item_id + 0xdac`; the console pickup line is textdb `item_id + 0xd48`.
 
 Item flags read from `g_game_item_table+0x20`:
@@ -258,7 +364,7 @@ Item flags read from `g_game_item_table+0x20`:
 - `gui_action_menu_pick_up` treats the two sources differently: an option from the WORLD moves
   into the screen's taken-lists; an option from an NPC's inventory is removed from every NPC in the
   actor vector via `inventory_remove_item_by_ptr`.
-- The gun shop's left band calls `inventory_remove_slot(index, kind)`, its right band
+- The gun shop's left band calls `inventory_remove_slot(index, band)`, its right band
   `inventory_insert_item`. On failure it shows textdb `0x528` / `0x529` ("You do not have enough
   room." / "You must drop an item.") or `0x52b` when the item is carried; these strings belong to
   the gun shop, not to the inventory screen.
@@ -330,8 +436,10 @@ Item flags read from `g_game_item_table+0x20`:
 ## 9. Open items
 
 1. **In game: can a fifth `extra` item be picked up?** `inventory_can_accept_item` caps band 3 at
-   four entries (§1); picking up a fifth non-weapon item should be refused.
+   four entries (§1). With an empty hand it still accepts a fifth non-weapon item, which then goes into
+   the hand; with something in the hand a fifth one should be refused.
 2. **Whether the copy inside a slot is ever followed.** The menu and taken copies are (§1a). Searched
    for a slot's copy: every `inventory_*` body, `human_drop_out_items` and `gui_action_menu_pick_up`
    show block copies only. Other users reach the member through `lea reg,[this+0x480]` and a small
    displacement, which a scan of the outer offsets `+0x4ac` and up cannot see.
+3. **The rest of `S_GameItemTable`.** Only the fields of §1b are typed, and the other bytes are not decoded.

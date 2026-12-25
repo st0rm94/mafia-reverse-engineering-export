@@ -1,6 +1,6 @@
 # The crash reporter
 
-**Created** 2026-09-07 09:40 +0200 · **Modified** 2026-11-16 21:04 +0100
+**Created** 2026-09-07 09:40 +0200 · **Modified** 2026-12-25 17:48 +0100
 
 A **PC-only game translation unit**, not a class: free functions over two plain record types. It installs an
 unhandled-exception filter, and when the game faults it walks the stack and resolves every return address against that module's
@@ -12,7 +12,7 @@ is given by its `.CRT$XCU` initializer (`crashreport_map_stream_static_init`, wh
 table `crt_call_init_fns` walks).
 
 **In the shipped game the report is built and thrown away.** `engine_main` calls
-`crashreport_install_handler(stub_noop_cdecl_00574a40, stub_noop_cdecl_00574a40)`, a bare `ret` for BOTH callbacks, so the
+`crashreport_install_handler(stub_noop_args0_00574a40, stub_noop_args0_00574a40)`, a bare `ret` for BOTH callbacks, so the
 100 000-byte report is formatted into `g_crashreport_text_buffer` and freed without ever being shown, logged or written. The machinery
 is complete and reachable; only its two output hooks are empty (§6).
 
@@ -70,8 +70,8 @@ typedef struct S_crashreport_module {
     /* +0x04 */ C_string *path;           // [H] MODULEENTRY32.szExePath
     /* +0x08 */ uint32_t base;            // [H] modBaseAddr; overwritten by the map's preferred load address
     /* +0x0c */ uint32_t size;            // [H] modBaseSize
-    /* +0x10 */ std_vector strings;       // [H] allocator byte + begin / end / cap of C_string; never populated
-    /* +0x20 */ std_vector symbols;       // [H] allocator byte + begin / end / cap of S_crashreport_symbol
+    /* +0x10 */ std::vector<C_string> strings;       // [H] allocator byte + begin / end / cap of C_string; never populated
+    /* +0x20 */ std::vector<S_crashreport_symbol> symbols;       // [H] allocator byte + begin / end / cap of S_crashreport_symbol
     /* +0x30 */ char map_tried;           // [H] one-shot guard on the map-file load
 } S_crashreport_module;
 ```
@@ -83,9 +83,9 @@ A classic (pre-standard) MSVC `ifstream` at `0x006f9a78`, built by `crashreport_
 
 ```c
 typedef struct S_classic_ifstream {
-    /* +0x00 */ const int *vbtable;  // [H] g_ifstream_vbtable, {0, 0xc}; the ios base is this + vbtable[1]
-    /* +0x04 */ int getline_mode;    // [H] istream::_fGline: the caller's increment asks for the delimiter to be taken
-    /* +0x08 */ int gcount;          // [H] istream::x_gcount: the characters the last read extracted
+    /* +0x00 */ const int32_t *vbtable;  // [H] g_ifstream_vbtable, {0, 0xc}; the ios base is this + vbtable[1]
+    /* +0x04 */ int32_t getline_mode;    // [H] istream::_fGline: the caller's increment asks for the delimiter to be taken
+    /* +0x08 */ int32_t gcount;      // [H] istream::x_gcount: the characters the last read extracted
     /* +0x0c */ ios ios_base;        // [H] the virtual base; its state word is at +0x14
 } S_classic_ifstream;
 ```
@@ -112,8 +112,8 @@ above the address it is resolving, the classic "largest symbol at or below the a
 | +0x4 | `path` | H | `crashreport_module_list_build` | `crashreport_module_load_map_symbols` | the full path, whose extension is replaced with `.map` |
 | +0x8 | `base` | H | `crashreport_module_list_build`, `crashreport_module_load_map_symbols` | `crashreport_find_module_for_address`, `crashreport_module_load_map_symbols` | `modBaseAddr` from the snapshot; the parser `%X`-scans the map's preferred load address over it (§4) and compares it with `0x10000000` to decide the rebase |
 | +0xc | `size` | H | `crashreport_module_list_build` | `crashreport_find_module_for_address` | the containment test is `base <= addr < base + size` |
-| +0x10 | `strings` | H | `crashreport_module_assign`, `crashreport_module_construct_at` | - | constructed, copied and destroyed; nothing pushes into it |
-| +0x20 | `symbols` | H | `crashreport_module_construct_at`, `crashreport_module_load_map_symbols`, `crashreport_module_vector_insert_n` (by address, `crashreport_symbol_vector_assign`) | `crashreport_build_report`, `crashreport_module_load_map_symbols` | allocator byte at `+0x20`, begin `+0x24`, end `+0x28`, cap `+0x2c`; stride `0xc`, sorted by `rva` |
+| +0x10 | `strings` | H | `crashreport_module_assign`, `crashreport_module_construct_at`, `crashreport_module_dtor` | - | constructed, copied and destroyed; nothing pushes into it |
+| +0x20 | `symbols` | H | `crashreport_module_construct_at`, `crashreport_module_load_map_symbols`, `crashreport_module_vector_insert_n` (by address, `crashreport_symbol_vector_assign`), `crashreport_module_dtor` | `crashreport_build_report`, `crashreport_module_load_map_symbols` | allocator byte at `+0x20`, begin `+0x24`, end `+0x28`, cap `+0x2c`; stride `0xc`, sorted by `rva` |
 | +0x30 | `map_tried` | H | `crashreport_build_report` | `crashreport_build_report` | set to 1 before the load, so a module whose `.map` is missing is not searched for twice |
 
 **`strings` is never used, and that is a closed-set measurement.** The module records live only in
@@ -198,17 +198,24 @@ suffix exists because the bare name is taken.
 Microsoft linker map, the `/MAP` output. The parser is deliberately loose — it keys on four
 line prefixes and ignores everything else.
 
+**Where it looks.** The map path is the module's path with its extension replaced by `.map`. The
+parser opens that path, then the bare file name in the current directory, and last calls
+`crashreport_find_file_in_tree` for the bare name. Before that call it cuts the module path at its
+FIRST backslash, so the recursive search starts at the root of the module's drive (`F:\*.*`) and
+covers the whole drive. `map_tried` limits this to once per module and report.
+
 | prefix | what the parser takes |
 |---|---|
 | `Timestamp is` | matched only to rewrite the following `(` into `MAPfile ` — a scratch edit inside the line buffer, not stored |
 | `Preferred load` | the first digit run on the line, truncated to 8 characters and `crt_sscanf`ed with `%X` into `base` (`+0x08`) |
-| `Address` | starts the symbol section |
+| `Address` | starts the symbol section; the line after it is skipped (the blank line a linker map has there) |
 | `Static symbols` | starts the symbol section as well |
 
 A symbol line is then split on blanks: the first token (the `section:offset` column) is
 skipped, the second becomes `name`, the next digit run beginning with `0` is the `Rva+Base`
 and is `%X`-scanned into `rva`, a following `f ` flag column is skipped if present, and the
-remainder becomes `lib_object`. A blank line ends the section.
+remainder becomes `lib_object`. A blank line ends the section. `rva` is compared with the
+absolute address being resolved, so the column must hold `Rva+Base`, not the bare RVA.
 
 The buffer is 0x400 bytes, and each line is read by MSVC's inline `getline`: the caller
 increments `g_crashreport_map_stream_getline_flag` (`0x006f9a7c`) and then calls
@@ -244,6 +251,11 @@ the shipped binary's. The walk stops at `_WinMainCRTStartup`, `main` or a frame 
 `KERNEL32.DLL`, and gives up after **0x1e** frames with
 `<Hierachical list can't be build.>` — also the shipped spelling.
 
+**In practice the path holds one frame.** The walk follows saved `ebp` values, and most of the
+game's functions are compiled without a frame pointer, so `ebp` is an ordinary register. In a
+forced access violation inside a callee of `game_tick`, `ebp` held a heap pointer and the report's
+execution path listed only the faulting address.
+
 Symbol names pass through `UnDecorateSymbolName(name, buf, 0x100, 0x282)` into a 0x100-byte
 buffer; the decomp shows those three pushes on the preceding `string_get_data` call, which takes
 only ECX. `0x282` is `UNDNAME_NO_MS_KEYWORDS | UNDNAME_NO_ACCESS_SPECIFIERS |
@@ -271,10 +283,10 @@ terminated by `code == -1`, with `g_crashreport_unknown_exception_name` (`0x0065
 caller** is `engine_main`, and the call is:
 
 ```c
-crashreport_install_handler(stub_noop_cdecl_00574a40, stub_noop_cdecl_00574a40);
+crashreport_install_handler(stub_noop_args0_00574a40, stub_noop_args0_00574a40);
 ```
 
-`stub_noop_cdecl_00574a40` is a single `ret` at a 16-aligned, NOP-padded address — a real
+`stub_noop_args0_00574a40` is a single `ret` at a 16-aligned, NOP-padded address — a real
 compiler-emitted empty function, not one of the crack's byte patches
 (`basic/artifacts/crack.md`). So on a fault the game enumerates every loaded module, parses
 every `.map` file it can find, walks the stack, formats the whole report into a 100 KB buffer —
@@ -283,6 +295,11 @@ and frees it.
 No available binary shows what the two callbacks were meant to do: every `Game.exe` variant of
 this release carries the same install call and the same unit byte for byte, and none of the DLLs
 shipped with the game contains a crash reporter.
+
+In game, with the report callback pointed at code that writes its argument to a file, a forced
+access violation produces the complete report: the filter is reached, `crashreport_build_report`
+finishes, and the text arrives in the §5 format with CRLF line ends. In the retail game the same
+report is built and freed, with no file and no dialog.
 
 ### 6a. The re-entrancy hack
 
@@ -319,6 +336,4 @@ it is called a stub).
 
 ## 9. Open items
 
-| Item | State |
-|---|---|
-| in game | not tested: force a fault (a debugger write to a code page, or a mod) and confirm nothing is written to disk and no dialog appears |
+None.

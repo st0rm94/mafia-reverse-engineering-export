@@ -1,6 +1,6 @@
 # `C_detector` — the script trigger volume
 
-**Created** 2026-08-13 00:24 +0200 · **Modified** 2026-11-08 22:29 +0100
+**Created** 2026-08-13 00:24 +0200 · **Modified** 2026-12-25 19:42 +0100
 
 An invisible volume that runs a script when the player enters it, uses it, or hits it. It is the
 class behind the game's own `detector_*` script vocabulary (§4), an actor with a **second base
@@ -54,18 +54,18 @@ every operand with each displacement in their bytes. The `C_program`-facing func
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x000 | base | H | `detector_ctor` (through `actor_ctor`; vtable, kind `+0x10` = 5), `detector_game_init` (`+0x65` = 1 when the script has no instruction), `detector_set_signal` (`+0x65` = 0), `detector_save_game_load` | the `C_actor` methods; `detector_program_process` (the frame `+0x68`, as `this - 8`) | `+0x65` is the `C_actor` save-exclusion byte (`structs/actor.md` §2): a signalled detector is saved |
-| +0x070 | program | H | `detector_ctor` (through `program_ctor`, sub-vtable `0x0063c0a4`), `detector_game_init` (`program_init`; `program.act_state_owner` `+0xb4` = the detector), `detector_load_data` (the script source), `detector_duplicate_from` | the `C_program` methods of `structs/program.md`; `detector_game_init` (the instruction vector `+0x80` / `+0x84`) | the embedded base |
+| +0x000 | base | H | `detector_ctor` (through `actor_ctor`; vtable, kind `+0x10` = 5), `detector_game_init` (`+0x65` = 1 when the script has no instruction), `detector_set_signal` (`+0x65` = 0), `detector_save_game_load` | the `C_actor` methods; `detector_program_process` (the frame `+0x68`, as `this - 8`), `detector_create_dynb_coll` | `+0x65` is the `C_actor` save-exclusion byte (`structs/actor.md` §2): a signalled detector is saved |
+| +0x070 | program | H | `detector_ctor` (through `program_ctor`, sub-vtable `0x0063c0a4`), `detector_game_init` (`program_init`; `program.act_state_owner` `+0xb4` = the detector), `detector_load_data` (the script source), `detector_duplicate_from` | the `C_program` methods of `structs/program.md`; `detector_game_init` (the instruction vector `+0x80` / `+0x84`), `program_process_command` | the embedded base |
 | +0x0d8 | inrange_mask | H | `detector_init` (= 0), `detector_load_data`, `detector_duplicate_from`, `detector_save_game_load` | `detector_save_data`, `detector_save_game_save`, `detector_program_process` | designer data: the only class field in the scene chunk |
 | +0x0dc | signal | H | `detector_set_signal`, `detector_game_init` (= 0), `detector_save_game_load` | `detector_get_signal`, `detector_save_game_save` | - |
 | +0x0dd | waiting_for_use | H | `detector_create_using_object`, `detector_use`, `detector_game_init` (= 0), `detector_save_game_load` | `detector_use`, `detector_save_game_save`, `detector_save_game_load` | set on load ⇒ `detector_create_using_object` |
 | +0x0de | waiting_for_hit | H | `detector_program_process` (case `0x20`), `detector_hit`, `detector_game_init` (= 0), `detector_save_game_load` | `detector_hit`, `detector_save_game_save`, `detector_save_game_load`, `detector_program_process` | set on load ⇒ `detector_create_colls(0)` |
 | +0x0df | volumes_live | H | `detector_game_init` (= 0), `detector_program_process` (cases `0x154` / `0x155`) | `detector_update`, `detector_hit`, `detector_program_process` | - |
 | +0x0e0 | uo | H | `detector_ctor` (its defaults), `detector_create_using_object` | `detector_create_using_object`, `detector_save_game_save` (the action id `+0x10c`), `using_object_add_object`, `using_object_del_object` (`detector_game_done`; both through its address) | registered in `C_game`'s using-object list |
-| +0x118 | colls | H | `detector_game_init` (= 0), `detector_create_colls`, `detector_erase_colls` | `detector_update`, `detector_create_colls`, `detector_erase_colls` | - |
-| +0x11c | world | H | `detector_game_init` (= 0), `detector_create_colls`, `detector_erase_colls` | `detector_update`, `detector_create_colls`, `detector_erase_colls` | - |
+| +0x118 | colls | H | `detector_game_init` (= 0), `detector_create_colls`, `detector_erase_colls`, `detector_create_dynb_coll` | `detector_update`, `detector_create_colls`, `detector_erase_colls`, `detector_create_dynb_coll` | - |
+| +0x11c | world | H | `detector_game_init` (= 0), `detector_create_colls`, `detector_erase_colls` | `detector_update`, `detector_create_colls`, `detector_erase_colls`, `detector_create_dynb_coll` | - |
 | +0x120 | world_inv | H | `detector_game_init` (= 0), `detector_create_colls`, `detector_erase_colls` | `detector_update`, `detector_create_colls`, `detector_create_dynb_coll`, `detector_erase_colls` | - |
-| +0x124 | coll_count | H | `detector_game_init` (= 0), `detector_create_colls`, `detector_erase_colls` | `detector_update`, `detector_create_colls`, `detector_erase_colls` | - |
+| +0x124 | coll_count | H | `detector_game_init` (= 0), `detector_create_colls`, `detector_erase_colls`, `detector_create_dynb_coll` | `detector_update`, `detector_create_colls`, `detector_erase_colls`, `detector_create_dynb_coll` | - |
 
 The savegame record is `0xc` bytes: version byte 1, the `+0xd8` dword, the `+0xdc` / `+0xdd` /
 `+0xde` bytes and the using-object id at `+0x10c`.
@@ -107,6 +107,26 @@ object's data chunk):
 waits for `flt[0]>1`, and `load mise04-motorest` (`MISE04-MESTO`) waits for `flt[0] = 3`: Tommy,
 Paulie and Sam all inside the radius. `detector_hoboken` and `detector_island` (`MISE04-MESTO`)
 wait for the same three.
+
+**The scene record.** In `scene2.bin` a detector is an object definition of kind 5
+(`structs/mission.md`), and its `0xAE24` data chunk holds the two fields `detector_load_data`
+reads, then the `C_program` record it hands to `program_load_source_code`:
+
+| Chunk offset | Bytes | Content | Read by |
+|---|---|---|---|
+| `+0x00` | 1 | detector version, 1 in every shipped scene; read and not kept | `detector_load_data` |
+| `+0x01` | 4 | `inrange_mask`, stored to `+0xd8` | `detector_load_data` |
+| `+0x05` | 1 | program version, 1 in every shipped scene | `program_load_source_code` |
+| `+0x06` | 4 | name length *n* | `program_load_source_code` |
+| `+0x0a` | *n* | `program_name` (`structs/program.md`), no terminator; empty in every shipped scene | `program_load_source_code` |
+| `+0x0a` + *n* | 4 | source length *m* | `program_load_source_code` |
+| `+0x0e` + *n* | *m* | `source_text`, the script with CRLF line ends, no terminator | `program_load_source_code` |
+
+Each read first checks the bytes left in the chunk; a field the chunk does not hold keeps its
+default (`inrange_mask` = 0 from `detector_init`), and a zero length skips its string. This layout
+parses every kind-5 record of the shipped scenes exactly to the end of its chunk. Example:
+`load mise13-restaurace` (`MISE13-MESTO`) carries mask `0x1` at file offset `0x4886ae` and a
+731-byte script.
 
 ## 3. Method family
 
@@ -329,7 +349,7 @@ only two in the image that tail into `program_process_command`), but it intercep
 ### 7a. Vtable slot 35 = `GetProgram`, for the whole actor family
 
 **Slot 35 is `GetProgram`**: a `C_actor` virtual whose default answer is NULL. The shared stub
-`stub_ret0_cdecl_00477700` (`return 0`) occupies it in **33** sibling vtables; only a class that
+`stub_ret0_args0_00477700` (`return 0`) occupies it in **33** sibling vtables; only a class that
 owns a `C_program` overrides it. The PS2 has exactly three such symbols and they close the set:
 
 | class | PS2 body | its `C_program` base | skew |
@@ -349,7 +369,7 @@ it.
 
 - `structs/program.md` — the `C_program` base.
 - `structs/actor.md` — the `C_actor` base and the slot-35 default.
-- `structs/entity_kind.md` — kind 5.
+- `basic/artifacts/actor_kind.md` — kind 5.
 - `structs/crash_obj.md` — the previous unit.
 - `structs/dog.md` — the next unit, whose head holds this class's thunks.
 - `structs/using_object.md` — the `S_using_object` record.

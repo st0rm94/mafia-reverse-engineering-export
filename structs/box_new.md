@@ -1,6 +1,6 @@
 # `C_box_new` — the physics-base box that replaced `C_box`
 
-**Created** 2026-08-05 17:00 +0200 · **Modified** 2026-11-02 17:43 +0100
+**Created** 2026-08-05 17:00 +0200 · **Modified** 2026-12-25 19:42 +0100
 
 A thin `C_PhThing` subclass: it holds a **six-field descriptor**, decides at mission start whether
 the body behaves as a *box* or as a *wheel*, hands that descriptor to the shared physics base, and
@@ -116,7 +116,8 @@ The translation unit holds no free helper.
 | clear | `S_THING_WHEEL` | `wheel_radius`, `wheel_width`, `mass`, `friction`, `damping` |
 
 Their PC layouts, read from the stack stores in `box_new_game_init` and the loads in
-`physical_object_init_box` / `physical_object_init_wheel`:
+`physical_object_init_box` / `physical_object_init_wheel` (the typedefs are in `structs/physical_object.md`
+§1b / §1c):
 
 | Struct | Offset | Field | Source | Destination in `C_PhThing` |
 |---|---|---|---|---|
@@ -220,7 +221,7 @@ offset, so the difference is a declaration order, not a behaviour.
 
 - `structs/physical_object.md` — `C_PhThing`, where all the dynamics live.
 - `structs/box.md` — `C_box`, the PC-only class this one replaced (kind 9).
-- `structs/entity_kind.md` — the kind enum (`0x23`, `0x20`, `0x25`).
+- `basic/artifacts/actor_kind.md` — the kind enum (`0x23`, `0x20`, `0x25`).
 - `structs/dropout.md` — `S_DROPOUT_BOX`, which extends `S_THING_BOX` (§4).
 
 ## 7. Open items

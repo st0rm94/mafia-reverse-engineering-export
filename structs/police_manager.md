@@ -1,8 +1,8 @@
-# `police_manager` and `pursuit_record` — the player-side police engine
+# `C_police_manager` and `S_pursuit_record` — the player-side police engine
 
-**Created** 2026-07-20 19:59 +0200 · **Modified** 2026-11-08 21:54 +0100
+**Created** 2026-07-20 19:59 +0200 · **Modified** 2026-12-25 17:48 +0100
 
-`police_manager` is the police engine embedded once in the `C_game` singleton at `C_game + 0x2da0` (reached as `*(g_act_mission+0x24)+0x2da0`, `g_act_mission` = `0x0065115c`), not per actor. `pursuit_record` is one heap record per tracked suspect, owned by the manager's record vector. Field names match the rest of the police docs. The squad side is `structs/police-board.md` and `structs/police-action.md`.
+`police_manager` is the police engine embedded once in the `C_game` singleton at `C_game + 0x2da0` (reached as `*(g_act_mission+0x24)+0x2da0`, `g_act_mission` = `0x0065115c`), not per actor. `S_pursuit_record` is one heap record per tracked suspect, owned by the manager's record vector. Field names match the rest of the police docs. The squad side is `structs/police-board.md` and `structs/police-action.md`.
 
 | | |
 |---|---|
@@ -10,10 +10,10 @@
 | PC kind (`+0x10`) | - |
 | PC vtable | - |
 | PC base class | - |
-| PC instance size | `police_manager` `0xb0`, embedded in `C_game`; `pursuit_record` `0x80`, heap |
-| PC constructor | `police_manager_ctor`; `pursuit_record` is built in `police_manager_register_actor` |
+| PC instance size | `police_manager` `0xac`, embedded in `C_game`; `S_pursuit_record` `0x80`, heap |
+| PC constructor | `police_manager_ctor`; `S_pursuit_record` is built in `police_manager_register_actor` |
 | PC translation unit | `[0x005cad40, 0x005d14a0)`, 66 starts; three accessors of the manager live outside it (§3b) |
-| PS2 class | `C_shvestky` (tag `10C_shvestky`), 65 methods; its record `S_shvestky` = `pursuit_record` |
+| PS2 class | `C_shvestky` (tag `10C_shvestky`), 65 methods; its record `S_shvestky` = `S_pursuit_record` |
 
 **Confidence tags:** **[H]** body-read + writer + reader · **[M]** inferred · **[U]** not observed.
 
@@ -22,7 +22,7 @@
 ### 1a. `police_manager`
 
 ```c
-typedef struct police_manager {      // 0xb0 bytes, embedded at C_game + 0x2da0, no vtable
+typedef struct C_police_manager {      // 0xac bytes, embedded at C_game + 0x2da0, no vtable
     /* +0x00 */ uint8_t  enabled; // [H] master switch; every helper returns early when it is 0
     /* +0x04 */ uint32_t tick_acc_inner; // [H] accumulator of the inner tick, ms
     /* +0x08 */ uint32_t tick_period_inner; // [H] inner period, 330 ms; also the step of nine record timers
@@ -39,47 +39,27 @@ typedef struct police_manager {      // 0xb0 bytes, embedded at C_game + 0x2da0,
     /* +0x34 */ uint32_t arrest_text_id; // [H] textdb id the arrest end-screen shows; policemanager_on xx
     /* +0x38 */ uint8_t  busted_cutscene_lock; // [H] 1 while the player is in a capture cutscene (§7)
     /* +0x39 */ uint8_t  vehicle_tier; // [H] backup vehicle-pool selector; policemanager_on yy
-    /* +0x3c */ uint8_t  records_alloc; // [H] allocator byte of the record vector
-    /* +0x40 */ pursuit_record ** records_begin; // [H] one record per tracked suspect
-    /* +0x44 */ pursuit_record ** records_end; // [H] one past the last record
-    /* +0x48 */ pursuit_record ** records_cap; // [H] end of the record vector's storage
-    /* +0x4c */ uint8_t  police_vehicles_alloc; // [H] allocator byte of the vehicle pool
-    /* +0x50 */ S_police_pool_element * police_vehicles_begin; // [H] reserve pool of patrol cars
-    /* +0x54 */ S_police_pool_element * police_vehicles_end; // [H] one past the last element
-    /* +0x58 */ S_police_pool_element * police_vehicles_cap; // [H] end of the pool's storage
-    /* +0x5c */ uint8_t  spike_strips_alloc; // [H] allocator byte of the spike-strip pool
-    /* +0x60 */ S_police_pool_element * spike_strips_begin; // [H] reserve pool of spike strips, barrier.4ds
-    /* +0x64 */ S_police_pool_element * spike_strips_end; // [H] one past the last element
-    /* +0x68 */ S_police_pool_element * spike_strips_cap; // [H] end of the pool's storage
-    /* +0x6c */ uint8_t  foot_cops_alloc; // [H] allocator byte of the foot-cop pool
-    /* +0x70 */ S_police_pool_element * foot_cops_begin; // [H] reserve pool of foot cops
-    /* +0x74 */ S_police_pool_element * foot_cops_end; // [H] one past the last element
-    /* +0x78 */ S_police_pool_element * foot_cops_cap; // [H] end of the pool's storage
-    /* +0x7c */ uint8_t  npc_list_alloc; // [H] allocator byte of the despawn list
-    /* +0x80 */ C_actor ** npc_list_begin; // [H] temporary cars and NPCs to despawn out of range (§6)
-    /* +0x84 */ C_actor ** npc_list_end; // [H] one past the last entry
-    /* +0x88 */ C_actor ** npc_list_cap; // [H] end of the list's storage
-    /* +0x8c */ uint8_t  tracked_police_cars_alloc; // [H] allocator byte of the tracked-car vector
-    /* +0x90 */ C_car   ** tracked_police_cars_begin; // [H] the police cars on the radar; the tick evicts above five
-    /* +0x94 */ C_car   ** tracked_police_cars_end; // [H] one past the last car
-    /* +0x98 */ C_car   ** tracked_police_cars_cap; // [H] end of the vector's storage
-    /* +0x9c */ uint8_t  visibility_cells_alloc; // [H] allocator byte of the visibility cache
-    /* +0xa0 */ uint16_t * visibility_cells_begin; // [H] the visibility-cell indices
-    /* +0xa4 */ uint16_t * visibility_cells_end; // [H] one past the last index
-    /* +0xa8 */ uint16_t * visibility_cells_cap; // [H] end of the cache's storage
-} police_manager;
+    /* +0x3c */ std::vector<S_pursuit_record *> records; // [H] one record per tracked suspect
+    /* +0x4c */ std::vector<S_police_car_slot> police_vehicles; // [H] reserve pool of patrol cars
+    /* +0x5c */ std::vector<S_spike_strip_slot> spike_strips; // [H] reserve pool of spike strips, barrier.i3d
+    /* +0x6c */ std::vector<S_foot_cop_slot> foot_cops; // [H] reserve pool of foot cops
+    /* +0x7c */ std::vector<C_actor *> npc_list; // [H] temporary cars and NPCs to despawn out of range (§6)
+    /* +0x8c */ std::vector<C_car *> tracked_police_cars; // [H] the police cars on the radar; the tick evicts above five
+    /* +0x9c */ std::vector<uint16_t> visibility_cells; // [H] crossings next to a bridge; no red-light test there
+} C_police_manager;
 ```
 
-`+0x3a`, `+0x3b` and `+0xac..+0xaf` have no access: padding.
+`+0x3a` and `+0x3b` have no access: padding. The object ends at `+0xac`: `C_game + 0x2e4c` is
+`C_game`'s own byte `stacks_clear_pending` (`structs/game.md`).
 
-### 1b. `pursuit_record`
+### 1b. `S_pursuit_record`
 
 ```c
-typedef struct pursuit_record {      // 0x80 bytes, operator_new in police_manager_register_actor
-    /* +0x00 */ C_actor * target; // [H] the tracked actor, the match key
+typedef struct S_pursuit_record {      // 0x80 bytes, operator_new in police_manager_register_actor
+    /* +0x00 */ C_human * target; // [H] the tracked suspect, the match key
     /* +0x04 */ C_car   * linked_vehicle; // [H] the car the suspect drives, as actor+0x98
-    /* +0x08 */ uint16_t offense_bits_a; // [H] offence bits, 1 << type id; the short-decay lane
-    /* +0x0a */ uint16_t offense_bits_b; // [H] long-decay mirror of collision bits 0x08, 0x10, 0x20
+    /* +0x08 */ E_offence_bits offense_bits_a; // [H] offence bits, 1 << type id; the short-decay lane (§2g)
+    /* +0x0a */ E_offence_bits offense_bits_b; // [H] long-decay mirror of collision bits 0x08, 0x10, 0x20 (§2g)
     /* +0x0c */ uint32_t car_theft_timer; // [H] car-theft offence window, ms
     /* +0x10 */ uint32_t last_fire_time_ms; // [H] gunfire countdown, ms
     /* +0x14 */ uint16_t on_sidewalk_timer; // [H] time on the sidewalk, ms, clamped at 5000
@@ -89,6 +69,7 @@ typedef struct pursuit_record {      // 0x80 bytes, operator_new in police_manag
     /* +0x24 */ uint32_t running_red_or_sign_damage_timer; // [H] shared decay of the red-light and sign bits
     /* +0x28 */ uint32_t capture_count; // [H] captures of the player; flagged wipes of an NPC record (§2b)
     /* +0x2c */ uint8_t  roadblock_eligible_flag; // [H] the gun-tier roadblock gate
+    /* +0x30 */ uint32_t unread_30; // [U] no access; an aligned dword, so a member, not padding
     /* +0x34 */ float    last_seen_x; // [H] the suspect's world X when last linked or seen
     /* +0x38 */ float    last_seen_z; // [H] the suspect's world Z; the record keeps no Y
     /* +0x3c */ uint16_t police_state; // [H] committed level: 1 fine, 2 handcuffs, 3 gun
@@ -103,28 +84,47 @@ typedef struct pursuit_record {      // 0x80 bytes, operator_new in police_manag
     /* +0x58 */ uint8_t  identity_on_foot_byte; // [H] face-known flag used with no living officer
     /* +0x5c */ uint32_t reinforcement_counter; // [H] backup-wave latch: 0 none, 1 handcuffs, 2 gun
     /* +0x60 */ C_car   * struck_police_car; // [H] the police car hit; the next dispatch takes and clears it
-    /* +0x64 */ uint32_t action_code; // [H] offence display code; the string is 2100 + code
+    /* +0x64 */ E_police_offence action_code; // [H] the last offence, OFFENCE_NONE once handled; its message is the string 2100 + value (§2f)
     /* +0x68 */ uint32_t run_over_count; // [H] pedestrians run over this episode; 6 or more means gun
     /* +0x6c */ uint8_t  severe_impact; // [H] the police-car hit was above 9.7
-    /* +0x70 */ uint8_t  officers_alloc; // [H] allocator byte of the officer vector
-    /* +0x74 */ C_actor ** officers_begin; // [H] the cops chasing this suspect
-    /* +0x78 */ C_actor ** officers_end; // [H] one past the last officer
-    /* +0x7c */ C_actor ** officers_cap; // [H] end of the vector's storage
-} pursuit_record;
+    /* +0x70 */ std::vector<C_actor *> officers; // [H] the cops chasing this suspect
+} S_pursuit_record;
 ```
 
-`+0x2d..+0x33`, `+0x52`, `+0x53`, `+0x59..+0x5b` and `+0x6d..+0x6f` have no access: padding. Offence storage, escalation and strings: `police-system/artifacts/offences.md`.
+`+0x2d..+0x2f`, `+0x52`, `+0x53`, `+0x59..+0x5b` and `+0x6d..+0x6f` have no access: padding. Offence storage, escalation and strings: `police-system/artifacts/offences.md`.
 
-### 1c. `S_police_pool_element`
+### 1c. `S_police_car_slot`
 
-The stride-8 element of the three reserve pools (§6). The object pointer is a `vehicle_controller *`, a `spike_strip *` or an NPC, by pool.
+The stride-8 element of the patrol-car pool `police_vehicles` (§6). `police_manager_apply_state` fills it with cars built by `car_ctor`.
 
 ```c
-typedef struct S_police_pool_element { // 8 bytes, inserted by std_vector8_insert_at
-    /* +0x00 */ void    *object;          // [H] the pooled object
-    /* +0x04 */ uint8_t  available;       // [H] 1 in the pool, 0 handed out
-    /* +0x05 */ uint8_t  model_flag;      // [H] vehicle pool only; see §6
-} S_police_pool_element;
+typedef struct S_police_car_slot {     // 8 bytes, inserted by std_vector8_insert_at
+    /* +0x00 */ C_car   *object;         // [H] the pooled patrol car
+    /* +0x04 */ uint8_t  available;      // [H] 1 in the pool, 0 handed out
+    /* +0x05 */ uint8_t  model_flag;     // [H] 1 for the pursuit models; see §6
+} S_police_car_slot;
+```
+
+### 1d. `S_spike_strip_slot`
+
+The stride-8 element of the spike-strip pool `spike_strips` (§6), filled with `spike_strip_ctor` objects.
+
+```c
+typedef struct S_spike_strip_slot {    // 8 bytes, inserted by std_vector8_insert_at
+    /* +0x00 */ C_spike_strip *object;        // [H] the pooled spike strip (kind 0x1f)
+    /* +0x04 */ uint8_t  available;      // [H] 1 in the pool, 0 handed out
+} S_spike_strip_slot;
+```
+
+### 1e. `S_foot_cop_slot`
+
+The stride-8 element of the officer pool `foot_cops` (§6), filled with `entity_ctor` objects.
+
+```c
+typedef struct S_foot_cop_slot {       // 8 bytes, inserted by std_vector8_insert_at
+    /* +0x00 */ C_entity *object;        // [H] the pooled officer
+    /* +0x04 */ uint8_t  available;      // [H] 1 in the pool, 0 handed out
+} S_foot_cop_slot;
 ```
 
 ## 2. Field evidence
@@ -135,7 +135,7 @@ Confidence: H measured on at least two independent sites, M one site, U no consu
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x0 | enabled | H | `police_manager_apply_state`; `police_manager_game_init` (→0) | `police_manager_is_enabled` (dedicated getter); plus the inline `if (*this == 0) return;` early-out idiom shared by the `police_manager_*` family (§4) | 0 = disabled, 1 = enabled. |
+| +0x0 | enabled | H | `police_manager_apply_state`; `police_manager_game_init` (→0) | `police_manager_is_enabled` (dedicated getter); plus the inline `if (*this == 0) return;` early-out idiom shared by the `police_manager_*` family (§4), `player_start_car_break_in`, `human_shooting` | 0 = disabled, 1 = enabled. |
 | +0x4 | tick_acc_inner | H | `police_manager_ctor` (→0); `police_manager_game_init` (→0); `police_manager_tick` (acc += dt); `police_manager_register_assault_on_police_officer_for_target` and `police_manager_register_assault_on_police_car_for_target` (each adds `period - acc` when positive) | `police_manager_tick` | Inner tick accumulator. The two assault registrars push it so the inner tick fires on the next frame. |
 | +0x8 | tick_period_inner | H | `police_manager_ctor` (200); `police_manager_game_init` (330) | `police_manager_tick` (overflow threshold + per-record timer step) | 330 ms operational; doubles as the decrement step for 9 per-record timers. |
 | +0xc | speed_threshold_fine | H | `police_manager_set_speed_thresholds`; `police_manager_game_init` (17.0f) | `police_manager_tick` (speeding check: `vehicle+0x688 > +0x0C` → speeding bit / fine) | ~17 m/s. Set via `policemanager_setspeed`. |
@@ -143,7 +143,7 @@ Confidence: H measured on at least two independent sites, M one site, U no consu
 | +0x14 | tick_acc_outer | H | `police_manager_ctor` (→0); `police_manager_game_init` (→0); `police_manager_tick` | `police_manager_tick` (first statement, unconditional) | Outer tick accumulator. |
 | +0x18 | tick_period_outer | H | `police_manager_ctor` (200); `police_manager_game_init` (913) | `police_manager_tick` | 913 ms; handler = `police_manager_npc_list_tick`. |
 | +0x1c | tick_acc_visibility | H | `police_manager_ctor` (→0); `police_manager_game_init` (→0); `police_manager_tick` | `police_manager_tick` | Middle tick accumulator (gated; §5). |
-| +0x20 | tick_period_visibility | H | `police_manager_ctor` (200); `police_manager_game_init` (217) | `police_manager_tick` | 217 ms; handler = visibility/LOS refresh. |
+| +0x20 | tick_period_visibility | H | `police_manager_ctor` (200); `police_manager_game_init` (217) | `police_manager_tick` | 217 ms; handler = the red-light detection (§5). |
 | +0x24 | tick_acc_vestigial | M | `police_manager_ctor` (→0); `police_manager_game_init` (→0) | - | Unused pair (§5); no reader (.text scan: no load of the manager's `+0x24` or of `C_game +0x2dc4`). |
 | +0x28 | tick_period_vestigial | M | `police_manager_ctor` (200); `police_manager_game_init` (4013) | - | ~0.25 Hz if it were read; no reader (.text scan: no load of the manager's `+0x28` or of `C_game +0x2dc8`). |
 | +0x2c | unread_2c | U | `police_manager_game_init` (0) | - | the ctor does not touch it; no reader (.text scan: the only `this` accesses are the two stores of `police_manager_game_init`, and `C_game +0x2dcc` has no access) |
@@ -151,64 +151,44 @@ Confidence: H measured on at least two independent sites, M one site, U no consu
 | +0x34 | arrest_text_id | H | `police_manager_apply_state` | `police_manager_tick` | the third argument of `gui_game_over_ctor` at the arrest end-screen, a textdb id |
 | +0x38 | busted_cutscene_lock | H | `police_manager_set_busted_cutscene_lock` (→1 set / →0 clear, in `entity_action_tick` case 0x21 player capture — arrest OR fine); `police_manager_apply_state` (→0 on activate) | `police_manager_target_identity_pending`; `police_manager_tick`; `police_manager_try_dispatch_pursuit_for_target`; `police_manager_record_clear_pursuit_state` | 1 while the player is in a busted cutscene → suppresses the searching HUD icon, identity-pending and pursuit re-dispatch; else 0. §7. |
 | +0x39 | vehicle_tier | H | `police_manager_apply_state` | `police_manager_apply_state` (model-pool select) | Backup-vehicle pool selector. |
-| +0x3c | records_alloc | H | `police_manager_ctor` | - | the ctor copies an empty allocator object; it carries no value |
-| +0x40 | records_begin | H | `police_manager_register_actor` | the `police_manager_*_for_target` record-lookup family (§4; enumerated in the function registry) | `std::vector<pursuit_record*>`. |
-| +0x44 | records_end | H | `police_manager_register_actor` | the `police_manager_*_for_target` record-lookup family (§4; enumerated in the function registry) | `std::vector<pursuit_record*>`. |
-| +0x48 | records_cap | H | `police_manager_register_actor` | the `police_manager_*_for_target` record-lookup family (§4; enumerated in the function registry) | `std::vector<pursuit_record*>`. |
-| +0x4c | police_vehicles_alloc | H | `police_manager_ctor` | - | the ctor copies an empty allocator object; it carries no value |
-| +0x50 | police_vehicles_begin | H | `std_vector8_insert_at` (via `police_manager_apply_state`); `police_manager_dtor` (free) | `police_manager_apply_state`; `police_manager_deploy_vehicle_from_pool`; `police_manager_vehicle_pool_pop_random` | Stride-8 element `{vehicle_controller *, available +4, model flag +5}` (§6). |
-| +0x54 | police_vehicles_end | H | `std_vector8_insert_at` (via `police_manager_apply_state`); `police_manager_dtor` (free) | `police_manager_apply_state`; `police_manager_deploy_vehicle_from_pool`; `police_manager_vehicle_pool_pop_random` | Stride-8 element `{vehicle_controller *, available +4, model flag +5}` (§6). |
-| +0x58 | police_vehicles_cap | H | `std_vector8_insert_at` (via `police_manager_apply_state`); `police_manager_dtor` (free) | `police_manager_apply_state`; `police_manager_deploy_vehicle_from_pool`; `police_manager_vehicle_pool_pop_random` | Stride-8 element `{vehicle_controller *, available +4, model flag +5}` (§6). |
-| +0x5c | spike_strips_alloc | H | `police_manager_ctor` | - | the ctor copies an empty allocator object; it carries no value |
-| +0x60 | spike_strips_begin | H | `std_vector8_insert_at` (via `police_manager_apply_state`); `police_manager_dtor` | `police_manager_apply_state`; `police_manager_deploy_temp_spike_strip`; `police_manager_spike_strip_pool_pop` | Stride-8 element `{spike_strip *, available +4}` (§6). spike_strip = PS2 `C_irenka` (kind 0x1f). |
-| +0x64 | spike_strips_end | H | `std_vector8_insert_at` (via `police_manager_apply_state`); `police_manager_dtor` | `police_manager_apply_state`; `police_manager_deploy_temp_spike_strip`; `police_manager_spike_strip_pool_pop` | Stride-8 element `{spike_strip *, available +4}` (§6). spike_strip = PS2 `C_irenka` (kind 0x1f). |
-| +0x68 | spike_strips_cap | H | `std_vector8_insert_at` (via `police_manager_apply_state`); `police_manager_dtor` | `police_manager_apply_state`; `police_manager_deploy_temp_spike_strip`; `police_manager_spike_strip_pool_pop` | Stride-8 element `{spike_strip *, available +4}` (§6). spike_strip = PS2 `C_irenka` (kind 0x1f). |
-| +0x6c | foot_cops_alloc | H | `police_manager_ctor` | - | the ctor copies an empty allocator object; it carries no value |
-| +0x70 | foot_cops_begin | H | `std_vector8_insert_at` (via `police_manager_apply_state`); `police_manager_dtor` | `police_manager_apply_state`; `police_manager_deploy_npc_from_pool`; `police_manager_officer_pool_pop_random` | Stride-8 element `{npc *, available +4}` (§6). **Not** cleared by `police_manager_game_init`. |
-| +0x74 | foot_cops_end | H | `std_vector8_insert_at` (via `police_manager_apply_state`); `police_manager_dtor` | `police_manager_apply_state`; `police_manager_deploy_npc_from_pool`; `police_manager_officer_pool_pop_random` | Stride-8 element `{npc *, available +4}` (§6). **Not** cleared by `police_manager_game_init`. |
-| +0x78 | foot_cops_cap | H | `std_vector8_insert_at` (via `police_manager_apply_state`); `police_manager_dtor` | `police_manager_apply_state`; `police_manager_deploy_npc_from_pool`; `police_manager_officer_pool_pop_random` | Stride-8 element `{npc *, available +4}` (§6). **Not** cleared by `police_manager_game_init`. |
-| +0x7c | npc_list_alloc | H | `police_manager_ctor` | - | the ctor copies an empty allocator object; it carries no value |
-| +0x80 | npc_list_begin | H | `police_manager_npc_list_push`; `police_manager_npc_list_erase`; `police_manager_game_init` (clear) | `police_manager_npc_list_push`; `police_manager_npc_list_erase`; `police_manager_npc_list_tick` | `std::vector<actor*>` of cars (kind 4) and `C_entity` NPCs (kind `0x1b`); elements non-owning. §6. |
-| +0x84 | npc_list_end | H | `police_manager_npc_list_push`; `police_manager_npc_list_erase`; `police_manager_game_init` (clear) | `police_manager_npc_list_push`; `police_manager_npc_list_erase`; `police_manager_npc_list_tick` | `std::vector<actor*>` of cars (kind 4) and `C_entity` NPCs (kind `0x1b`); elements non-owning. §6. |
-| +0x88 | npc_list_cap | H | `police_manager_npc_list_push`; `police_manager_npc_list_erase`; `police_manager_game_init` (clear) | `police_manager_npc_list_push`; `police_manager_npc_list_erase`; `police_manager_npc_list_tick` | `std::vector<actor*>` of cars (kind 4) and `C_entity` NPCs (kind `0x1b`); elements non-owning. §6. |
-| +0x8c | tracked_police_cars_alloc | H | `police_manager_ctor` | - | the ctor copies an empty allocator object; it carries no value |
-| +0x90 | tracked_police_cars_begin | H | `police_manager_add_tracked_police_car`; `police_manager_dtor` | `police_manager_apply_state`, `police_manager_game_done`, `police_manager_dtor`, `police_manager_tick` | `police_manager_game_done` walks it calling `hud_radar_remove_car` + `game_remove_temporary_actor`; `police_manager_tick` does the same to the oldest while more than five remain. §12d |
-| +0x94 | tracked_police_cars_end | H | `police_manager_add_tracked_police_car`, `police_manager_dtor`, `police_manager_tick` | `police_manager_apply_state`, `police_manager_game_done`, `police_manager_dtor`, `police_manager_tick` | - |
-| +0x98 | tracked_police_cars_cap | H | `police_manager_add_tracked_police_car`; `police_manager_dtor` | `police_manager_apply_state`; `police_manager_game_done`; `police_manager_dtor` | The manager's **tracked police cars**: `police_manager_game_done` walks it calling `hud_radar_remove_car` + `game_remove_temporary_actor` on each entry. §12d. |
-| +0x9c | visibility_cells_alloc | H | `police_manager_ctor` | - | the ctor copies an empty allocator object; it carries no value |
-| +0xa0 | visibility_cells_begin | H | `police_manager_apply_state` + `police_manager_tick` visibility refresh (via `std_vector2_insert_at`); `police_manager_dtor` | `police_manager_apply_state`; `police_manager_tick` visibility refresh; `police_manager_dtor` | `std::vector<uint16_t>` (stride-2) — visibility-cell indices. |
-| +0xa4 | visibility_cells_end | H | `police_manager_apply_state` + `police_manager_tick` visibility refresh (via `std_vector2_insert_at`); `police_manager_dtor` | `police_manager_apply_state`; `police_manager_tick` visibility refresh; `police_manager_dtor` | `std::vector<uint16_t>` (stride-2) — visibility-cell indices. |
-| +0xa8 | visibility_cells_cap | H | `police_manager_apply_state` + `police_manager_tick` visibility refresh (via `std_vector2_insert_at`); `police_manager_dtor` | `police_manager_apply_state`; `police_manager_tick` visibility refresh; `police_manager_dtor` | `std::vector<uint16_t>` (stride-2) — visibility-cell indices. |
+| +0x3c | records | H | `police_manager_ctor` (the allocator byte), `police_manager_register_actor`, `police_manager_dtor`, `police_manager_game_init` | the `police_manager_*_for_target` record-lookup family (§4; enumerated in the function registry) | `std::vector<S_pursuit_record *>`: the allocator byte `+0x3c` and begin / end / cap `+0x40..+0x48`; the allocator byte carries no value, the ctor copies an empty allocator object |
+| +0x4c | police_vehicles | H | `police_manager_ctor` (the allocator byte); `std_vector8_insert_at` (via `police_manager_apply_state`); `police_manager_dtor` (free), `police_manager_game_done`, `police_manager_game_init` | `police_manager_apply_state`; `police_manager_deploy_vehicle_from_pool`; `police_manager_vehicle_pool_pop_random` | the allocator byte `+0x4c` (no value) and begin / end / cap `+0x50..+0x58`; stride-8 element `S_police_car_slot` (§1c, §6). |
+| +0x5c | spike_strips | H | `police_manager_ctor` (the allocator byte); `std_vector8_insert_at` (via `police_manager_apply_state`); `police_manager_dtor`, `police_manager_game_done`, `police_manager_game_init` | `police_manager_apply_state`; `police_manager_deploy_temp_spike_strip`; `police_manager_spike_strip_pool_pop` | the allocator byte `+0x5c` (no value) and begin / end / cap `+0x60..+0x68`; stride-8 element `S_spike_strip_slot` (§1d, §6); the object is a `C_spike_strip`, kind 0x1f. |
+| +0x6c | foot_cops | H | `police_manager_ctor` (the allocator byte); `std_vector8_insert_at` (via `police_manager_apply_state`); `police_manager_dtor`, `police_manager_game_done` | `police_manager_apply_state`; `police_manager_deploy_npc_from_pool`; `police_manager_officer_pool_pop_random` | the allocator byte `+0x6c` (no value) and begin / end / cap `+0x70..+0x78`; stride-8 element `S_foot_cop_slot` (§1e, §6). **Not** cleared by `police_manager_game_init`. |
+| +0x7c | npc_list | H | `police_manager_ctor` (the allocator byte); `police_manager_npc_list_push`; `police_manager_npc_list_erase`; `police_manager_game_init` (clear), `police_manager_dtor`, `police_manager_npc_list_tick` | `police_manager_npc_list_push`; `police_manager_npc_list_erase`; `police_manager_npc_list_tick` | the allocator byte `+0x7c` (no value) and begin / end / cap `+0x80..+0x88`, the cap read only by the push; cars (kind 4) and `C_entity` NPCs (kind `0x1b`); elements non-owning. §6. |
+| +0x8c | tracked_police_cars | H | `police_manager_ctor` (the allocator byte); `police_manager_add_tracked_police_car`, `police_manager_dtor`, `police_manager_tick`, `police_manager_apply_state` | `police_manager_apply_state`, `police_manager_game_done`, `police_manager_dtor`, `police_manager_tick` | the allocator byte `+0x8c` (no value) and begin / end / cap `+0x90..+0x98`; `police_manager_game_done` walks it calling `hud_radar_remove_car` + `game_remove_temporary_actor`; `police_manager_tick` does the same to the oldest while more than five remain. §12d |
+| +0x9c | visibility_cells | H | `police_manager_ctor` (the allocator byte); `police_manager_apply_state` (cleared, then one `std_vector2_insert_at` per bridge actor); `police_manager_dtor` | `police_manager_tick` red-light detection (`std_vector2_size` and a scan); `police_manager_dtor` | the allocator byte `+0x9c` (no value) and begin / end / cap `+0xa0..+0xa8`, stride 2. For every actor of kind `C_bridge` `police_manager_apply_state` stores the nearer of the two crossings of the bridge's nearest road node; the red-light test skips a stop line whose crossing is in the list, so a red light at a bridge crossing is no offence. |
 
-### 2b. `pursuit_record`
+### 2b. `S_pursuit_record`
 
 The record set is closed: no `police_manager_*` function hands a record pointer outside the class and every getter returns a field value, so the readers and writers below are those of the 68 bodies of §3, read whole.
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x0 | target | H | `police_manager_register_actor` | the `police_manager_*_for_target` family's find-loop (`*(int*)record == target`; §1, enumerated in the function registry) | Match key. |
+| +0x0 | target | H | `police_manager_register_actor` | the `police_manager_*_for_target` family's find-loop (`*(int*)record == target`; §1, enumerated in the function registry), `police_manager_is_wanted_substate_active_for_target`, `police_manager_record_raise_police_state`, `police_manager_record_begin_wanted_substate`, `police_manager_tick` (address), `police_manager_spawn_patrol_car_reinforcements_at_radius`, `police_manager_try_dispatch_pursuit_for_target` | Match key. `C_human *`: `police_manager_tick` and `police_manager_register_assault_on_police_officer_for_target` read the suspect's `+0x98`, the `C_human` vehicle link (`structs/human.md`), with no kind check |
 | +0x4 | linked_vehicle | H | `police_manager_register_actor` (if `actor+0x98` is type 4); `police_manager_link_target_to_vehicle` (car or 0; also sets or clears car `+0x2035`) | `police_manager_register_collision_offence_for_target` and `police_manager_register_sidewalk_offence_for_target` (match key); `police_manager_tick` (speed `+0x688`, the red-light block's frame `+0x68`, heading `+0x1f7c..+0x1f84`, the sidewalk byte `+0x20b0`, the police-car waiver `+0x1ff2`) | The car the suspect drives; pos captured at +0x34/+0x38. |
-| +0x8 | offense_bits_a | H | `police_manager_register_collision_offence_for_target` (0x08/0x10/0x20); `police_manager_register_gunfire_offence_for_target` (0x02); `police_manager_register_violence_offence_for_target` (0x200); `police_manager_register_assault_on_police_officer_for_target` (0x2000); `police_manager_register_assault_on_police_car_for_target` (0x8000); `police_manager_escalate_handcuffs_with_optional_wanted` (0x4000); `police_manager_register_traffic_sign_offence_for_target` (0x1000); `police_manager_set_car_theft_offence_for_target` (0x800); `police_manager_register_sidewalk_offence_for_target` (0x40); `police_manager_tick` (live 0x01 weapon / 0x04 speeding) | `police_manager_get_offense_bits_for_target` | Short-decay lane. `bit = 1<<offence type id`. Full per-bit setter map: `police-system/artifacts/offences.md` §2a. |
-| +0xa | offense_bits_b | H | `police_manager_register_collision_offence_for_target` (lockstep with bits_a) | `police_manager_get_offense_bits_for_target` (OR with bits_a) | Long-decay (~20 s) collision mirror. `police-system/artifacts/offences.md` §3. |
+| +0x8 | offense_bits_a | H | `police_manager_register_collision_offence_for_target` (0x08/0x10/0x20); `police_manager_register_gunfire_offence_for_target` (0x02); `police_manager_register_violence_offence_for_target` (0x200); `police_manager_register_assault_on_police_officer_for_target` (0x2000); `police_manager_register_assault_on_police_car_for_target` (0x8000); `police_manager_escalate_handcuffs_with_optional_wanted` (0x4000); `police_manager_register_traffic_sign_offence_for_target` (0x1000); `police_manager_set_car_theft_offence_for_target` (0x800); `police_manager_register_sidewalk_offence_for_target` (0x40); `police_manager_tick` (live 0x01 weapon / 0x04 speeding); `police_manager_register_actor`, `police_manager_try_dispatch_pursuit_for_target` | `police_manager_get_offense_bits_for_target`, `police_manager_try_dispatch_pursuit_for_target` (address) | Short-decay lane. `bit = 1<<offence type id`. Full per-bit setter map: `police-system/artifacts/offences.md` §2.1. |
+| +0xa | offense_bits_b | H | `police_manager_register_collision_offence_for_target` (lockstep with bits_a); `police_manager_register_actor` | `police_manager_get_offense_bits_for_target` (OR with bits_a) | Long-decay (~20 s) collision mirror. `police-system/artifacts/offences.md` §3. |
 | +0xc | car_theft_timer | H | `police_manager_set_car_theft_offence_for_target` (5000/0); `police_manager_register_actor` (0); `police_manager_record_clear_pursuit_state` (0); `police_manager_tick` (countdown) | `police_manager_tick` (counts it down, clears bit 11 at 0) | Car-theft window. |
 | +0x10 | last_fire_time_ms | H | `police_manager_register_actor` (0); `police_manager_register_gunfire_offence_for_target` (+5000, clamp 60000); `police_manager_tick` (minus `+0x08` per inner tick, floor 0) | `police_manager_get_firetime_for_target` | Countdown in ms; 0 = no gunfire window. |
-| +0x14 | on_sidewalk_timer | H | `police_manager_register_actor` (0); `police_manager_register_sidewalk_offence_for_target`; `police_manager_tick` (grows on surface, clamp 5000) | `police_manager_tick` (sidewalk fine gate) | Tied to bit 0x40. `police-system/artifacts/offences.md` §2a/§8. |
+| +0x14 | on_sidewalk_timer | H | `police_manager_register_actor` (0); `police_manager_register_sidewalk_offence_for_target`; `police_manager_tick` (grows on surface, clamp 5000) | `police_manager_tick` (sidewalk fine gate) | Tied to bit 0x40. `police-system/artifacts/offences.md` §2.1/§8. |
 | +0x18 | collision_short_timer | H | `police_manager_register_collision_offence_for_target` (max of the arm's window, clamp 4000); `police_manager_register_actor` (0); `police_manager_record_clear_pursuit_state` (0); `police_manager_tick` (countdown; 2000 cap while draining; 0 when dormant) | `police_manager_tick` (clears bits `0x38` at 0); `police_manager_register_collision_offence_for_target` (its max test) | ~4 s collision window. |
 | +0x1c | last_crash_time_ms | H | `police_manager_register_actor` (0); `police_manager_register_collision_offence_for_target` (clamp 20000); `police_manager_tick` (minus `+0x08` per inner tick, floor 0) | `police_manager_get_crashtime_for_target`; `police_manager_tick` | ~20 s long collision window; a countdown in ms. |
 | +0x20 | violence_event_timer | H | `police_manager_register_violence_offence_for_target` (+5000, no clamp); `police_manager_register_actor` (0); `police_manager_record_clear_pursuit_state` (0); `police_manager_tick` (countdown, 2000 cap) | `police_manager_tick` (clears bit 9 on expiry) | Accumulates. |
 | +0x24 | running_red_or_sign_damage_timer | H | `police_manager_register_traffic_sign_offence_for_target` (+4000, clamp 20000); `police_manager_tick` red-light block (+4000, clamp 10000); `police_manager_register_actor` (0); `police_manager_record_clear_pursuit_state` (0) | `police_manager_tick` (clears bits 10 + 12 together) | Shared decay for red-light + sign bits. |
 | +0x28 | capture_count | H | `police_manager_record_clear_pursuit_state` (`inc [esi+0x28]` at `0x005d0a91`, when its flag is set and the record is not the player's or `busted_cutscene_lock` is set); `police_manager_register_actor` (0) | `police_manager_get_capture_count` (`0x005ce6d7`; callers `human_notify_callback` animation events `0x5f` / `0x60` / `0x61`, which pick a `human_new_scream` line by the value 1 / 2 / 3 on the player's record); `police_manager_tick` (`cmp [eax+0x28],3` at `0x005cc493`: a pending fine becomes handcuffs above 2) | `entity_action_tick` case `0x21` (player capture, arrest or fine) calls `police_manager_set_busted_cutscene_lock(1)` and then `police_manager_record_clear_pursuit_state(player, 1)`, so the player's record counts every capture; a non-player record counts every flagged wipe (the tick's bar-drain clear). |
-| +0x2c | roadblock_eligible_flag | H | `police_manager_enable_roadblock_flag_for_target` (1 when substate + state ≥ gun); `police_manager_record_clear_pursuit_state` (→0) | `police_manager_tick` (per-cell roadblock scan, sole reader) | Functional roadblock-eligibility gate. |
+| +0x2c | roadblock_eligible_flag | H | `police_manager_enable_roadblock_flag_for_target` (1 when substate + state ≥ gun); `police_manager_record_clear_pursuit_state` (→0); `police_manager_register_actor` | `police_manager_tick` (per-cell roadblock scan, sole reader) | Functional roadblock-eligibility gate. |
+| +0x30 | unread_30 | U | - | - | no access in the closed record set; alignment after the byte `+0x2c` explains only `+0x2d..+0x2f`, and `last_seen_x` sits at `+0x34`, so the dword is a member the shipped code never uses |
 | +0x34 | last_seen_x | H | `police_manager_link_target_to_vehicle`, `police_manager_tick` | - | the first component of the position vector; no reader (closed record set) |
 | +0x38 | last_seen_z | H | `police_manager_link_target_to_vehicle`, `police_manager_tick` | - | the third component of the position vector, so the Z; `police_manager_tick` stores both at its last-seen tail; no reader (closed record set) |
-| +0x3c | police_state | H | `police_manager_record_raise_police_state` (loud raisers); `police_manager_tick` (commit from +0x3e) | `police_manager_get_committed_police_state`; `police_manager_enable_roadblock_flag_for_target`; `police_manager_try_dispatch_pursuit_for_target` (radius select) | Committed icon level. Distinct from the wanted substate. |
+| +0x3c | police_state | H | `police_manager_record_raise_police_state` (loud raisers); `police_manager_tick` (commit from +0x3e) | `police_manager_get_committed_police_state`; `police_manager_enable_roadblock_flag_for_target`; `police_manager_try_dispatch_pursuit_for_target` (radius select), `police_manager_record_begin_wanted_substate` | Committed icon level. Distinct from the wanted substate. |
 | +0x3e | police_state_pending | H | `police_manager_register_collision_offence_for_target`, `police_manager_register_gunfire_offence_for_target`, `police_manager_register_violence_offence_for_target`, `police_manager_register_traffic_sign_offence_for_target` (1/2/3, escalate-only); `police_manager_tick` escalation walk (then zeroed each pass) | `police_manager_tick` (commit + dispatch level); `police_manager_register_collision_offence_for_target` (escalate guard) | Re-derived from current offence bits each inner tick. |
-| +0x40 | collision_episode_timer | H | `police_manager_register_actor` (-1); `police_manager_register_collision_offence_for_target` (5000 on first hit) | `police_manager_register_collision_offence_for_target` (`<0` first-vs-repeat); `police_manager_tick` (countdown) | ~5 s collision grouping window. |
+| +0x40 | collision_episode_timer | H | `police_manager_register_actor` (-1); `police_manager_register_collision_offence_for_target` (5000 on first hit), `police_manager_tick` | `police_manager_register_collision_offence_for_target` (`<0` first-vs-repeat); `police_manager_tick` (countdown) | ~5 s collision grouping window. |
 | +0x44 | wanted_bar_remaining | H | `police_manager_register_actor` (-1); `police_manager_record_begin_wanted_substate`; `police_manager_tick` (= max / refill / drain) | `police_manager_tick` (bar numerator) | Drains while unseen; `<0` ⇒ clear. |
 | +0x48 | wanted_bar_max | H | `police_manager_record_begin_wanted_substate`; `police_manager_tick` | `police_manager_tick` (bar denominator) | State-keyed 20000/40000/60000. |
 | +0x4c | collision_episode_count | M | `police_manager_register_collision_offence_for_target` (1 on the first hit of an episode, +1 after); `police_manager_tick` (→0 when `+0x40` closes); `police_manager_register_actor` (0); `police_manager_record_clear_pursuit_state` (0) | - | No reader outside its own increment (closed record set). |
-| +0x50 | wanted_substate_flag | H | `police_manager_register_actor` (0); `police_manager_record_begin_wanted_substate`; `police_manager_escalate_handcuffs_with_optional_wanted` | `police_manager_is_wanted_substate_active_for_target`; `police_manager_tick` (bar + HUD wrap); `police_manager_enable_roadblock_flag_for_target` | "All cops alerted." Not the icon level (+0x3c). |
-| +0x51 | identity_pending | H | `police_manager_register_actor` (0); `police_manager_tick` (identity recompute, four store sites, §8); `police_manager_record_clear_pursuit_state` (0) | `police_manager_target_identity_pending`; `police_manager_tick` (searching override); `police_manager_try_dispatch_pursuit_for_target` | 1 = UNKNOWN/searching, 0 = KNOWN. The writer set is closed: a byte-store census of the whole binary finds exactly these six stores on a `pursuit_record`. |
+| +0x50 | wanted_substate_flag | H | `police_manager_register_actor` (0); `police_manager_record_begin_wanted_substate`; `police_manager_escalate_handcuffs_with_optional_wanted` | `police_manager_is_wanted_substate_active_for_target`; `police_manager_tick` (bar + HUD wrap); `police_manager_enable_roadblock_flag_for_target`, `police_manager_try_dispatch_pursuit_for_target` | "All cops alerted." Not the icon level (+0x3c). |
+| +0x51 | identity_pending | H | `police_manager_register_actor` (0); `police_manager_tick` (identity recompute, four store sites, §8); `police_manager_record_clear_pursuit_state` (0) | `police_manager_target_identity_pending`; `police_manager_tick` (searching override); `police_manager_try_dispatch_pursuit_for_target` | 1 = UNKNOWN/searching, 0 = KNOWN. The writer set is closed: a byte-store census of the whole binary finds exactly these six stores on a `S_pursuit_record`. |
 | +0x54 | identity_tracked_vehicle | H | `police_manager_record_set_tracked_vehicle_for_target` (= squad `police_action+0x64`, handed back when a squad ends: `police_board_end_pursuit`, `police_action_disband` with-car path) | `police_manager_tick` (in-car identity recompute) | Written only when the target's current vehicle differs from the stored `+0x54`. §8. `police_manager_register_actor` initialises neither `+0x54` nor `+0x58` (nor `+0x34`, `+0x38`, `+0x48`, `+0x60`, `+0x64`, `+0x6c`). |
 | +0x58 | identity_on_foot_byte | H | `police_manager_record_set_tracked_vehicle_for_target` (= squad `police_action+0x68`, 0 or 1, same guard and callers as `+0x54`) | `police_manager_tick` (on-foot identity recompute) | Face-known flag used while no living officer is assigned. §8. |
 | +0x5c | reinforcement_counter | H | `police_manager_register_actor` (0); `police_manager_tick` (1 at handcuffs+wanted, 2 at gun+wanted) | `police_manager_tick` (`<1`/`<2` spawn gates) | Backup-wave latch; gates `police_manager_spawn_patrol_car_reinforcements_at_radius`. |
@@ -216,18 +196,70 @@ The record set is closed: no `police_manager_*` function hands a record pointer 
 | +0x64 | action_code | H | `police_manager_register_gunfire_offence_for_target` (1); `police_manager_register_violence_offence_for_target` (5); `police_manager_register_traffic_sign_offence_for_target` (8); `police_manager_register_collision_offence_for_target` (3); `police_manager_tick` escalation (0/2/4/6/7/9/10) | `police_manager_try_dispatch_pursuit_for_target` (string = 2100+code) | `police-system/artifacts/offences.md` §5.2. |
 | +0x68 | run_over_count | H | `police_manager_increase_run_over_count_for_target` (+1 per NPC struck); `police_manager_register_actor` (0); `police_manager_record_clear_pursuit_state` (reset) | `police_manager_register_collision_offence_for_target` (`<6` gate) | `>=6` ⇒ straight to gun. |
 | +0x6c | severe_impact | H | `police_manager_register_assault_on_police_car_for_target` | `police_manager_tick` | `9.7 < impact`; hits under 2.8 do not reach the store |
-| +0x70 | officers_alloc | H | `police_manager_register_actor` | - | The allocator byte that opens the officers `std::vector` `{+0x70 allocator, +0x74 begin, +0x78 end, +0x7c cap}`; the constructor copies an empty allocator object into it, which is why the decompiler shows an arbitrary byte (the low byte of the target pointer). It carries no value. |
-| +0x74 | officers_begin | H | `police_manager_register_actor` (0); `police_manager_record_add_officer` (from `police_manager_try_dispatch_pursuit_for_target`, `police_manager_spawn_patrol_car_reinforcements_at_radius`, `police_manager_add_officer_to_target`); `police_manager_record_delete_officer` (via `police_manager_remove_officer_from_all_records`); `police_manager_tick` (prune of death-latched officers) | `police_manager_count_officers_for_target`; `police_manager_count_officers_alive_for_target`; `police_manager_tick` (officer-count gate, via `vec_count_stride_0x4`) | `std::vector<officer*>` of cops assigned to this target; cap inferred. A living cop leaves it only when it dies or is released (`+0xf48` bit 3) and culled by `police_manager_npc_list_tick`. |
-| +0x78 | officers_end | H | `police_manager_register_actor` (0); `police_manager_record_add_officer` (from `police_manager_try_dispatch_pursuit_for_target`, `police_manager_spawn_patrol_car_reinforcements_at_radius`, `police_manager_add_officer_to_target`); `police_manager_record_delete_officer` (via `police_manager_remove_officer_from_all_records`); `police_manager_tick` (prune of death-latched officers) | `police_manager_count_officers_for_target`; `police_manager_count_officers_alive_for_target`; `police_manager_tick` (officer-count gate, via `vec_count_stride_0x4`) | `std::vector<officer*>` of cops assigned to this target; cap inferred. A living cop leaves it only when it dies or is released (`+0xf48` bit 3) and culled by `police_manager_npc_list_tick`. |
-| +0x7c | officers_cap | H | `police_manager_register_actor` (0); `police_manager_record_add_officer` (from `police_manager_try_dispatch_pursuit_for_target`, `police_manager_spawn_patrol_car_reinforcements_at_radius`, `police_manager_add_officer_to_target`); `police_manager_record_delete_officer` (via `police_manager_remove_officer_from_all_records`); `police_manager_tick` (prune of death-latched officers) | `police_manager_count_officers_for_target`; `police_manager_count_officers_alive_for_target`; `police_manager_tick` (officer-count gate, via `vec_count_stride_0x4`) | `std::vector<officer*>` of cops assigned to this target; cap inferred. A living cop leaves it only when it dies or is released (`+0xf48` bit 3) and culled by `police_manager_npc_list_tick`. |
-
-### 2c. `S_police_pool_element`
+| +0x70 | officers | H | `police_manager_register_actor` (the allocator byte; begin, end, cap 0); `police_manager_record_add_officer` (from `police_manager_try_dispatch_pursuit_for_target`, `police_manager_spawn_patrol_car_reinforcements_at_radius`, `police_manager_add_officer_to_target`); `police_manager_record_delete_officer` (via `police_manager_remove_officer_from_all_records`); `police_manager_tick` (prune of death-latched officers), `police_manager_record_free_officers` | `police_manager_count_officers_for_target`; `police_manager_count_officers_alive_for_target`; `police_manager_tick` (officer-count gate, via `vec_count_stride_0x4`), `police_manager_record_raise_police_state` | the allocator byte `+0x70` and begin / end / cap `+0x74..+0x7c`; the allocator byte carries no value: the constructor copies an empty allocator object into it, which is why the decompiler shows an arbitrary byte (the low byte of the target pointer). `std::vector<officer*>` of cops assigned to this target; cap inferred. A living cop leaves it only when it dies or is released (`+0xf48` bit 3) and culled by `police_manager_npc_list_tick`. |
+### 2c. `S_police_car_slot`
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x0 | object | H | `police_manager_apply_state` | `police_manager_vehicle_pool_pop_random`, `police_manager_spike_strip_pool_pop`, `police_manager_officer_pool_pop_random`, `police_manager_acquire_from_pool_by_name` | - |
-| +0x4 | available | H | `police_manager_apply_state`, the three pops, `police_manager_free_temp_car`, `police_manager_free_temp_spike_strip`, `police_manager_free_temp_enemy` | the three pops, `police_manager_get_free_officers_count` | - |
+| +0x0 | object | H | `police_manager_apply_state` | `police_manager_vehicle_pool_pop_random`, `police_manager_acquire_from_pool_by_name`, `police_manager_free_temp_car`, `police_manager_rename_police_car`, `police_manager_game_done` | a `car_ctor` object |
+| +0x4 | available | H | `police_manager_apply_state`, `police_manager_vehicle_pool_pop_random`, `police_manager_acquire_from_pool_by_name`, `police_manager_free_temp_car` | `police_manager_vehicle_pool_pop_random`, `police_manager_acquire_from_pool_by_name`, `police_manager_free_temp_car`, `police_manager_game_done` | - |
 | +0x5 | model_flag | H | `police_manager_apply_state` | `police_manager_vehicle_pool_pop_random` | read only with a non-zero argument, and the one caller passes 0 |
+
+### 2d. `S_spike_strip_slot`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x0 | object | H | `police_manager_apply_state` | `police_manager_spike_strip_pool_pop`, `police_manager_free_temp_spike_strip`, `police_manager_game_done` | a `spike_strip_ctor` object |
+| +0x4 | available | H | `police_manager_apply_state`, `police_manager_spike_strip_pool_pop`, `police_manager_free_temp_spike_strip` | `police_manager_spike_strip_pool_pop`, `police_manager_free_temp_spike_strip`, `police_manager_game_done` | - |
+
+### 2e. `S_foot_cop_slot`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x0 | object | H | `police_manager_apply_state` | `police_manager_officer_pool_pop_random`, `police_manager_free_temp_enemy`, `police_manager_game_done` | an `entity_ctor` object |
+| +0x4 | available | H | `police_manager_apply_state`, `police_manager_officer_pool_pop_random`, `police_manager_free_temp_enemy` | `police_manager_officer_pool_pop_random`, `police_manager_get_free_officers_count`, `police_manager_free_temp_enemy`, `police_manager_game_done` | - |
+
+### 2f. `E_police_offence` — the values of `action_code` (`+0x64`)
+
+A 4-byte signed enum; the value names are this project's. The value is not the `action_code` of the use-object records. When officers on foot join, the player reads the string
+2100 + value; when a patrol car is sent, 2150 + value. `police_manager_try_dispatch_pursuit_for_target` prints both and stores `OFFENCE_NONE` at its end.
+
+| Value | Name | String 2100 + value | Writer(s) |
+|---|---|---|---|
+| -1 | `OFFENCE_NONE` | - | `police_manager_try_dispatch_pursuit_for_target` |
+| 0 | `OFFENCE_WEAPON_SEEN` | Weapon seen! | `police_manager_tick` |
+| 1 | `OFFENCE_SHOTS_FIRED` | Shots fired! | `police_manager_register_gunfire_offence_for_target` |
+| 2 | `OFFENCE_SPEEDING` | Speeding! | `police_manager_tick` |
+| 3 | `OFFENCE_CRASH` | Crash! | `police_manager_register_collision_offence_for_target` |
+| 4 | `OFFENCE_SIDEWALK` | Driving on sidewalk! | `police_manager_tick` |
+| 5 | `OFFENCE_VIOLENCE` | Violence seen! | `police_manager_register_violence_offence_for_target` |
+| 6 | `OFFENCE_RED_LIGHT` | Running red lights! | `police_manager_tick` |
+| 7 | `OFFENCE_CAR_THEFT` | Car theft! | `police_manager_tick` |
+| 8 | `OFFENCE_TRAFFIC_SIGN` | Traffic sign damaged! | `police_manager_register_traffic_sign_offence_for_target` |
+| 9 | `OFFENCE_ASSAULT_POLICE` | Assault on Police! | `police_manager_tick` |
+| 10 | `OFFENCE_ASSAULT_POLICE_CAR` | Assault on Police car! | `police_manager_tick` |
+
+### 2g. `E_offence_bits` — the bits of `offense_bits_a` and `offense_bits_b` (`+0x08`, `+0x0a`)
+
+A 2-byte flag enum; the value names are this project's. `0x0080` and `0x0100` have no writer and no name. Who sets and who clears each bit:
+`police-system/artifacts/offences.md` §2.1. Not the values of `E_police_offence` (§2f), which number the messages.
+
+| Mask | Name | Offence |
+|---|---|---|
+| `0x0001` | `OFFENCE_BIT_WEAPON_EQUIPPED` | a gun or throwable in the hand |
+| `0x0002` | `OFFENCE_BIT_SHOOTING` | gunfire |
+| `0x0004` | `OFFENCE_BIT_SPEEDING` | too fast |
+| `0x0008` | `OFFENCE_BIT_CONTACT` | car contact |
+| `0x0010` | `OFFENCE_BIT_CAR_CRASH` | car crash |
+| `0x0020` | `OFFENCE_BIT_RUN_OVER` | a pedestrian run over |
+| `0x0040` | `OFFENCE_BIT_SIDEWALK` | driving on the sidewalk |
+| `0x0200` | `OFFENCE_BIT_VIOLENCE` | a melee hit |
+| `0x0400` | `OFFENCE_BIT_RED_LIGHT` | a red light run |
+| `0x0800` | `OFFENCE_BIT_CAR_THEFT` | car theft |
+| `0x1000` | `OFFENCE_BIT_TRAFFIC_SIGN` | a traffic sign damaged |
+| `0x2000` | `OFFENCE_BIT_ASSAULT_POLICE` | assault on a police officer |
+| `0x4000` | `OFFENCE_BIT_FORCE_HANDCUFFS` | handcuffs forced by a script |
+| `0x8000` | `OFFENCE_BIT_ASSAULT_POLICE_CAR` | assault on a police car, gone after the next dispatch pass |
 
 ## 3. Method family
 
@@ -256,13 +288,13 @@ All 65 `C_shvestky` methods are placed: in the tables below, as `inlined` rows, 
 | 0x005c8b00 | `police_manager_set_speed_thresholds` | - | - | - | set speeding thresholds +0x0c fine / +0x10 arrest (m/s); backs POLICEMANAGER_SETSPEED |
 | 0x005caf00 | `police_manager_game_init` | `GameInit__10C_shvestkyFv` | 0x001f9cf0 | CONFIRMED | soft reset keeping the buffers, seeds the periods and speeds |
 | 0x005caff0 | `police_manager_game_done` | `GameDone__10C_shvestkyFv` | 0x001f9d80 | CONFIRMED | heavy teardown: records, officers, `npc_list`, tracked cars, cache and pools |
-| 0x005cb330 | `police_manager_record_free_officers` | - | - | - | dtor sub-step — free a pursuit_record's officer vector (rec+0x74) + zero the triple |
+| 0x005cb330 | `police_manager_record_free_officers` | - | - | - | dtor sub-step — free a S_pursuit_record's officer vector (rec+0x74) + zero the triple |
 | 0x005cb350 | `police_manager_add_tracked_police_car` | `DezoSebralGumyIRadio__10C_shvestkyFP5C_car` | 0x001fa940 | CONFIRMED | dedup-append of a police car to the manager's tracked-car vector (+0x90) |
 | 0x005cb510 | `police_manager_tick` | `Tick__10C_shvestkyFUi` | 0x001faa30 | STRUCTURAL | per-frame manager tick (PS2 SPLIT across Tick + ai_police_nastenka::Tick + ai_police_action::Tick; PC fuses) |
 | - | - | `CreateShvestkyTest__10C_shvestkyFv` | 0x001fb6e0 | inlined | host `police_manager_tick`: the escalation-decision block |
 | - | - | `TestOverRed__10C_shvestkyFv` | 0x001fc1c0 | inlined | host `police_manager_tick`: the red-light detector; it detects, it does not register the offence |
 | 0x005cc9e0 | `police_manager_apply_state` | `SetActive__10C_shvestkyFbii` | 0x001fcb20 | STRUCTURAL | activate / tear down police presence (4388 B PS2) |
-| 0x005cd960 | `police_manager_register_actor` | `AddPerson__10C_shvestkyFP7C_human` | 0x001fdc50 | CONFIRMED | alloc + insert a pursuit_record (PS2 0x7c / PC 0x80) |
+| 0x005cd960 | `police_manager_register_actor` | `AddPerson__10C_shvestkyFP7C_human` | 0x001fdc50 | CONFIRMED | alloc + insert a S_pursuit_record (PS2 0x7c / PC 0x80) |
 | 0x005cdbd0 | `police_manager_unregister_actor` | `DelPerson__10C_shvestkyFP7C_human` | 0x001fddf0 | CONFIRMED | return officers to pool, free vector, swap-remove |
 | 0x005cdca0 | `police_manager_register_gunfire_offence_for_target` | `Firing__10C_shvestkyFP7C_human` | 0x001fdf20 | CONFIRMED | gunfire offence: bit 0x2, tier3, fire timer +=5000 |
 | 0x005cdd30 | `police_manager_link_target_to_vehicle` | `DriveCar__10C_shvestkyFP7C_humanP5C_car` | 0x001fe010 | CONFIRMED | link/unlink the ridden vehicle (rec+0x04) |
@@ -302,7 +334,7 @@ All 65 `C_shvestky` methods are placed: in the tables below, as `inlined` rows, 
 | 0x005cfc00 | `police_manager_npc_list_tick` | `TickDoRiciActors__10C_shvestkyFb` | 0x001ffbf0 | STRUCTURAL | out-of-range despawn of `npc_list` members (outer tick, mode 0); mode 1 empties the list (§6) |
 | 0x005cff60 | `police_manager_invalidate_discarded_npcs` | `ZlikvidujVsechnyNasraneVyhozeneCuraky__10C_shvestkyFv` | 0x00200110 | CONFIRMED | purge flagged NPCs from npc_list |
 | 0x005d0060 | `police_manager_spawn_patrol_car_reinforcements_at_radius` | `DalsiChalpiDoPartie__10C_shvestkyFP7C_humanUif` | 0x00200240 | CONFIRMED | spawn one patrol car with two cops at a radius and engage it as a squad of the given tier (4 handcuffs / 0 gun); `police_manager_tick` gates it on reinforcement_counter (rec+0x5c) |
-| 0x005d06c0 | `police_manager_remove_officer_from_all_records` | `GlobalDelNasrany__10C_shvestkyFP7C_actor` | 0x002009f0 | CONFIRMED | remove the given officer from EVERY pursuit_record's officer list (rec+0x74) |
+| 0x005d06c0 | `police_manager_remove_officer_from_all_records` | `GlobalDelNasrany__10C_shvestkyFP7C_actor` | 0x002009f0 | CONFIRMED | remove the given officer from EVERY S_pursuit_record's officer list (rec+0x74) |
 | 0x005d0700 | `police_manager_add_officer_to_target` | - | - | - | add a cop to a target's keyed record squad (rec+0x74); the receiver is the manager, and no distinct PS2 twin exists |
 | 0x005d0750 | `police_manager_record_add_officer` | `AddNasrany__Q210C_shvestky10S_shvestkyFP7C_actor` | 0x00200a60 | CONFIRMED | unique-append officer to rec+0x74 |
 | 0x005d0900 | `police_manager_record_delete_officer` | `DelNasrany__Q210C_shvestky10S_shvestkyFP7C_actor` | 0x00200af0 | CONFIRMED | swap-remove officer from rec+0x74 |
@@ -329,9 +361,9 @@ All 65 `C_shvestky` methods are placed: in the tables below, as `inlined` rows, 
 ```
 C_game object  (the game-world singleton, *(g_act_mission+0x24))
 +----------------------------------------------------------+
-| +0x2DA0  police_manager          embedded, single, 0xB0    |
+| +0x2DA0  police_manager          embedded, single, 0xAC    |
 |   +0x00  enabled               master on/off             |
-|   +0x40  records[]             vector<pursuit_record*>   |
+|   +0x40  records[]             vector<S_pursuit_record*>   |
 |   +0x50  police_vehicles[]     reserve pool (cars)       |
 |   +0x60  spike_strips[]        reserve pool (barriers)   |
 |   +0x70  foot_cops[]           reserve pool (npc*)       |
@@ -340,9 +372,9 @@ C_game object  (the game-world singleton, *(g_act_mission+0x24))
 |   +0xA0  visibility_cells[]    vector<uint16_t>          |
 +----------------------------------------------------------+
 
-records[] entries are pointers to heap pursuit_record structs:
+records[] entries are pointers to heap S_pursuit_record structs:
 
-pursuit_record   (heap, 0x80 bytes, one per tracked suspect)
+S_pursuit_record   (heap, 0x80 bytes, one per tracked suspect)
 +----------------------------------------------------------+
 |   +0x00  target                the tracked actor         |
 |   +0x04  linked_vehicle        car being driven          |
@@ -358,18 +390,18 @@ pursuit_record   (heap, 0x80 bytes, one per tracked suspect)
 ```
 
 - **`police_manager`** is **embedded** (not separately allocated) at `C_game + 0x2DA0`, size
-  **0xB0 (176)** — the next C_game member begins at `C_game + 0x2E50`. It is plain (no vtable;
+  **0xAC (172)** — the next C_game member is the byte `stacks_clear_pending` at `C_game + 0x2E4C`. It is plain (no vtable;
   `+0x00` is the `enabled` byte). It is a **SINGLE instance** on the C_game game-world singleton
   (`*(g_act_mission+0x24)`, `g_act_mission` = `0x0065115c`), **not per-actor**.
-- **`pursuit_record`** is heap-allocated by `operator_new(0x80)` in `police_manager_register_actor`.
-  The manager owns a `std::vector<pursuit_record*>` at `+0x40/+0x44/+0x48`. One record per tracked
+- **`S_pursuit_record`** is heap-allocated by `operator_new(0x80)` in `police_manager_register_actor`.
+  The manager owns a `std::vector<S_pursuit_record*>` at `+0x40/+0x44/+0x48`. One record per tracked
   suspect (the player auto-registers first).
 - **Naming policy & what "helper" means:** the struct *type* is `police_manager`; a **helper** is a
-  `__thiscall` member function of that class — its `this` (ECX) is a `police_manager*`
+  `__thiscall` member function of that class — its `this` (ECX) is a `C_police_manager *`
   (= `C_game+0x2DA0`). The project names this family `police_manager_*` (matching the
   `s_POLICEMANAGER_*` `.rdata` strings). The **`police_manager_*_for_target`** subfamily additionally
-  take a target actor and look up that actor's `pursuit_record` in the records vector (`+0x40`) — so
-  by construction every one of them reads `records_begin`/`records_end` and the record's
+  take a target actor and look up that actor's `S_pursuit_record` in the records vector (`+0x40`) — so
+  by construction every one of them reads the begin and end of `records` and the record's
   `+0x00 target`. `police_manager_*` / `*_for_target` in the evidence tables therefore denote that whole
   defined family (not one function); the **authoritative enumerated list is the function registry**,
   and the specific members that touch each field are the named readers and writers cited in §2a / §2b.
@@ -389,7 +421,7 @@ acc += dt_ms;  if (period_ms < acc) { acc -= period_ms;  <handler>; }
 | Pair | acc / period | period | rate | Overflow handler |
 |---|---|---|---|---|
 | Outer | +0x14 / +0x18 | 913 ms | ~1.1 Hz | `police_manager_npc_list_tick` — distance-cull `npc_list` vs camera. Runs unconditionally. |
-| Middle | +0x1C / +0x20 | 217 ms | ~4.6 Hz | Visibility/LOS refresh; sets sighting markers; populates `visibility_cells`. Gated on not-busted-cutscene + render quality ≥ 10. |
+| Middle | +0x1C / +0x20 | 217 ms | ~4.6 Hz | Red-light detection per record: the suspect's car near a signalled stop line whose light is red sets offence bit 10 (skipped at the crossings in `visibility_cells`); stores the last-seen position. Gated on no busted cutscene and `frame_counter` ≥ 10. |
 | Inner | +0x04 / +0x08 | 330 ms | ~3.0 Hz | Per-record state machine: re-derive live offence bits, decay offence timers, escalate `pending → committed`, drive HUD/bar. `+0x08` also = the decrement step for 9 per-record timers. |
 
 The vestigial pair (`+0x24/+0x28 = 4013 ms`) and the words `+0x2c` / `+0x30` are written at reset
@@ -406,9 +438,9 @@ incur no i3d-load / `operator_new` (the heavy work is done at `POLICEMANAGER_ON`
 
 | Pool | offset | element | populate model pool (`police_manager_apply_state`) | deploy / pop helpers | `police_manager_game_init` clears? |
 |---|---|---|---|---|---|
-| police_vehicles | +0x50 | `vehicle_controller*` | 4-way pool gated by `vehicle_tier` | `police_manager_deploy_vehicle_from_pool` / `police_manager_vehicle_pool_pop_random` | yes |
-| spike_strips | +0x60 | `spike_strip*` (`barrier.4ds`; PS2 `C_irenka`, kind 0x1f) | single type | `police_manager_deploy_temp_spike_strip` / `police_manager_spike_strip_pool_pop` | yes |
-| foot_cops | +0x70 | `npc*` | 3-way pool (`pol11/12/13`) | `police_manager_deploy_npc_from_pool` / `police_manager_officer_pool_pop_random` | **no — survives soft reset** |
+| police_vehicles | +0x50 | `S_police_car_slot` (`C_car *`) | 4-way pool gated by `vehicle_tier` | `police_manager_deploy_vehicle_from_pool` / `police_manager_vehicle_pool_pop_random` | yes |
+| spike_strips | +0x60 | `S_spike_strip_slot` (`C_spike_strip *`, `barrier.i3d`, kind 0x1f) | single type | `police_manager_deploy_temp_spike_strip` / `police_manager_spike_strip_pool_pop` | yes |
+| foot_cops | +0x70 | `S_foot_cop_slot` (`C_entity *`) | 3-way pool (`pol11/12/13`) | `police_manager_deploy_npc_from_pool` / `police_manager_officer_pool_pop_random` | **no — survives soft reset** |
 
 All three are stride-8 elements inserted by `std_vector8_insert_at`: the object pointer, then at
 `+4` an **available** byte. `police_manager_apply_state` inserts every element with it set to 1;
@@ -444,9 +476,9 @@ return 0 until the script re-issues `POLICEMANAGER_ON`; foot-cop deploys stay av
   `traffic_car_adopt_car_with_new_driver` takes over, and `HUMAN_RETURNTOTRAFF` (case `0x16b`).
   Elements are non-owning (`police_manager_dtor` frees the array, not the actors).
 - **tracked_police_cars** (`+0x90`) — the police cars the manager must clean up (§2a, §12d); `police_manager_tick` evicts the oldest while more than five remain, so this bounds the radar-tracked police cars.
-  **visibility_cells** (`+0xA0`, `std::vector<uint16_t>`) — the visibility cache; it receives
-  visibility-cell indices from `police_manager_apply_state` and the `police_manager_tick` middle-tick
-  refresh.
+  **visibility_cells** (`+0xA0`, `std::vector<uint16_t>`) — the crossings next to a bridge:
+  `police_manager_apply_state` rebuilds it from the `C_bridge` actors, and the `police_manager_tick`
+  red-light detection skips a stop line whose crossing is in it.
 
 **Lifecycle trio.** The manager is the single instance embedded in the C_game object: `game_ctor`
 constructs it (`lea ecx,[esi+0x2da0]`, then `police_manager_ctor`) and `game_dtor` destroys it the
@@ -458,7 +490,7 @@ same way (§4).
   does **not** touch foot_cops, tracked_police_cars or visibility_cells. Sole caller: `game_init`.
 - `police_manager_dtor` — frees all seven triples, each by releasing the backing array and zeroing
   the three pointers. **No triple destroys its elements**: the records vector's only extra step is a
-  call to `stub_noop_args8_00575c00`, whose whole body is `return;`, so the heap `pursuit_record`s
+  call to `stub_noop_args8_00575c00`, whose whole body is `return;`, so the heap `S_pursuit_record`s
   are not freed here.
 
 ## 7. `+0x38 busted_cutscene_lock` — the player-only suppression lock
@@ -479,7 +511,7 @@ re-dispatch. An EXE-patch test that forces the byte to 1 reproduces exactly that
 the player and the searching HUD breaks.
 
 The writer in `entity_action_tick` reaches `+0x38` through
-`act_mission_get_game → game_get_police_manager → set`, i.e. from outside the police files.
+`mission_get_game → game_get_police_manager → set`, i.e. from outside the police files.
 
 The PS2 build has the same field and gate (§12d).
 
@@ -579,7 +611,7 @@ value type to pick; pointer/array/padding fields are omitted.
 
 **Pointer-chain roots:** `[[0065115C]+24]` → the **C_game** game-world singleton (NOT the player
 actor — `*(g_act_mission+0x24)` is C_game). `police_manager`
-is inline at `C_game+0x2DA0`. `pursuit_record[0]` base = `[[[[0065115C]+24]+2DE0]]` (`0x2DE0 = 0x2DA0+0x40`). For
+is inline at `C_game+0x2DA0`. `S_pursuit_record[0]` base = `[[[[0065115C]+24]+2DE0]]` (`0x2DE0 = 0x2DA0+0x40`). For
 index N: `record[N]` = `[[[[0065115C]+24]+2DE0]+N*4]`. (The `police_action[0]` CE table lives in
 `structs/police-action.md`.)
 
@@ -602,7 +634,7 @@ index N: `record[N]` = `[[[[0065115C]+24]+2DE0]+N*4]`. (The `police_action[0]` C
 | +0x38 | busted_cutscene_lock | Byte | `[[0065115C]+24]+2DD8` |
 | +0x39 | vehicle_tier | Byte | `[[0065115C]+24]+2DD9` |
 
-### 11b. `pursuit_record[0]` — base `[[[[0065115C]+24]+2DE0]]`
+### 11b. `S_pursuit_record[0]` — base `[[[[0065115C]+24]+2DE0]]`
 
 | Offset | Field | Type | Address |
 |---|---|---|---|
@@ -640,7 +672,7 @@ are dropped.
 
 ### 12a. `police_manager_report_police_car_stealing_sighting` — the semantics are the caller's
 
-The body itself tests neither "police car" nor "stealing"; its sole caller does. `player_try_use_car`
+The body itself tests neither "police car" nor "stealing"; its sole caller does. `player_start_car_break_in`
 (`C_player::Can_UseCar`) guards the call with
 
 ```c
@@ -716,7 +748,7 @@ spike-strip functions this is measured: the PS2 instantiates no `insert` for
 * **Pool element types.** The PS2 names the three pool element types
   `C_shvestky::S_road_block_car`, `S_road_block_iris` and `S_road_block_enemy` (their vector helper
   symbols). Both PS2 callers of `GetTempCar__10C_shvestkyFb` pass 0, as the PC's does.
-* **`pursuit_record+0x28 capture_count`.** PS2 `PocetPrestupku` ("number of offences") returns the
+* **`S_pursuit_record+0x28 capture_count`.** PS2 `PocetPrestupku` ("number of offences") returns the
   same field.
 
 ## 13. Related

@@ -1,6 +1,6 @@
 # `ai_fight_manager` / `ai_fight_followship` — fight parties and the party manager
 
-**Created** 2026-07-30 16:45 +0200 · **Modified** 2026-11-15 13:43 +0100
+**Created** 2026-07-30 16:45 +0200 · **Modified** 2026-12-24 11:58 +0100
 
 How NPCs fight as a group instead of individually. **`ai_fight_manager`** owns the vector of parties, forms and disbands them,
 ticks them, and scrubs dead actors out of them. **`ai_fight_followship`** is one party: a commander, a target, a member list, an
@@ -43,8 +43,8 @@ typedef struct ai_fight_followship {
     /* +0x1c */ S_vector         stop_position;  // [H] read by entity_ai's car-stop / car-aim actions; only non-zero writer the unreachable mode-2 arm (§4a)
     /* +0x28 */ float            spread_sq;      // [H] the largest squared distance from a member to centre
     /* +0x2c */ uint32_t         next_eval_ms;   // [H] the tick evaluates the party once the clock passes this, then sets now + 2000
-    /* +0x30 */ uint32_t         kind;           // [H] 1 = car party, 0 = on-foot party; no other value is written
-    /* +0x34 */ uint32_t         car_mode;       // [H] 0 on creation; 1 = board the car, the only value the search can produce; 2 = stop it at stop_position (§4a)
+    /* +0x30 */ E_fight_party_kind kind;         // [H] on foot or car party (§2d); no other value is written
+    /* +0x34 */ E_fight_car_mode car_mode;       // [H] what the party does with its car (§2g); the car search can only produce 1
     /* +0x38 */ uint32_t         stuck_ms;       // [H] 4000 while the car moves, + 2000 per evaluation while it stands; 1000000 = given up
     /* +0x3c */ C_entity        *commander;      // [H] elected by ai_fight_followship_set_commander; its group decides who may join
     /* +0x40 */ C_actor         *target;         // [H] the actor the party fights, from the entity's ai_target_angry at +0x1280; the party key
@@ -71,7 +71,7 @@ as boardable, and `ai_fight_followship_must_car_hunt` requires `> 2.0` before de
 ```c
 typedef struct ai_fight_member {
     /* +0x00 */ C_entity *entity;       // [H] the member, also the lookup key
-    /* +0x04 */ uint32_t  order;        // [H] the member's order code (§4b); ai_fight_manager_join_party leaves it unset
+    /* +0x04 */ E_fight_order order;    // [H] the member's order code (§2f, §4b); ai_fight_manager_join_party leaves it unset
     /* +0x08 */ uint32_t  unread_08;    // [U] 0 from ai_fight_followship_add_car_member; no reader (class census)
     /* +0x0c */ uint32_t  group_state;  // [H] 1 = in the commander's ai_group, 0 = not, 2 = being moved to a car party
     /* +0x10 */ uint32_t  unread_10;    // [U] 0 from ai_fight_manager_join_party; no reader (class census)
@@ -93,6 +93,17 @@ The singleton `0x00655318` is a member of the `ai_manager` root at `+0x100`: the
 shows it (`structs/ai_manager.md`), and 24 callsites load `0x00655318` into ECX, each calling a method in §3c. The class is one vector,
 so it ends at root `+0x110`; the vectors at `ai_manager+0x110` / `+0x120` are the root's next member (`structs/ai_manager.md` §6b).
 
+### 1d. `U_fight_member_row_or_index` — a stack slot two temporaries share
+
+`ai_fight_followship_get_usable_seat_count` and `ai_fight_followship_take_car` first walk the member rows with this slot and then count with it.
+
+```c
+typedef union U_fight_member_row_or_index { // 0x4 bytes
+    /* +0x00 */ ai_fight_member *row;   // [H] the member row walked
+    /* +0x00 */ uint32_t index;         // [H] a seat number or the rows left
+} U_fight_member_row_or_index;
+```
+
 ## 2. Field evidence
 
 The record functions `ai_fight_followship_copy_ctor`, `_copy_assign`, `_assign_range`, `_assign_range_backward`, `_uninit_copy_range`,
@@ -103,26 +114,26 @@ pointer, so the cells of §2a and §2b come from the bodies and a displacement s
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x0 | members_alloc | H | `ai_fight_manager_new_car_party` | - | a byte copy of an empty allocator |
-| +0x4 | members_begin | H | `ai_fight_followship_add_car_member`, `ai_fight_manager_new_car_party` | `ai_fight_followship_add_car_member`, `ai_fight_followship_compute_position`, `ai_fight_followship_count_free_seats`, `ai_fight_followship_set_commander`, `ai_fight_followship_take_car`, `ai_fight_manager_destroy`, `ai_fight_manager_disband_followship`, `ai_fight_manager_dtor`, `ai_fight_manager_get_party`, `ai_fight_manager_invalidate_actor`, `ai_fight_manager_join_party`, `ai_fight_manager_leave_party`, `ai_fight_manager_tick` | - |
-| +0x8 | members_end | H | `ai_fight_followship_add_car_member`, `ai_fight_followship_take_car`, `ai_fight_manager_destroy`, `ai_fight_manager_disband_followship`, `ai_fight_manager_dtor`, `ai_fight_manager_invalidate_actor`, `ai_fight_manager_leave_party`, `ai_fight_manager_new_car_party` | `ai_fight_followship_add_car_member`, `ai_fight_followship_compute_position`, `ai_fight_followship_count_free_seats`, `ai_fight_followship_set_commander`, `ai_fight_followship_take_car`, `ai_fight_manager_destroy`, `ai_fight_manager_disband_followship`, `ai_fight_manager_get_party`, `ai_fight_manager_invalidate_actor`, `ai_fight_manager_join_party`, `ai_fight_manager_leave_party`, `ai_fight_manager_tick` | - |
-| +0xc | members_cap | H | `ai_fight_followship_add_car_member`, `ai_fight_manager_dtor`, `ai_fight_manager_new_car_party` | `ai_fight_followship_add_car_member` | - |
-| +0x10 | centre | H | `ai_fight_followship_compute_position` | `ai_fight_followship_must_car_hunt`, `ai_fight_manager_tick` | - |
-| +0x1c | stop_position | H | `ai_fight_manager_new_car_party`, `ai_fight_manager_tick` | `entity_ai` | `entity_ai` passes its address to `ai_action_new_car_stop` and `ai_action_new_car_aim`, order codes 9 and 10. `ai_fight_manager_new_car_party` stores 0; the tick's only non-zero store is its `car_mode` 2 arm, which cannot run (§4a), so the field stays 0 |
-| +0x28 | spread_sq | H | `ai_fight_followship_compute_position` | `ai_fight_followship_must_car_hunt`, `ai_fight_manager_tick` | - |
-| +0x2c | next_eval_ms | H | `ai_fight_manager_adjust_form_time`, `ai_fight_manager_join_party`, `ai_fight_manager_new_car_party`, `ai_fight_manager_tick` | `ai_fight_manager_tick` | - |
-| +0x30 | kind | H | `ai_fight_manager_join_party`, `ai_fight_manager_new_car_party` | `ai_fight_manager_adjust_form_time`, `ai_fight_manager_invalidate_actor`, `ai_fight_manager_join_party`, `ai_fight_manager_leave_party`, `ai_fight_manager_tick`, `entity_ai`, `entity_update`, `program_process_command` | `ai_fight_manager_join_party` zero-fills a new record |
-| +0x34 | car_mode | H | `ai_fight_followship_take_car`, `ai_fight_manager_join_party`, `ai_fight_manager_new_car_party`, `ai_fight_manager_tick` | `ai_fight_manager_tick` | `ai_fight_followship_take_car` writes it on the new party |
-| +0x38 | stuck_ms | H | `ai_fight_manager_join_party`, `ai_fight_manager_new_car_party`, `ai_fight_manager_tick` | `ai_fight_manager_tick` | - |
-| +0x3c | commander | H | `ai_fight_followship_set_commander` | `ai_fight_followship_set_commander`, `ai_fight_followship_take_car`, `ai_fight_manager_join_party`, `ai_fight_manager_leave_party`, `ai_fight_manager_tick` | - |
-| +0x40 | target | H | `ai_fight_manager_join_party`, `ai_fight_manager_new_car_party` | `ai_fight_followship_must_car_hunt`, `ai_fight_followship_take_car`, `ai_fight_manager_adjust_form_time`, `ai_fight_manager_disband_followship`, `ai_fight_manager_get_party`, `ai_fight_manager_invalidate_actor`, `ai_fight_manager_join_party`, `ai_fight_manager_leave_party`, `ai_fight_manager_tick` | - |
-| +0x44 | car | H | `ai_fight_manager_join_party`, `ai_fight_manager_new_car_party` | `ai_fight_followship_add_car_member`, `ai_fight_manager_disband_followship`, `ai_fight_manager_invalidate_actor`, `ai_fight_manager_tick`, `entity_ai`, `program_process_command` | - |
+| +0x0 | members_alloc | H | `ai_fight_manager_new_car_party`, `ai_fight_manager_join_party` | - | a byte copy of an empty allocator |
+| +0x4 | members_begin | H | `ai_fight_followship_add_car_member`, `ai_fight_manager_new_car_party` | `ai_fight_followship_add_car_member`, `ai_fight_followship_compute_position`, `ai_fight_followship_get_usable_seat_count`, `ai_fight_followship_set_commander`, `ai_fight_followship_take_car`, `ai_fight_manager_destroy`, `ai_fight_manager_disband_followship`, `ai_fight_manager_dtor`, `ai_fight_manager_get_party`, `ai_fight_manager_invalidate_actor`, `ai_fight_manager_join_party`, `ai_fight_manager_leave_party`, `ai_fight_manager_tick`, `ai_fight_followship_fill_range`, `ai_fight_followship_assign_range_backward` | - |
+| +0x8 | members_end | H | `ai_fight_followship_add_car_member`, `ai_fight_followship_take_car`, `ai_fight_manager_destroy`, `ai_fight_manager_disband_followship`, `ai_fight_manager_dtor`, `ai_fight_manager_invalidate_actor`, `ai_fight_manager_leave_party`, `ai_fight_manager_new_car_party` | `ai_fight_followship_add_car_member`, `ai_fight_followship_compute_position`, `ai_fight_followship_get_usable_seat_count`, `ai_fight_followship_set_commander`, `ai_fight_followship_take_car`, `ai_fight_manager_destroy`, `ai_fight_manager_disband_followship`, `ai_fight_manager_get_party`, `ai_fight_manager_invalidate_actor`, `ai_fight_manager_join_party`, `ai_fight_manager_leave_party`, `ai_fight_manager_tick`, `ai_fight_followship_fill_range`, `ai_fight_followship_assign_range_backward` | - |
+| +0xc | members_cap | H | `ai_fight_followship_add_car_member`, `ai_fight_manager_dtor`, `ai_fight_manager_new_car_party` | `ai_fight_followship_add_car_member`, `ai_fight_followship_fill_range`, `ai_fight_followship_assign_range_backward` | - |
+| +0x10 | centre | H | `ai_fight_followship_compute_position`, `ai_fight_followship_copy_assign`, `ai_fight_followship_copy_ctor`, `ai_fight_followship_fill_range`, `ai_fight_followship_assign_range_backward` | `ai_fight_followship_must_car_hunt`, `ai_fight_manager_tick`, `ai_fight_followship_fill_range`, `ai_fight_followship_assign_range_backward` | - |
+| +0x1c | stop_position | H | `ai_fight_manager_new_car_party`, `ai_fight_manager_tick`, `ai_fight_followship_copy_assign`, `ai_fight_followship_copy_ctor`, `ai_fight_followship_fill_range`, `ai_fight_followship_assign_range_backward`, `ai_fight_manager_join_party` | `entity_ai`, `ai_fight_followship_fill_range`, `ai_fight_followship_assign_range_backward` | `entity_ai` passes its address to `ai_action_new_car_stop` and `ai_action_new_car_aim`, order codes 9 and 10. `ai_fight_manager_new_car_party` stores 0; the tick's only non-zero store is its `car_mode` 2 arm, which cannot run (§4a), so the field stays 0 |
+| +0x28 | spread_sq | H | `ai_fight_followship_compute_position`, `ai_fight_followship_fill_range`, `ai_fight_followship_assign_range_backward` | `ai_fight_followship_must_car_hunt`, `ai_fight_manager_tick`, `ai_fight_followship_fill_range`, `ai_fight_followship_assign_range_backward` | - |
+| +0x2c | next_eval_ms | H | `ai_fight_manager_adjust_form_time`, `ai_fight_manager_join_party`, `ai_fight_manager_new_car_party`, `ai_fight_manager_tick`, `ai_fight_followship_fill_range`, `ai_fight_followship_assign_range_backward` | `ai_fight_manager_tick`, `ai_fight_followship_fill_range`, `ai_fight_followship_assign_range_backward` | - |
+| +0x30 | kind | H | `ai_fight_manager_join_party`, `ai_fight_manager_new_car_party`, `ai_fight_followship_fill_range`, `ai_fight_followship_assign_range_backward` | `ai_fight_manager_adjust_form_time`, `ai_fight_manager_invalidate_actor`, `ai_fight_manager_join_party`, `ai_fight_manager_leave_party`, `ai_fight_manager_tick`, `entity_ai`, `entity_update`, `program_process_command`, `ai_fight_followship_fill_range`, `ai_fight_followship_assign_range_backward` | `ai_fight_manager_join_party` zero-fills a new record |
+| +0x34 | car_mode | H | `ai_fight_followship_take_car`, `ai_fight_manager_join_party`, `ai_fight_manager_new_car_party`, `ai_fight_manager_tick`, `ai_fight_followship_fill_range`, `ai_fight_followship_assign_range_backward` | `ai_fight_manager_tick`, `ai_fight_followship_fill_range`, `ai_fight_followship_assign_range_backward` | `ai_fight_followship_take_car` writes it on the new party |
+| +0x38 | stuck_ms | H | `ai_fight_manager_join_party`, `ai_fight_manager_new_car_party`, `ai_fight_manager_tick`, `ai_fight_followship_fill_range`, `ai_fight_followship_assign_range_backward` | `ai_fight_manager_tick`, `ai_fight_followship_fill_range`, `ai_fight_followship_assign_range_backward` | - |
+| +0x3c | commander | H | `ai_fight_followship_set_commander` | `ai_fight_followship_set_commander`, `ai_fight_followship_take_car`, `ai_fight_manager_join_party`, `ai_fight_manager_leave_party`, `ai_fight_manager_tick`, `ai_fight_followship_fill_range`, `ai_fight_followship_assign_range_backward` | - |
+| +0x40 | target | H | `ai_fight_manager_join_party`, `ai_fight_manager_new_car_party` | `ai_fight_followship_must_car_hunt`, `ai_fight_followship_take_car`, `ai_fight_manager_adjust_form_time`, `ai_fight_manager_disband_followship`, `ai_fight_manager_get_party`, `ai_fight_manager_invalidate_actor`, `ai_fight_manager_join_party`, `ai_fight_manager_leave_party`, `ai_fight_manager_tick`, `ai_fight_followship_fill_range`, `ai_fight_followship_assign_range_backward` | - |
+| +0x44 | car | H | `ai_fight_manager_join_party`, `ai_fight_manager_new_car_party` | `ai_fight_followship_add_car_member`, `ai_fight_manager_disband_followship`, `ai_fight_manager_invalidate_actor`, `ai_fight_manager_tick`, `entity_ai`, `program_process_command`, `ai_fight_followship_fill_range`, `ai_fight_followship_assign_range_backward` | - |
 
 ### 2b. `ai_fight_member`
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x0 | entity | H | `ai_fight_followship_add_car_member`, `ai_fight_manager_join_party` | `ai_fight_followship_compute_position`, `ai_fight_followship_count_free_seats`, `ai_fight_followship_set_commander`, `ai_fight_followship_take_car`, `ai_fight_manager_disband_followship`, `ai_fight_manager_get_party`, `ai_fight_manager_invalidate_actor`, `ai_fight_manager_join_party`, `ai_fight_manager_leave_party`, `ai_fight_manager_tick` | - |
+| +0x0 | entity | H | `ai_fight_followship_add_car_member`, `ai_fight_manager_join_party` | `ai_fight_followship_compute_position`, `ai_fight_followship_get_usable_seat_count`, `ai_fight_followship_set_commander`, `ai_fight_followship_take_car`, `ai_fight_manager_disband_followship`, `ai_fight_manager_get_party`, `ai_fight_manager_invalidate_actor`, `ai_fight_manager_join_party`, `ai_fight_manager_leave_party`, `ai_fight_manager_tick`, `ai_fight_followship_fill_range`, `ai_fight_followship_assign_range_backward` | - |
 | +0x4 | order | H | `ai_fight_followship_add_car_member`, `ai_fight_manager_tick` | `ai_fight_manager_tick` | the tick hands it to `entity_lock_substate`; nothing outside the manager reads the record's field |
 | +0x8 | unread_08 | U | `ai_fight_followship_add_car_member` | - | 0 from `ai_fight_followship_add_car_member`, left unset by `ai_fight_manager_join_party`; no reader (class census), Open item 1 |
 | +0xc | group_state | H | `ai_fight_followship_add_car_member`, `ai_fight_followship_set_commander`, `ai_fight_followship_take_car`, `ai_fight_manager_join_party` | `ai_fight_followship_take_car` | the value 2 is the only one a reader tests |
@@ -136,6 +147,51 @@ pointer, so the cells of §2a and §2b come from the bodies and a displacement s
 | +0x4 | parties_begin | H | `ai_fight_followship_vector_insert_at`, `ai_fight_manager_dtor` | `ai_fight_followship_vector_count`, `ai_fight_manager_adjust_form_time`, `ai_fight_manager_clear_all_parties`, `ai_fight_manager_destroy`, `ai_fight_manager_disband_followship`, `ai_fight_manager_dtor`, `ai_fight_manager_get_party`, `ai_fight_manager_invalidate_actor`, `ai_fight_manager_join_party`, `ai_fight_manager_leave_party`, `ai_fight_manager_tick` | - |
 | +0x8 | parties_end | H | `ai_fight_followship_vector_insert_at`, `ai_fight_followship_vector_insert_n`, `ai_fight_manager_clear_all_parties`, `ai_fight_manager_destroy`, `ai_fight_manager_disband_followship`, `ai_fight_manager_dtor`, `ai_fight_manager_invalidate_actor`, `ai_fight_manager_leave_party`, `ai_fight_manager_tick` | `ai_fight_followship_vector_count`, `ai_fight_manager_adjust_form_time`, `ai_fight_manager_clear_all_parties`, `ai_fight_manager_destroy`, `ai_fight_manager_disband_followship`, `ai_fight_manager_dtor`, `ai_fight_manager_get_party`, `ai_fight_manager_invalidate_actor`, `ai_fight_manager_join_party`, `ai_fight_manager_leave_party`, `ai_fight_manager_tick` | - |
 | +0xc | parties_cap | H | `ai_fight_followship_vector_insert_at`, `ai_fight_followship_vector_insert_n`, `ai_fight_manager_dtor` | `ai_fight_followship_vector_insert_at`, `ai_fight_followship_vector_insert_n` | - |
+
+### 2d. `E_fight_party_kind` — the values of `kind` (`+0x30`)
+
+A 4-byte enum. The names are this project's.
+
+| Value | Name | Writer(s) | Meaning |
+|---|---|---|---|
+| 0 | `FIGHT_PARTY_ON_FOOT` | `ai_fight_manager_join_party` | an on-foot party |
+| 1 | `FIGHT_PARTY_CAR` | `ai_fight_manager_new_car_party` | a car party, `car` holds its vehicle |
+
+### 2e. `U_fight_member_row_or_index`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | row | H | `ai_fight_followship_get_usable_seat_count`, `ai_fight_followship_take_car` | `ai_fight_followship_get_usable_seat_count`, `ai_fight_followship_take_car` | - |
+| +0x00 | index | H | `ai_fight_followship_get_usable_seat_count`, `ai_fight_followship_take_car` | `ai_fight_followship_get_usable_seat_count`, `ai_fight_followship_take_car` | - |
+
+### 2f. `E_fight_order` — the values of `order` (`+0x04` of a member)
+
+A 4-byte enum. The names are this project's; §4b has what each code does and how the tick moves it on.
+
+| Value | Name | Meaning |
+|---|---|---|
+| 0 | `FIGHT_ORDER_START` | start state |
+| 1 | `FIGHT_ORDER_GO_TO_CAR` | walk to the party car |
+| 2 | `FIGHT_ORDER_FIGHT` | fight the current enemy |
+| 3 | `FIGHT_ORDER_CROUCH_FIGHT` | crouch-fight |
+| 4 | `FIGHT_ORDER_GO_TO_SEAT` | walk to the party car, up to a free seat |
+| 5 | `FIGHT_ORDER_BOARD` | get into the party car |
+| 6 | `FIGHT_ORDER_LEAVE_CAR` | leave the car |
+| 7 | `FIGHT_ORDER_IDLE` | breathe |
+| 8 | `FIGHT_ORDER_FIRE` | fire at the target |
+| 9 | `FIGHT_ORDER_STOP_CAR` | stop the car |
+| 10 | `FIGHT_ORDER_AIM_AT_CAR` | aim at the car |
+| 11 | `FIGHT_ORDER_NO_SEAT` | no free seat; no arm in `entity_ai` |
+
+### 2g. `E_fight_car_mode` — the values of `car_mode` (`+0x34`)
+
+A 4-byte enum. The names are this project's.
+
+| Value | Name | Writer(s) | Meaning |
+|---|---|---|---|
+| 0 | `FIGHT_CAR_NONE` | `ai_fight_manager_join_party`, `ai_fight_manager_new_car_party`, `ai_fight_followship_take_car` | no car order |
+| 1 | `FIGHT_CAR_BOARD` | `ai_fight_manager_tick` | board the car |
+| 2 | `FIGHT_CAR_STOP` | `ai_fight_manager_tick`, in the arm that cannot run (§4a) | stop the car at `stop_position` |
 
 ## 3. Method family
 
@@ -188,7 +244,7 @@ No row.
 | PC VA | PC name | PS2 twin | PS2 VA | Status | Role |
 |---|---|---|---|---|---|
 | 0x0043ebc0 | `ai_fight_followship_set_commander` | `SetCommander__19ai_fight_followshipFv` | 0x00351f40 | CONFIRMED | Elects `commander` (§1a) and rewrites each member's `group_state` |
-| 0x0043ecc0 | `ai_fight_followship_count_free_seats` | `CountFreeSeats__19ai_fight_followshipFP5C_car` | 0x00352090 | CONFIRMED | Returns the car's seat count when the party can use all of it: 0 when a seat's occupant is not a member, a seat's attach position fails, or the line from it hits mask `0x140502` |
+| 0x0043ecc0 | `ai_fight_followship_get_usable_seat_count` | `CountFreeSeats__19ai_fight_followshipFP5C_car` | 0x00352090 | CONFIRMED | Returns the car's seat count when the party can use all of it: 0 when a seat's occupant is not a member, a seat's attach position fails, or the line from it hits mask `0x140502` |
 | 0x0043ee60 | `ai_fight_followship_take_car` | `TakeCar__19ai_fight_followshipFP5C_car` | 0x00352270 | CONFIRMED | Commandeers a car: picks up to the seat count of members with no vehicle or this car, type group not 2, in the commander's group, commander first; builds the new party, adds them, marks them 2 and erases them here |
 | 0x0043f110 | `ai_fight_followship_add_car_member` | `AddCarMember__19ai_fight_followshipFP8C_entity` | 0x00352680 | CONFIRMED | Appends a member with an order code from its vehicle: 8 when it owns the matching seat of this car; 6, after `human_use_actor(car, 2)`, when in this car otherwise or in another car below 0.5; else 0 |
 | 0x0043f3f0 | `ai_fight_followship_compute_position` | `ComputePosition__19ai_fight_followshipFv` | 0x003527f0 | CONFIRMED | Two passes: the mean member position into `centre`, the largest squared distance to it into `spread_sq` |
@@ -199,7 +255,7 @@ No row.
 | 0x00441c50 | `ai_fight_followship_vector_insert_n` | - | - | - | `insert_n` on the party vector |
 | 0x00441fc0 | `ai_fight_followship_uninit_copy_range` | - | - | - | copy-constructs a range of parties |
 | 0x00442000 | `ai_fight_followship_uninit_fill_n` | - | - | - | copy-constructs n parties |
-| 0x00442030 | `ai_fight_followship_assign_range` | - | - | - | assigns a range of parties |
+| 0x00442030 | `ai_fight_followship_fill_range` | - | - | - | assigns one party to every party of a range |
 | 0x00442280 | `ai_fight_followship_assign_range_backward` | - | - | - | assigns a range of parties from the end |
 
 ### 3d. Free helpers
@@ -223,7 +279,7 @@ machine (§4b) on the frames between evaluations.
 party looks for a car through the commander's group: `ai_group_get_closest_usable_car`, then `ai_fight_followship_take_car`. The new car party
 gets `car_mode` 1 and is inserted into the vector.
 
-The tick also holds a `car_mode` 2 arm that copies `stop_position`, taken when the search's third argument comes back non-zero. It cannot run: `ai_group_get_closest_usable_car` pops three arguments (`ret 0xc`) and its machine code reads only the first; the second argument's stack slot serves as a scratch float and the other argument is never touched, so the tick's flag stays 0.
+The tick also holds a `car_mode` 2 arm that copies `stop_position`, taken when the search's third argument comes back non-zero. It cannot run: `ai_group_get_closest_usable_car` pops three arguments (`ret 0xc`) and its machine code reads only the first, whose stack slot later serves as a scratch float; the other two are never touched, so the tick's flag stays 0.
 
 **Car party (`kind` 1).** It posts an `ai_blob` with the target's position and forward vector to every member as event `0xb`
 (`structs/ai_blob_log.md` §4), and counts the members aboard. `stuck_ms` becomes 4000 unless all are aboard and the car is below 2.0, in which
@@ -234,8 +290,12 @@ case it grows by 2000; at 10000 the car's task status is set to 2 and `stuck_ms`
 | all aboard, target a human on foot | within 25 units (625 squared) the car's task is removed; once the car is below 0.5 all members get code 6 |
 | all aboard, otherwise, driver seat empty or its occupant alive | `stuck_ms` at 1000000: `car+0x2150` = `0x534`, the task is removed, all get code 6. Else seat 0 gets code 7, the rest 8, the car is dispatched at the target (`pursuit_event_dispatch_pursuit_vehicle`, with the group's `ai_group_get_car_factor`), and the task status decides: 1 and 3 remove the task and give code 6; 2 and 4 also write `0x534`, and 2 sets `stuck_ms` to 1000000 |
 | all aboard, driver dead | the task is removed; once the car is below 0.5 all get code 6 and `car+0x2150` = 0 |
-| not all aboard, no car hunt needed or given up | the task is removed; below 0.5 members in a vehicle get code 6, on-foot members not at code 5 get code 2, and with no member at code 5 the party is disbanded. This arm's `ret` at `0x00440dc4` ends the walk over the parties for that frame; every other arm, and this arm with the car still moving, jumps to the loop's continuation at `0x00440b1f` |
+| not all aboard, no car hunt needed or given up | the task is removed; below 0.5 members in a vehicle get code 6, on-foot members not at code 5 get code 2, and with no member at code 5 the party is disbanded |
 | not all aboard, otherwise, car at or below 0.5 | `stuck_ms` = 0; members aboard get code 8. With the commander aboard the rest get code 4. When 0.8 of the car's horizontal offset from `centre`, squared, exceeds `spread_sq` or 49, code 2 becomes 1 and code 3 becomes 4. Otherwise the rest get code 4 |
+
+**Which arms end the frame.** The arm for a given-up car (`0x00440b66`, `0x00440b84`), the four task status arms (1 to 4) and the
+"no car hunt needed" arm, also with the car still moving (`0x00440d2e`), leave the function through `0x00440dba`: the parties not yet
+walked wait for the next frame. The other arms go on at the loop's continuation, `0x00440b1f`.
 
 ### 4b. The member machine and the order codes
 
@@ -250,13 +310,13 @@ and *seen* that it has `last_seen` under 3000 ms old.
 | 1 | walk to the party car (`ai_action_new_move_to_car`) | *shot* and *seen*: to 3 within 5 units of the car, else 2. The commander to 4; within 5 units to 3 |
 | 2 | fight its current enemy (`ai_fight_modes_tick`) | stays |
 | 3 | crouch-fight (`ai_action_new_crouch_fight`) | stays |
-| 4 | walk to the party car | *shot* or mode 2: to 3. No seat position: to 3. Beyond 100 units of the player and within 20 of a free seat: `human_put_in_vehicle_at_seat`, to 8. Within 0.4 horizontally: to 5 with a free seat, else 11 |
+| 4 | walk to the party car | *shot* or mode 2: to 3. No seat position: to 3. Beyond 100 units of the player and within 20 of a free seat: `human_put_in_car_at_seat`, to 8. Within 0.4 horizontally: to 5 with a free seat, else 11 |
 | 5 | get into the party car (`human_use_actor(car, 1)`) | aboard: to 8, and the first member starts the engine. In another vehicle: to 6. Over 1 unit from the seat: to 4 |
 | 6 | leave its car once the car is nearly stopped (`human_use_actor(car, 2)`) | on foot: to 2 |
 | 7 | breathe (idle) | stays |
 | 8 | fire at its target (`ai_action_new_fire`) | stays |
 | 9 | stop the car (`ai_action_new_car_stop`, at `stop_position`) | *shot*, *seen* and first: to 3. Mode 1: to 4 |
-| 10 | aim from the car (`ai_action_new_car_aim`, at `stop_position`) | *shot*, *seen* and first: to 3. No writer in the tick |
+| 10 | walk to `stop_position` and aim at the car (`ai_action_new_car_aim`) | *shot*, *seen* and first: to 3. No writer in the tick |
 | 11 | outside `entity_ai`'s switch | stays |
 
 No code outside the manager reads a member record: `entity_ai`, `entity_update` and `program_process_command` call `ai_fight_manager_get_party` and read the party's
@@ -357,8 +417,8 @@ function starts, against the PS2 entries capable of having a PC function: `__ct_
 | `ai_fight_manager_get_party` | identical dual-branch search and inner scan; 272 / 272 = 1.00 |
 | `ai_fight_manager_clear_all_parties`, `ai_fight_manager_destroy` | near-identical on both builds: only `Destroy` opens with the reverse pass, and both builds emit `Init` first; 208 / 120 and 336 / 236 |
 | `ai_fight_manager_invalidate_actor` | pins three twins by position: `pursuit_event_remove_vehicle`, `ai_fight_manager_disband_followship`, `ai_fight_followship_set_commander` |
-| `ai_fight_followship_count_free_seats` | same seat array, same `car_get_owner` per seat, same early `return 0` |
-| `ai_fight_followship_take_car` | calls `count_free_seats` first and `new_car_party` last on both; the same 8-slot local index array and leader-first flag |
+| `ai_fight_followship_get_usable_seat_count` | same seat array, same `car_get_owner` per seat, same early `return 0` |
+| `ai_fight_followship_take_car` | calls `get_usable_seat_count` first and `new_car_party` last on both; the same 8-slot local index array and leader-first flag |
 | `ai_fight_followship_add_car_member` | same vehicle field, same compare against the car, same `kind == 4 && speed < 0.5` branch |
 | `ai_fight_followship_must_car_hunt` | shared 100.0, 10000.0, 2.0, kind codes 4 and 8, gate `kind == 2 \|\| 0x1b` |
 | `ai_fight_followship_copy_ctor`, `_copy_assign` | same field order; 288 / 236 = 1.22 and 640 / 200: GCC calls `do_assign<>` out of line where MSVC inlines the capacity branches |

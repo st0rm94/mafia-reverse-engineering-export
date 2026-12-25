@@ -1,6 +1,6 @@
 # `C_traffic_car` — entity kind `0xc`, the ambient-traffic MANAGER
 
-**Created** 2026-08-17 15:33 +0200 · **Modified** 2026-11-09 09:37 +0100
+**Created** 2026-08-17 15:33 +0200 · **Modified** 2026-12-25 19:27 +0100
 
 It is not "an ambient car". The class is one actor, and that actor is the **manager of the whole cruising
 population**, so one instance owns the car elements, the gangster crews, the adopted elements, the traffic-side view of
@@ -33,18 +33,18 @@ typedef struct C_traffic_car {              // : C_actor
     /* +0x074 */ S_ELEMENT  **elements;          // [H] one pointer per cruising element, element_count entries
     /* +0x078 */ uint32_t     unread_78;         // [U] 0 from traffic_car_game_init; no reader (class census)
     /* +0x07c */ S_ELEMENT  **type_pools;        // [H] per type: its array of 0x158-byte elements, type_count entries
-    /* +0x080 */ int         *type_pool_counts;  // [H] per type: the element count of its pool
-    /* +0x084 */ int          type_cycle[100];   // [H] the type drawn for each activation, indexed by type_cycle_index
-    /* +0x214 */ int          type_cycle_index;  // [H] the read position of type_cycle; game_init seeds 0
-    /* +0x218 */ int          active_count;      // [H] elements live now; activation stops at element_count
-    /* +0x21c */ int          designer_count;    // [H] the element count stored in the scene data, before the scale
-    /* +0x220 */ int          element_count;     // [H] designer_count * g_traffic_car_elems_coef, at least 1 above 0.05
+    /* +0x080 */ int32_t     *type_pool_counts;  // [H] per type: the element count of its pool
+    /* +0x084 */ int32_t     type_cycle[100];    // [H] the type drawn for each activation, indexed by type_cycle_index
+    /* +0x214 */ int32_t      type_cycle_index;  // [H] the read position of type_cycle; game_init seeds 0
+    /* +0x218 */ int32_t      active_count;      // [H] elements live now; activation stops at element_count
+    /* +0x21c */ int32_t      designer_count;    // [H] the element count stored in the scene data, before the scale
+    /* +0x220 */ int32_t      element_count;     // [H] designer_count * g_traffic_car_elems_coef, at least 1 above 0.05
     /* +0x224 */ float        despawn_distance;  // [H] designer value, seeded 180.0
     /* +0x228 */ float        near_distance;     // [H] designer value, seeded 150.0; the near end of the spawn distance
     /* +0x22c */ float        far_distance;      // [H] designer value, seeded 170.0; the far end of the spawn distance
     /* +0x230 */ float        spawn_distance;    // [H] the spawn distance of the current activation
     /* +0x234 */ S_traffic_car_type *types;      // [H] the designer's type table, type_count entries
-    /* +0x238 */ int          type_count;        // [H] entries in types, stored in the scene data
+    /* +0x238 */ int32_t      type_count;        // [H] entries in types, stored in the scene data
     /* +0x23c */ S_vector     query_position;    // [H] the point activation and routing measure from, set by traffic_car_ai
     /* +0x248 */ S_vector     query_direction;   // [H] the direction routing measures its angles from
     /* +0x254 */ C_roads     *roads;             // [H] the road graph; node table at its +0x08, stride 0xec
@@ -96,25 +96,25 @@ Read and written whole by the scene data functions (`0x20` bytes per row), `type
 
 ```c
 typedef struct S_traffic_car_type {
-    /* +0x00 */ char    model_name[0x14]; // [H] the car model, resolved by car_database_pack_id_by_model
+    /* +0x00 */ char    model_name[20];   // [H] the car model, resolved by car_database_pack_id_by_model
     /* +0x14 */ float   weight;           // [H] share of the elements, scaled by the mafia or police coefficient
-    /* +0x18 */ int     color_variant_count; // [H] the colour variants (%s%d.i3d, 0..9) the type's pool cycles through
+    /* +0x18 */ int32_t color_variant_count; // [H] the colour variants (%s%d.i3d, 0..9) the type's pool cycles through
     /* +0x1c */ uint8_t is_police;        // [H] copied to S_ELEMENT.is_police
     /* +0x1d */ uint8_t no_parking;       // [H] copied to S_ELEMENT.no_parking
     /* +0x1e */ uint8_t is_gang;          // [H] copied to S_ELEMENT.is_gang when is_police is clear
 } S_traffic_car_type;
 ```
 
-### 1c. `S_MAFIAN` — one spawned gangster crew (`0x0c`)
+### 1c. `S_MAFIA_CREW` — one spawned gangster crew (`0x0c`)
 
 Elements of the vector at `0x0065616c` (`g_traffic_mafia_crews_begin` / `_end` / `_cap`); no set count.
 
 ```c
-typedef struct S_MAFIAN {
+typedef struct S_MAFIA_CREW {
     /* +0x00 */ C_car   *car;        // [H] the crew's car
     /* +0x04 */ C_human *driver;     // [H] the man at the wheel
     /* +0x08 */ C_human *passenger;  // [H] the second man
-} S_MAFIAN;
+} S_MAFIA_CREW;
 ```
 
 ### 1d. `S_BRIDGE` — one drawbridge as traffic sees it (`0x08`)
@@ -130,7 +130,7 @@ typedef struct S_BRIDGE {
 
 ### 1e. `S_LOCKCROSS` — one crossing an element has locked (`0x22`)
 
-Elements of the vector at `C_driver+0x1ac`, the driver of the element: `traffic_car_lock_crossing` appends, `vec_erase_at_stride_0x22` removes.
+Elements of the vector at `C_driver+0x1ac`, the driver of the element: `traffic_car_lock_crossing` appends, `lockcross_vector_erase` removes.
 
 ```c
 typedef struct S_LOCKCROSS {
@@ -142,6 +142,45 @@ typedef struct S_LOCKCROSS {
 
 **Why four by four.** `traffic_car_clear_lane_blocking` walks exactly that nest over the node record: four approaches at stride `0x34`, four
 lanes at stride `8`.
+
+### 1f. `U_byte10_or_vector` — a stack slot `traffic_car_game_init` shares, 12 bytes
+
+`traffic_car_game_init` marks, per car type, which of up to ten colour variants exist in one byte each, and,
+in a later block, keeps the distance from a crossing to a parked car in the same slot. Both temporaries start
+at the slot's base, so the slot is a union.
+
+```c
+typedef union U_byte10_or_vector {           // 12 bytes; a stack slot two temporaries share
+    /* +0x00 */ uint8_t  color_used[10];     // [H] 1 = the type's colour variant k is loaded
+    /* +0x00 */ S_vector delta;              // [H] crossing position minus the car's position
+} U_byte10_or_vector;
+```
+
+### 1g. `U_ushort6_or_vector` — a stack slot `traffic_car_ai` shares, 12 bytes
+
+`traffic_car_ai` keeps the camera's view direction in this slot and, in a later block, the road nodes an
+element locks on its path, which it compares with the element's lock list and compacts. Both temporaries start
+at the slot's base, so the slot is a union; the list never grows past the dword after the slot, the loop's
+bound.
+
+```c
+typedef union U_ushort6_or_vector {          // 12 bytes; a stack slot two temporaries share
+    /* +0x00 */ uint16_t indices[6];         // [H] road node ids locked on the path
+    /* +0x00 */ S_vector direction;          // [H] the camera's view direction, normalised
+} U_ushort6_or_vector;
+```
+
+### 1h. `U_vector2x2_or_vector_railway` — a record two or more temporaries share
+
+`traffic_car_activate_elements` keeps two approach directions in this stack slot and, in its last block, a
+copy of the railway list.
+
+```c
+typedef union U_vector2x2_or_vector_railway { // 0x10 bytes
+    /* +0x00 */ S_vector2 points[2];            // [H] two approach directions, x and z
+    /* +0x00 */ vector_C_railway_ptr railways;  // [H] a copy of `g_railway_list`
+} U_vector2x2_or_vector_railway;
+```
 
 ## 2. Field evidence
 
@@ -170,7 +209,7 @@ cells were read from the bodies.
 | +0x238 | type_count | H | `traffic_car_ctor`, `traffic_car_duplicate_from`, `traffic_car_load_data` | `traffic_car_duplicate_from`, `traffic_car_game_done`, `traffic_car_game_init`, `traffic_car_load_data`, `traffic_car_save_data` | - |
 | +0x23c | query_position | H | `traffic_car_ai` | `traffic_car_ai`, `traffic_car_find_last_crossing`, `traffic_car_get_next_pos_info` | - |
 | +0x248 | query_direction | H | `traffic_car_ai` | `traffic_car_ai`, `traffic_car_find_last_crossing`, `traffic_car_get_next_pos_info` | - |
-| +0x254 | roads | H | `traffic_car_game_init` | `traffic_car_ai`, `traffic_car_clear_lane_blocking`, `traffic_car_deactivate_element`, `traffic_car_find_last_crossing`, `traffic_car_game_init`, `traffic_car_get_next_pos_info`, `traffic_car_lock_crossing` | - |
+| +0x254 | roads | H | `traffic_car_game_init` | `traffic_car_ai`, `traffic_car_clear_lane_blocking`, `traffic_car_deactivate_element`, `traffic_car_find_last_crossing`, `traffic_car_game_init`, `traffic_car_get_next_pos_info`, `traffic_car_lock_crossing`, `traffic_car_activate_elements` | - |
 | +0x258 | player | H | `traffic_car_ai`, `traffic_car_game_init` | `traffic_car_ai` | - |
 | +0x25c | unread_25c | U | `traffic_car_game_init` (1 at both exits) | - | stored unconditionally and never loaded (a trace over the kind-`0xc` functions and the `traffic_car_` prefix) |
 | +0x260 | activation_timer | H | `traffic_car_ai` | `traffic_car_ai` | - |
@@ -187,21 +226,21 @@ car) and `+0xd94` -> `structs/vehicle.md` (`seats` end, `+0xd24`), read by
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x0 | active | H | `traffic_car_activate_elements`, `traffic_car_deactivate_element`, `traffic_car_game_init` | `traffic_car_activate_elements`, `traffic_car_deactivate_adopted_elements`, `traffic_car_update` | - |
-| +0x4 | model | H | `traffic_car_deactivate_element`, `traffic_car_game_init` | `traffic_car_activate_elements`, `traffic_car_ai`, `traffic_car_change_state`, `traffic_car_game_init` | - |
+| +0x0 | active | H | `traffic_car_activate_elements`, `traffic_car_deactivate_element`, `traffic_car_game_init`, `traffic_car_adopt_car_with_new_driver` | `traffic_car_activate_elements`, `traffic_car_deactivate_adopted_elements`, `traffic_car_update`, `traffic_car_ai`, `traffic_car_game_done`, `traffic_car_activate_or_spawn_pursuit_vehicles`, `traffic_car_find_car_heading_at_point`, `traffic_car_hit`, `traffic_car_is_possible_coll` | - |
+| +0x4 | model | H | `traffic_car_deactivate_element`, `traffic_car_game_init` | `traffic_car_activate_elements`, `traffic_car_ai`, `traffic_car_change_state`, `traffic_car_game_init`, `traffic_car_adopt_car_with_new_driver`, `traffic_car_activate_or_spawn_pursuit_vehicles`, `traffic_car_game_done`, `traffic_car_registry_set_hidden`, `traffic_car_spawn_mafia_pursuit_car`, `traffic_car_take_over_cruising_car`, `pedestrian_manager_try_send_pedestrian_to_parked_car` | - |
 | +0x8 | pool_model | M | - | `traffic_car_deactivate_element` (behind `+0x151`) | no non-zero writer (`.text` scan): zeroed only with the record; the read sits behind `taken_over` and is a dead branch |
-| +0xc | car | H | `traffic_car_deactivate_element`, `traffic_car_game_init` | `traffic_car_change_state`, `traffic_car_deactivate_element`, `traffic_car_release_stolen_car`, `traffic_car_take_over_cruising_car`, `traffic_car_update` | - |
-| +0x10 | pool_car | M | - | `traffic_car_deactivate_element` (behind `+0x151`), `traffic_car_adopt_car_with_new_driver` (`+0x10 == car`) | no non-zero writer (`.text` scan): zeroed only with the record, so neither test can succeed |
-| +0x14 | driver | H | `traffic_car_destroy_crew_for_car`, `traffic_car_game_init` | `traffic_car_clear_lane_blocking`, `traffic_car_deactivate_element`, `traffic_car_game_done` | - |
+| +0xc | car | H | `traffic_car_deactivate_element`, `traffic_car_game_init` | `traffic_car_change_state`, `traffic_car_deactivate_element`, `traffic_car_release_stolen_car`, `traffic_car_take_over_cruising_car`, `traffic_car_update`, `traffic_car_activate_elements`, `traffic_car_ai`, `traffic_car_destroy_crew_for_car`, `traffic_car_adopt_car_with_new_driver`, `traffic_car_game_done`, `traffic_car_activate_or_spawn_pursuit_vehicles`, `traffic_car_find_car_heading_at_point`, `traffic_car_hit`, `traffic_car_is_possible_coll`, `traffic_car_kill_occupant_on_hit`, `traffic_car_on_collision_try_register_assault_on_gang_car`, `traffic_car_on_collision_try_register_assault_on_police_car`, `traffic_car_registry_set_hidden`, `traffic_car_seat_pedestrian_as_driver`, `traffic_car_spawn_mafia_pursuit_car`, `car_update`, `railway_clamp_movement_against_traffic`, `pedestrian_manager_try_send_pedestrian_to_parked_car`, `ai_group_get_closest_usable_car` | - |
+| +0x10 | pool_car | M | - | `traffic_car_deactivate_element` (behind `+0x151`), `traffic_car_adopt_car_with_new_driver` (`+0x10 == car`), `traffic_car_ai` (the null test that picks the `car` branch), `railway_clamp_movement_against_traffic` | no non-zero writer (`.text` scan): zeroed only with the record, so neither test can succeed |
+| +0x14 | driver | H | `traffic_car_destroy_crew_for_car`, `traffic_car_game_init` | `traffic_car_clear_lane_blocking`, `traffic_car_deactivate_element`, `traffic_car_game_done`, `traffic_car_activate_elements`, `traffic_car_ai`, `traffic_car_lock_crossing`, `traffic_car_prepare_next_direction`, `traffic_car_adopt_car_with_new_driver`, `traffic_car_get_bridge_car_count`, `traffic_car_seat_pedestrian_as_driver` | - |
 | +0x18 | query_distance | H | `traffic_car_ai` (`0x004fc76c`, `0x004fee5f`) | - | the element's distance to `query_position`. No reader among the `traffic_car_*` functions and the two parking-list readers, `pedestrian_manager_try_send_pedestrian_to_parked_car` and `ai_group_get_closest_usable_car` (they read `+0x04` and `+0x0c`); the `call [reg+0x18]` of `traffic_car_release_stolen_car` and `traffic_car_seat_pedestrian_as_driver` is a vtable call on the human model |
-| +0x1c | driver_model | H | `traffic_car_deactivate_element`, `traffic_car_destroy_crew_for_car`, `traffic_car_game_init` | `traffic_car_deactivate_element`, `traffic_car_destroy_crew_for_car`, `traffic_car_game_done`, `traffic_car_release_stolen_car` | - |
-| +0x20 | passenger_model | H | `traffic_car_deactivate_element`, `traffic_car_destroy_crew_for_car`, `traffic_car_release_stolen_car`, `traffic_car_seat_pedestrian_as_driver` | `traffic_car_deactivate_element`, `traffic_car_destroy_crew_for_car`, `traffic_car_game_done`, `traffic_car_release_stolen_car` | - |
-| +0x24 | anim_machine | H | `traffic_car_element_ctor` | `traffic_car_deactivate_element`, `traffic_car_destroy_crew_for_car`, `traffic_car_kill_occupant_on_hit` | `structs/anim_machine.md` |
+| +0x1c | driver_model | H | `traffic_car_deactivate_element`, `traffic_car_destroy_crew_for_car`, `traffic_car_game_init` | `traffic_car_deactivate_element`, `traffic_car_destroy_crew_for_car`, `traffic_car_game_done`, `traffic_car_release_stolen_car`, `traffic_car_activate_elements`, `traffic_car_ai`, `traffic_car_adopt_car_with_new_driver`, `traffic_car_kill_occupant_on_hit`, `traffic_car_spawn_mafia_pursuit_car` | - |
+| +0x20 | passenger_model | H | `traffic_car_deactivate_element`, `traffic_car_destroy_crew_for_car`, `traffic_car_release_stolen_car`, `traffic_car_seat_pedestrian_as_driver` | `traffic_car_deactivate_element`, `traffic_car_destroy_crew_for_car`, `traffic_car_game_done`, `traffic_car_release_stolen_car`, `traffic_car_activate_elements`, `traffic_car_ai`, `traffic_car_game_init`, `traffic_car_adopt_car_with_new_driver`, `traffic_car_kill_occupant_on_hit`, `traffic_car_spawn_mafia_pursuit_car` | - |
+| +0x24 | anim_machine | H | `traffic_car_element_ctor`, `traffic_car_adopt_car_with_new_driver` (`anim_machine_ctor`), `traffic_car_ai` (init from the model, tick) | `traffic_car_deactivate_element`, `traffic_car_destroy_crew_for_car`, `traffic_car_kill_occupant_on_hit`, `traffic_car_ai`, `traffic_car_seat_pedestrian_as_driver` | `structs/anim_machine.md` |
 | +0x14c | door_anim_running | H | `traffic_car_activate_elements` (0), `traffic_car_ai`, `traffic_car_seat_pedestrian_as_driver` | `traffic_car_ai`, `traffic_car_deactivate_element` | a door animation is running, the driver getting out to park or a pedestrian getting in; ticked until it ends, then cleared |
 | +0x14d | taken_from_driver | H | `traffic_car_activate_elements`, `traffic_car_seat_pedestrian_as_driver` (0), `traffic_car_release_stolen_car` (1) | `traffic_car_ai` | the car was taken from its driver: the AI only measures its distance and deactivates it beyond `despawn_distance` |
 | +0x14e | pedestrian_boarding | H | `traffic_car_activate_elements` (0), `traffic_car_seat_pedestrian_as_driver` (1) | `traffic_car_ai`, `traffic_car_deactivate_element` | the running animation is a pedestrian boarding: when it ends, the passenger model `+0x20` becomes the driver man; such an element is not parked |
 | +0x14f | no_parking | H | `traffic_car_game_init` (the type's `+0x1d`), `traffic_car_adopt_car_with_new_driver` (1) | `traffic_car_ai` | the element is never picked to park |
-| +0x150 | is_police | H | `traffic_car_adopt_car_with_new_driver`, `traffic_car_game_init` | `traffic_car_activate_elements`, `traffic_car_activate_or_spawn_pursuit_vehicles`, `traffic_car_deactivate_element`, `traffic_car_game_init`, `traffic_car_on_collision_try_register_assault_on_police_car` | - |
+| +0x150 | is_police | H | `traffic_car_adopt_car_with_new_driver`, `traffic_car_game_init` | `traffic_car_activate_elements`, `traffic_car_activate_or_spawn_pursuit_vehicles`, `traffic_car_deactivate_element`, `traffic_car_game_init`, `traffic_car_on_collision_try_register_assault_on_police_car`, `traffic_car_ai` | - |
 | +0x151 | taken_over | M | `traffic_car_deactivate_element` (0) | `traffic_car_deactivate_element`, `traffic_car_take_over_cruising_car`, `traffic_car_update` | no non-zero writer (`.text` scan): 5 accesses in the image, the only store 0; its readers are dead branches |
 | +0x152 | in_pursuit | H | `traffic_car_activate_or_spawn_pursuit_vehicles`, `traffic_car_deactivate_element`, `traffic_car_spawn_mafia_pursuit_car`, `traffic_car_take_over_cruising_car` | `traffic_car_ai`, `traffic_car_on_collision_try_register_assault_on_gang_car`, `traffic_car_on_collision_try_register_assault_on_police_car` | - |
 | +0x153 | used_since_reset | H | `traffic_car_activate_elements` (1; 0 on the pool reset) | `traffic_car_activate_elements` (`[ecx-5]` walking pointer, `0x004f7812`) | the round-robin marker: an activation takes an inactive element not used since the pool's last reset |
@@ -219,11 +258,11 @@ car) and `+0xd94` -> `structs/vehicle.md` (`seats` end, `+0xd24`), read by
 | +0x1d | no_parking | H | `traffic_car_load_data` | `traffic_car_game_init` | copied to `S_ELEMENT` `no_parking` |
 | +0x1e | is_gang | H | `traffic_car_load_data` | `traffic_car_game_init` | - |
 
-### 2d. `S_MAFIAN`
+### 2d. `S_MAFIA_CREW`
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x0 | car | H | `traffic_car_spawn_mafia_pursuit_car` | `traffic_car_update` | - |
+| +0x0 | car | H | `traffic_car_spawn_mafia_pursuit_car` | `traffic_car_update`, `traffic_car_game_done` | - |
 | +0x4 | driver | H | `traffic_car_spawn_mafia_pursuit_car` | `traffic_car_update` | - |
 | +0x8 | passenger | H | `traffic_car_spawn_mafia_pursuit_car` | `traffic_car_update` | - |
 
@@ -238,9 +277,30 @@ car) and `+0xd94` -> `structs/vehicle.md` (`seats` end, `+0xd24`), read by
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x0 | blocks_a | H | `traffic_car_lock_crossing` | `traffic_car_clear_lane_blocking` | - |
+| +0x0 | blocks_a | H | `traffic_car_lock_crossing` | `traffic_car_clear_lane_blocking`, `lockcross_vector_erase` | - |
 | +0x10 | blocks_b | H | `traffic_car_lock_crossing` | `traffic_car_clear_lane_blocking` | - |
-| +0x20 | node | H | `traffic_car_lock_crossing` | `traffic_car_clear_lane_blocking`, `traffic_car_lock_crossing` | - |
+| +0x20 | node | H | `traffic_car_lock_crossing` | `traffic_car_clear_lane_blocking`, `traffic_car_lock_crossing`, `traffic_car_ai` | - |
+
+### 2g. `U_byte10_or_vector`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | color_used | H | `traffic_car_game_init` | `traffic_car_game_init` | cleared, set for the variants the car database lists, read per pool element |
+| +0x00 | delta | H | `traffic_car_game_init` | `traffic_car_game_init` | compared with the next crossing's distance |
+
+### 2h. `U_ushort6_or_vector`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | indices | H | `traffic_car_ai`, `traffic_car_activate_elements` | `traffic_car_ai`, `traffic_car_activate_elements` | matched against the element's lock list and compacted |
+| +0x00 | direction | H | `traffic_car_ai`, `traffic_car_activate_elements` | `traffic_car_ai`, `traffic_car_activate_elements` | copied to `query_direction` |
+
+### 2i. `U_vector2x2_or_vector_railway`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | points | H | `traffic_car_activate_elements` | `traffic_car_activate_elements` | - |
+| +0x00 | railways | H | `traffic_car_activate_elements` | `traffic_car_activate_elements` | - |
 
 ## 3. Method family
 
@@ -281,11 +341,11 @@ None.
 
 | PC VA | PC name | PS2 twin | PS2 VA | Status | Role |
 |---|---|---|---|---|---|
-| 0x004254e0 | `traffic_car_get_registry_header_addr` | - | - | - | CONFIRMED `dword_vec_copy_assign` and then counts it with `vec_count_stride_0x4`, which reads `obj+4`/`obj+8` |
+| 0x004254e0 | `traffic_car_get_registry_header_addr` | - | - | - | CONFIRMED `dword_vec_copy_ctor` and then counts it with `vec_count_stride_0x4`, which reads `obj+4`/`obj+8` |
 | 0x00461180 | `stub_noop_args4_00461180` | `NetDirect__13C_traffic_carFUi` | 0x00212d70 | base-stub | slot 15, `NetDirect`, shared by 30 vtables (§6) |
 | 0x004f6660 | `traffic_car_init` | `Init__13C_traffic_carFP9I3D_frame` | 0x002122a0 | CONFIRMED | Slot 18 — this class overrides it rather than folding onto the shared default |
 | 0x004f66b0 | `traffic_car_change_state` | `ChangeState__13C_traffic_carFv` | 0x00212300 | CONFIRMED | Slot 27 |
-| 0x004f67e0 | `traffic_car_registry_set_enabled` | `Scipni__13C_traffic_carFb` | 0x00212510 | CONFIRMED | - |
+| 0x004f67e0 | `traffic_car_registry_set_hidden` | `Scipni__13C_traffic_carFb` | 0x00212510 | CONFIRMED | - |
 | 0x004f6900 | `traffic_car_duplicate_from` | `DuplicateFrom__13C_traffic_carFP7C_actor` | 0x00212700 | CONFIRMED | Slot 21 |
 | 0x004f69c0 | `traffic_car_save_data` | `SaveData__13C_traffic_carFP7C_chunk` | 0x002127e0 | CONFIRMED | Slot 19 |
 | 0x004f6af0 | `traffic_car_load_data` | `LoadData__13C_traffic_carFP7C_chunk` | 0x00212960 | CONFIRMED | Slot 20 |
@@ -323,7 +383,7 @@ None.
 | 0x00507f80 | `traffic_car_save_game_get_size` | `SaveGameGetSize__13C_traffic_carFv` | 0x0022ab10 | CONFIRMED | Savegame triple, slot 22 |
 | 0x00507f90 | `traffic_car_save_game_save` | `SaveGameSave__13C_traffic_carFPPv` | 0x0022ab30 | CONFIRMED | Savegame triple, slot 23 |
 | 0x00507fc0 | `traffic_car_save_game_load` | `SaveGameLoad__13C_traffic_carFPPv` | 0x0022ab80 | CONFIRMED | Savegame triple, slot 24 |
-| 0x00574a40 | `stub_noop_cdecl_00574a40` | `Death__13C_traffic_carFv` | 0x002127d0 | base-stub | slot 29, `Death`, shared by 36 vtables (§6) |
+| 0x00574a40 | `stub_noop_args0_00574a40` | `Death__13C_traffic_carFv` | 0x002127d0 | base-stub | slot 29, `Death`, shared by 36 vtables (§6) |
 
 ### 3d. Free helpers
 
@@ -335,15 +395,15 @@ None.
 | 0x004f6430 | `crt_static_ctor_004f6430` | - | - | - | Static-init scaffolding |
 | 0x004f64b0 | `crt_static_ctor_004f64b0` | - | - | - | Static-init scaffolding |
 | 0x004f6530 | `crt_static_ctor_004f6530` | - | - | - | Static-init scaffolding |
-| 0x004f76c0 | `thunk_stub_noop_cdecl_00574a40` | - | - | - | Named `thunk_<target>` by its target; the name was verified unique (0 prior occurrences) |
+| 0x004f76c0 | `traffic_car_element_dtor` | - | - | - | destructor of the 0x158-byte element: `add ecx, 0x24` and a jump to the empty machine destructor |
 | 0x004faf30 | `vec2_scale_to` | - | - | - | `S_vector` or vector helper of the unit; `structs/vehicle.md` and the unit's callers |
 | 0x004faf50 | `vec2_add_in_place` | - | - | - | `S_vector` or vector helper of the unit; `structs/vehicle.md` and the unit's callers |
 | 0x004faf70 | `vec2_sub_to` | - | - | - | `S_vector` or vector helper of the unit; `structs/vehicle.md` and the unit's callers |
 | 0x004faf90 | `vec2_line_intersect` | - | - | - | `S_vector` or vector helper of the unit; `structs/vehicle.md` and the unit's callers |
-| 0x00507ff0 | `vec_count_stride_0xec` | - | - | - | Bare vector size, stride 0xec |
-| 0x00508020 | `vec_count_stride_0x22` | - | - | - | Bare vector size, stride 0x22 (the PC `S_LOCKCROSS` record) |
-| 0x00508050 | `vec_erase_at_stride_0x22` | - | - | - | Bare vector erase, stride 0x22 |
-| 0x005080b0 | `vec_clear_keep_capacity` | - | - | - | Bare vector clear |
+| 0x00507ff0 | `road_crossing_vector_size` | - | - | - | Bare vector size, stride 0xec |
+| 0x00508020 | `lockcross_vector_size` | - | - | - | Bare vector size, stride 0x22 (the PC `S_LOCKCROSS` record) |
+| 0x00508050 | `lockcross_vector_erase` | - | - | - | Bare vector erase, stride 0x22 |
+| 0x005080b0 | `lockcross_vector_clear` | - | - | - | Bare vector clear |
 | 0x005080f0 | `stl_copy_range_stride_0x22` | - | - | - | Bare range copy, stride 0x22 |
 
 ## 4. The ADOPTED flag
@@ -378,7 +438,7 @@ quartet and one bit of the shared run-once word `g_traffic_car_static_dtor_guard
 | `0x04` | `0x0065619c` | `g_traffic_car_registry` |
 | `0x08` | `0x0065618c` | `g_traffic_parking_cars` |
 | `0x10` | `0x0065617c` | the stolen cars, `C_car *` (`g_traffic_stolen_cars`) |
-| `0x20` | `0x0065616c` | the crew records, `S_MAFIAN` (`g_traffic_mafia_crews_*`) |
+| `0x20` | `0x0065616c` | the crew records, `S_MAFIA_CREW` (`g_traffic_mafia_crews_*`) |
 
 Two counters, each with exactly one incrementer and one release:
 
@@ -402,7 +462,7 @@ Slots 0–12 are the `C_actor_track` base (`structs/actor_track.md`). The class'
 | 22–24 | the `traffic_car_save_game_*` triple | - |
 | 25 / 26 | `traffic_car_game_init` / `_game_done` | - |
 | 27 | `traffic_car_change_state` | - |
-| 29 | `stub_noop_cdecl_00574a40` | `Death`, shared by 36 vtables — no twin stamp |
+| 29 | `stub_noop_args0_00574a40` | `Death`, shared by 36 vtables — no twin stamp |
 | 31 | `traffic_car_hit` | own override |
 | 33 | `traffic_car_is_possible_coll` | - |
 | 39 | `traffic_car_collision` | 🔑 **exactly 1 dataref** — this class's own, not a shared stub |
@@ -454,7 +514,7 @@ register-supplied amount on a base that is no longer an affine function of the e
 models a call as a constant stack purge and fails with *"Low-level Error: Cannot properly adjust
 input varnodes"*. 17 functions call `__chkstk` and all others decompile; this is the only one
 that also realigns ESP (`and esp,0xfffffff8` occurs 5 times in the image, no other near a probe
-call). The body in the annotated decomp was produced by naming `0x00624fa0` `__chkstk` and marking
+call). The body in the decomp was produced by naming `0x00624fa0` `__chkstk` and marking
 it inline, which enables Ghidra's built-in `alloca_probe` p-code injection.
 
 ### 8a. Globals near the class
@@ -463,7 +523,7 @@ it inline, which enables Ghidra's built-in `alloca_probe` p-code injection.
 |---|---|
 | `0x00656154` / `0x00656158` / `0x0065615c` | `g_traffic_car_elems_coef` / `g_traffic_car_mafia_coef` / `g_traffic_car_police_coef`, seeded to `1.0f` by the ctor; `traffic_car_game_init` scales the element count by the first and weights the mafia / police spawn entries by the other two |
 | `0x00656160` | `g_traffic_car_activation_suspended` — `traffic_car_ai` skips `traffic_car_activate_elements` while it is set; `traffic_car_game_init` clears it twice and nothing on the PC sets it |
-| `0x00656161` | `g_traffic_cars_enabled` |
+| `0x00656161` | `g_traffic_cars_hidden` |
 
 ## 9. PC vs PS2
 

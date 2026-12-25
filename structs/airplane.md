@@ -1,6 +1,6 @@
 # `C_airplane` — the scripted aeroplane actor
 
-**Created** 2026-08-04 13:27 +0200 · **Modified** 2026-11-09 18:20 +0100
+**Created** 2026-08-04 13:27 +0200 · **Modified** 2026-12-25 17:48 +0100
 
 A `C_actor` subclass: the aeroplane the player shoots down from a moving car in
 **MISE16-LETISTE** (the scene name is the Czech word for airport). It flies a route over the nav web, takes damage into two
@@ -54,8 +54,8 @@ typedef struct C_airplane {                 // 0x3f0 bytes; PC offsets
     /* +0x100 */ S_quat      rot_to;            // [H] slerp end of the current segment
     /* +0x110 */ C_web_node *node_target;       // [H] the node being flown to
     /* +0x114 */ C_web_node *node_prev;         // [H] the node the segment starts at
-    /* +0x118 */ vector      prop_blades;       // [H] the vrt1..vrt3 frames; shown by +0x169
-    /* +0x128 */ vector      prop_discs;        // [H] the on_vrt1..on_vrt3 frames; shown by +0x168
+    /* +0x118 */ std::vector<I3D_frame *>    prop_blades;       // [H] the vrt1..vrt3 frames; shown by +0x169
+    /* +0x128 */ std::vector<I3D_frame *>    prop_discs;        // [H] the on_vrt1..on_vrt3 frames; shown by +0x168
     /* +0x138 */ float       prop_angle;        // [H] the shared blade angle, wraps at 2*pi
     /* +0x13c */ float       prop_speed;        // [H] ramps toward prop_speed_max
     /* +0x140 */ S_vector    prop_axis;         // [H] the rotation axis passed to each frame
@@ -96,7 +96,7 @@ read in the bodies (the same displacement on a frame or a save buffer is exclude
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x000 | base | H | `airplane_ctor` (through `actor_ctor`; kind `+0x10` = `0x16`) | `folded_get_dword_0x10` (the kind); the methods of §3 (the position `+0x24`, the frame `+0x68`) | the inherited band |
+| +0x000 | base | H | `airplane_ctor` (through `actor_ctor`; kind `+0x10` = `0x16`) | `folded_get_dword_0x10` (the kind); the methods of §3 (the position `+0x24`, the frame `+0x68`), `airplane_fly_along_route` | the inherited band |
 | +0x070 | acceleration | H | `airplane_ctor`, `airplane_load_data`, `airplane_duplicate_from` | `airplane_ai_tick`, `airplane_save_data` | speed += `dt × acceleration × 0.001` in both moving states (§4) |
 | +0x074 | takeoff_speed | H | the band writers ¹ | `airplane_ai_tick`, `airplane_save_data` | the takeoff run's target, and the denominator of the sound-1 pitch |
 | +0x078 | initial_speed | H | the band writers | `airplane_game_init`, `airplane_save_data` | copied into `speed` |
@@ -122,8 +122,8 @@ read in the bodies (the same displacement on a frame or a save buffer is exclude
 | +0x100 | rot_to | H | `airplane_game_init` (= `rot_from`), `airplane_pick_next_web_node` (the frame orientation aimed along the next segment) | `airplane_ai_tick` | - |
 | +0x110 | node_target | H | `airplane_ctor` (= 0), `airplane_start_ground_run` (the start node), `airplane_pick_next_web_node`, `airplane_save_game_load` | `airplane_ai_tick` (arrival: squared distance < 0.5), `airplane_fly_along_route`, `airplane_pick_next_web_node`, `airplane_save_game_save` | a `C_web_node` record of the mission's nav web, stride `0x1e`; saved as an index |
 | +0x114 | node_prev | H | `airplane_ctor` (= 0), `airplane_game_init` (= 0), `airplane_start_ground_run` (= 0), `airplane_pick_next_web_node` (= the old target), `airplane_save_game_load` | `airplane_ai_tick`, `airplane_fly_along_route`, `airplane_pick_next_web_node`, `airplane_save_game_save` | saved as an index |
-| +0x118 | prop_blades | H | `airplane_ctor` (empty), `airplane_game_init` (`std_vector4_insert_n`) | `airplane_apply_propeller_visibility`, `airplane_spin_propellers`, `airplane_dtor` (frees it second) | allocator byte `+0x118`, begin / end / capacity `+0x11c` / `+0x120` / `+0x124` |
-| +0x128 | prop_discs | H | `airplane_ctor` (empty), `airplane_game_init` | `airplane_apply_propeller_visibility`, `airplane_spin_propellers`, `airplane_dtor` (frees it first) | begin / end / capacity `+0x12c` / `+0x130` / `+0x134` |
+| +0x118 | prop_blades | H | `airplane_ctor` (empty), `airplane_game_init` (`std_vector4_insert_n`), `airplane_dtor` | `airplane_apply_propeller_visibility`, `airplane_spin_propellers`, `airplane_dtor` (frees it second) | allocator byte `+0x118`, begin / end / capacity `+0x11c` / `+0x120` / `+0x124` |
+| +0x128 | prop_discs | H | `airplane_ctor` (empty), `airplane_game_init`, `airplane_dtor` | `airplane_apply_propeller_visibility`, `airplane_spin_propellers`, `airplane_dtor` (frees it first) | begin / end / capacity `+0x12c` / `+0x130` / `+0x134` |
 | +0x138 | prop_angle | H | `airplane_ctor`, `airplane_game_init` (= 0), `airplane_spin_propellers`, `airplane_save_game_load` | `airplane_spin_propellers`, `airplane_save_game_save` | wraps at 2π |
 | +0x13c | prop_speed | H | `airplane_game_init`, `airplane_spin_propellers`, `airplane_save_game_load` | `airplane_spin_propellers`, `airplane_save_game_save` | - |
 | +0x140 | prop_axis | H | `airplane_game_init` (the axis of the last propeller frame found) | `airplane_spin_propellers` | - |
@@ -206,7 +206,7 @@ The class has no accessor of its own.
 | 0x00453a10 | `airplane_get_material_id` | `GetMaterialID__10C_airplaneFP9I3D_frame` | 0x0011ea90 | CONFIRMED | slot 32; `return 0x13;` (material 19) on both builds |
 | 0x00461180 | `stub_noop_args4_00461180` | `NetDirect__10C_airplaneFUi` | 0x0011c8a0 | base-stub | slot 15; the shared one-argument no-op (`c2 04 00`, in 30 vtables); the PS2 body is a bare `return` |
 | 0x004ae890 | `actor_subclass_init_require_frame` | `Init__10C_airplaneFP9I3D_frame` | 0x001194e0 | CONFIRMED | slot 18; `if (!frame) return false; return C_actor::Init(frame);` on both builds — an ICF fold shared by 6 vtables, listed in each owner's doc |
-| 0x00574a40 | `stub_noop_cdecl_00574a40` | `Death__10C_airplaneFv` | 0x0011ad40 | base-stub | slot 29, the `Death` slot (PS2 slot 18, between `GetActorSpeed` and `Collision`); the PS2 body is a bare `return` |
+| 0x00574a40 | `stub_noop_args0_00574a40` | `Death__10C_airplaneFv` | 0x0011ad40 | base-stub | slot 29, the `Death` slot (PS2 slot 18, between `GetActorSpeed` and `Collision`); the PS2 body is a bare `return` |
 
 The other slots are `C_actor`'s: `actor_release` (17), `actor_get_actor_speed` (28),
 `stub_retfalse_args24_00482690` (30, the inherited `Collision`), `actor_get_bound_points_2d` (34)
@@ -302,7 +302,7 @@ matches one for one.
 |---|---|---|
 | `Init__10C_airplaneFP9I3D_frame` | 44 | the bare forwarder `if (!frame) return false; return C_actor::Init(frame);`; slot 18 holds the shared `actor_subclass_init_require_frame`, statement-identical to it and present in 6 vtables |
 | `NetDirect__10C_airplaneFUi` | 8 | slot 15 holds `stub_noop_args4_00461180`, whose whole body is `c2 04 00` (`ret 4` = exactly one 4-byte argument), in 30 vtables |
-| `Death__10C_airplaneFv` | 8 | slot 29 holds `stub_noop_cdecl_00574a40`; the PS2 vtable puts `Death` between `GetActorSpeed` and `Collision`, which is PC slot 29 |
+| `Death__10C_airplaneFv` | 8 | slot 29 holds `stub_noop_args0_00574a40`; the PS2 vtable puts `Death` between `GetActorSpeed` and `Collision`, which is PC slot 29 |
 
 `GetMaterialID` survives as its own PC function only because it returns a distinct constant
 (`0x13`) rather than nothing. `GetEnginesPos` has no PC counterpart at the one place PS2

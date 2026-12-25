@@ -1,6 +1,6 @@
 # `C_console` — the on-screen text console
 
-**Created** 2026-08-31 22:48 +0200 · **Modified** 2026-11-16 16:16 +0100
+**Created** 2026-08-31 22:48 +0200 · **Modified** 2026-12-17 19:00 +0100
 
 A `0x3c`-byte scrolling text buffer with five methods, whose lines age faster the fuller it is, plus a global registry of live instances, a shared bitmap font and a
 1000-vertex quad batch.
@@ -8,10 +8,13 @@ A `0x3c`-byte scrolling text buffer with five methods, whose lines age faster th
 **No console line is ever written in the retail build.** The two global instances and the network session's registered one (§5a) are
 drawn every frame, but they stay empty: an image-wide `mov ecx, <console>` scan finds only `console_clear`, `console_tick`,
 `console_register` and `console_unregister`, no code touches either global's line vector, and the PC has no `OutText` / `Sprintf` (§7).
-No input is bound to a console.
+No input is bound to a console. A second gap keeps them blank as well: the glyph table the renderer needs is not in the retail
+data (§4).
 
 Not to be confused with the HUD's own message console (`hud_console_push_message`), a different class in a different translation unit,
-nor with `G_ConsoleControls`, where "Console" means the games console (`structs/input.md`).
+nor with `G_ConsoleControls`, where "Console" means the games console (`structs/input.md`). The script command `console_addtext`
+writes to that HUD ring (`hud_console_print` on the HUD object at `0x00658330`), never to a `C_console`; in game the HUD ring and a
+`C_console` draw in different fonts in the same screen corner.
 
 | | |
 |---|---|
@@ -119,7 +122,7 @@ configures the two globals (§5a); `net_session_ctor` constructs two more instan
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
 | +0x0 | console | H | `console_register` | `console_register`, `console_render_all`, `console_unregister` | the key |
-| +0x4 | flags | H | `console_register` | `console_render_all` | §2a |
+| +0x4 | flags | H | `console_register`, `console_unregister` | `console_render_all`, `console_unregister` | §2a |
 | +0x8 | refcount | H | `console_register`, `console_unregister` | `console_unregister` | starts at 1, bumped by a repeat registration |
 
 ### 2a. `S_con_register.flags`
@@ -177,7 +180,7 @@ None: every function does more than one load or store.
 | PC VA | PC name | PS2 twin | PS2 VA | Status | Role |
 |---|---|---|---|---|---|
 | 0x005d44f0 | `console_render_all` | `ConsoleRender__Fv` | 0x00275350 | CONFIRMED | the per-frame pass, last record first: renders while `g_console_enabled` or flag bit 1, clears on flag bit 0; nothing without a font texture |
-| 0x005d45c0 | `console_load_font` | - | - | - | the body behind `console_font_init`: loads `editfont.bmp` into the pointer it is given and reads `fnt_matrix.bin` into `g_console_font_matrix` |
+| 0x005d45c0 | `console_load_font` | - | - | - | the body behind `console_font_init`: loads `editfont.bmp` into the pointer it is given and reads `fnt_matrix.bin` into `g_console_font_matrix`, which the retail data does not ship (§4) |
 | 0x005d4620 | `console_font_init` | `ConsolesInit__Fv` | 0x00275570 | CONFIRMED | a 10-byte forwarder |
 | 0x005d4630 | `console_font_release` | `ConsolesDone__Fv` | 0x00275580 | CONFIRMED | releases the font texture |
 
@@ -207,6 +210,15 @@ Two of those sizes fall out of the code rather than out of the addresses, and th
 `DAT_006f7afc` / `_006f7b00` / `_006f7b04` / `_006f7b08` and `DAT_006efdfc`..`DAT_006efe14` are Ghidra symbols on the fields of record 0 of
 those two arrays, not separate globals, and stay unrenamed.
 
+**The glyph table is not shipped.** No `fnt_matrix.bin` exists in the retail data, so `console_load_font` leaves
+`g_console_font_matrix` at the zeroes it writes before the read. `console_render` emits no quad for a glyph whose `advance` is 0, and
+advances the pen by 0.4 glyph heights instead, so every line renders as empty space. `editfont.bmp` (256 x 256, 8-bit) holds a
+proportional font in 8 rows of 32 pixels: `A`-`L`, `M`-`V`, `W`-`Z` and `a`-`i`, `j`-`x`, `y` `z` and the digits, then three rows of
+punctuation and accented marks. A 3-pixel marker column on the left edge marks each row, and the glyphs are separated by empty columns,
+so the table can be rebuilt from the bitmap: `u0` / `u1` from a glyph's columns, `v0` / `v1` from its row, `advance` = the glyph width
+divided by the 32-pixel row height (the render draws each quad `advance` glyph heights wide). The render indexes the table with a
+signed `char`, so a byte above `0x7f` reads before the table.
+
 ## 5. Two separate objects, not an array
 
 `0x006f9160` and `0x006f919c` are `0x3c` apart, one class size, but they are **two independent file-scope objects** that the linker lays out
@@ -230,6 +242,10 @@ callsites.
 | anchor_bottom | 0 | 1, grows upward |
 | registry flags | 3 = always render + clear every frame | 2 = always render, never auto-clear |
 | reads as | a per-frame transient overlay | a scrolling message log |
+
+In game, with code added that writes lines to both consoles and a glyph table rebuilt from `editfont.bmp`, both render as this
+table predicts: the pale-green overlay block at mid-height on the left edge, the white log line at the bottom left, the glyphs
+drawn transparent over the scene. The overlay's text is rewritten every frame, before `console_render_all` draws and then clears it.
 
 `g_net_session` embeds two more at `+0x20` and `+0x5c`. Only the one at `+0x5c` is registered (flags 3); the one at `+0x20` is constructed and
 destroyed but never registered: `console_register` has exactly one callsite in `net_session_ctor` and it is `mov ecx,edi`, the same register
@@ -290,7 +306,11 @@ carry the same forwarder-plus-body pair, and only the forwarder is a symbol on P
 instantiates exactly two vector types (`S_console_line`, `S_con_register`) and no third, so there is no PS2 symbol to name its element type from.
 
 **Where the PS2 writes to a console and the PC does not.** `Tick__6C_gameFUi` calls `Tick__9C_consoleFUi` and then, behind `C_game+0x1338 & 2`, emits
-five `OutText` and two `Sprintf` calls printing the mission name and the player's world position. `MessageBoxGraph__FPcPcPcPcPc` emits seven more. The PC
+five `OutText` and two `Sprintf` calls into the console registered with flags 3 (the overlay): `NOT FOR REVIEW`, `NOT FOR RESELL` and
+`JUST FOR TESTING!` in `0xff, 0x40, 0x40`, a blank line, `DEBUG INFO` in `0xff, 0x80, 0x80`, then `name: "%s"` with the mission
+name and `pos: %.2f, %.2f, %.2f` with the world position of the scene's active camera (`I3D_scene+0x13c`, the slot
+`SetActiveCamera__9I3D_sceneFP10I3D_camera` writes), both in the console's default colour. None of these strings occurs in any PC
+binary or in the PC data. `MessageBoxGraph__FPcPcPcPcPc` emits seven more. The PC
 `game_tick` calls `console_tick` at the same position and then stops; an inline banner records that.
 
 **`MessageBoxGraph__FPcPcPcPcPc` is PS2-only.** It is a modal on-screen error box: a stack `C_console`, up to five caller lines, then `"Press any key to
@@ -306,6 +326,4 @@ any key to continue..."` occurs in `Game.exe`.
 
 ## 9. Open items
 
-| Item | State |
-|---|---|
-| in game | nothing in the retail build writes a console line, so the consoles show nothing without added code that writes one; §5a fixes what they would show: a pale-green block mid-screen that clears every frame, and a white log at the bottom that grows upward and holds each line for ten seconds |
+None.

@@ -1,6 +1,6 @@
 # `C_recorder` — the keyframe track recorder and `.rep` / `.tck` loader
 
-**Created** 2026-08-04 18:07 +0200 · **Modified** 2026-11-16 12:35 +0100
+**Created** 2026-08-04 18:07 +0200 · **Modified** 2026-12-25 02:09 +0100
 
 `C_recorder` owns every scene object's keyframe **track**: it creates them, names them, keeps the
 object↔frame bindings needed to re-attach a track after a scene reload, and loads `.tck` track files
@@ -24,7 +24,7 @@ every `C_actor`-family class inherits. The class name is the developers' own (§
 
 ```c
 typedef struct C_recorder {                   // 0x12c bytes, the singleton
-    /* +0x00 */ void *vtable;                  // [H] g_recorder_vt: 53 slots (§6)
+    /* +0x00 */ C_recorder_vtbl *vtable;       // [H] g_recorder_vt: 53 slots (§1r, §6)
     /* +0x04 */ uint8_t idle_alloc;            // [H] allocator byte of the idle client vector
     /* +0x08 */ C_actor **idle_begin;          // [H] clients with no key stream playing
     /* +0x0c */ C_actor **idle_end;            // [H] one past the last idle client
@@ -33,7 +33,7 @@ typedef struct C_recorder {                   // 0x12c bytes, the singleton
     /* +0x18 */ C_actor **active_begin;        // [H] clients being stepped
     /* +0x1c */ C_actor **active_end;          // [H] one past the last active client
     /* +0x20 */ C_actor **active_cap;          // [H] end of the allocation
-    /* +0x24 */ std_vector unread_vector_24;   // [U] built by recorder_ctor, freed by recorder_dtor; no reader (.text scan)
+    /* +0x24 */ std::vector<undefined> unread_vector_24;   // [U] built by recorder_ctor, freed by recorder_dtor; no reader (.text scan)
     /* +0x34 */ uint8_t objects_alloc;         // [H] allocator byte of the object table
     /* +0x38 */ S_anim_object **objects_begin; // [H] one per name-table row (§1g); recorder_rebuild_object_table
     /* +0x3c */ S_anim_object **objects_end;   // [H] one past the last element
@@ -52,12 +52,12 @@ typedef struct C_recorder {                   // 0x12c bytes, the singleton
     /* +0x70 */ uint32_t timeline_cursor;      // [H] the timeline key source_clock_ms has passed
     /* +0x74 */ uint32_t speech_key_count;     // [H] entries in speech_keys
     /* +0x78 */ uint32_t speech_cursor;        // [H] the next speech key
-    /* +0x7c */ void *speech_keys;             // [H] 0x24-byte records for speech_apply_recorder_key
+    /* +0x7c */ S_speech_key *speech_keys;     // [H] 0x24-byte records for speech_apply_recorder_key (§1o)
     /* +0x80 */ S_recorder_names names;        // [H] embedded name table (§1a)
     /* +0x90 */ S_recorder_bindings bindings;  // [H] embedded binding table (§1b)
     /* +0xb4 */ uint32_t subtitle_key_count;   // [H] entries in subtitle_keys
     /* +0xb8 */ uint32_t subtitle_cursor;      // [H] the next subtitle key
-    /* +0xbc */ void *subtitle_keys;           // [H] 0xc-byte records for hud_subtitles_add_from_record
+    /* +0xbc */ S_subtitle_key *subtitle_keys; // [H] 0xc-byte records for hud_subtitles_add_from_record (§1q)
     /* +0xc0 */ uint32_t script_key_count;     // [H] entries in script_keys
     /* +0xc4 */ int32_t script_cursor;         // [H] starts at -1
     /* +0xc8 */ S_script_key *script_keys;     // [H] 0x28-byte records run by mission_global_program_run (§1l)
@@ -66,7 +66,7 @@ typedef struct C_recorder {                   // 0x12c bytes, the singleton
     /* +0xd4 */ S_frame_event_key *frame_events; // [H] 0x28-byte records: show or hide a named frame (§1m)
     /* +0xd8 */ uint32_t morph_key_count;      // [H] entries in morph_keys
     /* +0xdc */ int32_t morph_cursor;          // [H] starts at -1
-    /* +0xe0 */ void *morph_keys;              // [H] 0x2c-byte records for speech_morph_frame_list_add
+    /* +0xe0 */ S_morph_key *morph_keys;       // [H] 0x2c-byte records for speech_morph_frame_list_add (§1n)
     /* +0xe4 */ uint32_t mode;                 // [H] §8
     /* +0xe8 */ uint32_t prev_mode;            // [H] the mode of the last tick
     /* +0xec */ void *file_block_0;            // [H] first block of a loaded .rep; ctor 1 = none
@@ -90,7 +90,7 @@ as one, so they never grow.
 
 ```c
 typedef struct S_recorder_names {             // 0x10 bytes; recorder + 0x80
-    /* +0x00 */ void *vtable;                    // [H] 0x0063d0d0, six serialisation slots
+    /* +0x00 */ S_recorder_names_vtbl *vtable;   // [H] 0x0063d0d0, six serialisation slots (§1w)
     /* +0x04 */ int32_t count;                   // [H] live rows
     /* +0x08 */ S_name_row *rows;                // [H] 0x38 bytes each (§1c)
     /* +0x0c */ uint32_t next_id;                // [H] ids start at 0x100
@@ -124,7 +124,7 @@ its prefix is one level off.
 ```c
 typedef struct S_name_row {                   // 0x38 bytes
     /* +0x00 */ int32_t id;                   // [H] from next_id, starts at 0x100
-    /* +0x04 */ char    name[0x30];           // [H] a track or object name
+    /* +0x04 */ char    name[48];             // [H] a track or object name
     /* +0x34 */ int32_t value;                // [H] recorder_set_name_value
 } S_name_row;
 ```
@@ -144,11 +144,11 @@ typedef struct S_track {                      // 0x5c bytes
     /* +0x0c */ void    *unread_0c;           // [U] zeroed by the two initialisers and three loaders; no reader (class census)
     /* +0x10 */ void    *cursor_last_type3;   // [H] the last key with type & 3
     /* +0x14 */ int32_t  last_key_time;       // [H] the game's own name lastKeyTime; seeded -666
-    /* +0x18 */ void    *first_chunk;         // [H] §7b
-    /* +0x1c */ void    *current_chunk;       // [H] §7b
-    /* +0x20 */ char     name[0x24];          // [H] act_%d, hum_%d, ... (§7a)
+    /* +0x18 */ S_key_chunk *first_chunk;     // [H] the chain of §7b, S_key_chunk (§1f)
+    /* +0x1c */ S_key_chunk *current_chunk;   // [H] the chunk new keys are allocated in (§7b)
+    /* +0x20 */ char     name[36];            // [H] act_%d, hum_%d, ... (§7a)
     /* +0x44 */ uint32_t key_size[4];         // [H] {8, size1, size2, size3}; indexed by key[1]
-    /* +0x54 */ uint8_t  end_reached;         // [H] the clock passed last_key_time
+    /* +0x54 */ uint32_t end_reached;         // [H] the clock passed last_key_time
     /* +0x58 */ C_actor *owner;               // [H] written by recorder_add_track
 } S_track;
 ```
@@ -162,8 +162,8 @@ owner's class, the three arguments `recorder_new_track` receives from each `*_tr
 typedef struct S_binding_row {                // 0x58 bytes
     /* +0x00 */ uint32_t mode;                // [H] 1 = keys from the loaded file (§6c)
     /* +0x04 */ uint32_t owner_kind;          // [H] the actor's +0x10; a row is adopted only on a match
-    /* +0x08 */ char     frame_name[0x24];    // [H] "<NONE>", else the bound frame's name
-    /* +0x2c */ char     binding_name[0x24];  // [H] the lookup key, copied from track +0x20
+    /* +0x08 */ char     frame_name[36];      // [H] "<NONE>", else the bound frame's name
+    /* +0x2c */ char     binding_name[36];    // [H] the lookup key, copied from track +0x20
     /* +0x50 */ C_actor *object;              // [H] cleared on detach
     /* +0x54 */ S_track *track;               // [H] also written into the object's +0x08
 } S_binding_row;
@@ -178,39 +178,27 @@ Both name arrays are `0x24` bytes because `track + 0x20` is: `recorder_new_track
 typedef struct S_key_chunk {                  // 0x1800 bytes from operator_new
     /* +0x00 */ struct S_key_chunk *next;     // [H] 0 on the last
     /* +0x04 */ void    *soft_limit;          // [H] chunk + 0xff0
-    /* +0x08 */ uint8_t  records[0x17f8];     // [H] the first record starts here (§7b)
+    /* +0x08 */ S_key_header first_key;       // [H] the head of the chunk's first record (§1s)
+    /* +0x10 */ uint8_t  records[6128];       // [H] the rest of the records, walked by key_size (§7b)
 } S_key_chunk;
 ```
 
-`records` is the rest of the allocation; the allocator chains at `soft_limit`, so only the first
+`first_key` and `records` are the rest of the allocation: a chunk's first record starts at `+0x08`,
+where `recorder_key_stream_alloc` writes its header (time, type 1) as two dwords. The allocator
+chains at `soft_limit`, so only the first
 `0xfe8` bytes are ever used (§7b).
 
 ### 1g. `S_anim_object` — one object-table element
 
 `recorder_load_anim_by_name` allocates it, `0x48` bytes, opens the animation set from `anims\%s` and
-has `recorder_load_tck` fill the `.tck` record at `+0x04` (§5a; `out` there is this `+0x04`).
+has `recorder_load_tck` fill the motion track at `+0x04` from the clip's `.tck` file (§1p, §5a).
 
 ```c
 typedef struct S_anim_object {                // 0x48 bytes
     /* +0x00 */ I3D_animation_set *anim_set;  // [H] released by recorder_release_object_table
-    /* +0x04 */ uint32_t duration_ms;         // [H] .tck +0x1c
-    /* +0x08 */ uint32_t sample_period_ms;    // [H] .tck +0x20
-    /* +0x0c */ float    vec_a[3];            // [H] .tck +0x04
-    /* +0x18 */ float    vec_b[3];            // [H] .tck +0x10
-    /* +0x24 */ uint8_t  samples_a_alloc;     // [H] allocator byte
-    /* +0x28 */ float   *samples_a_begin;     // [H] three floats per sample
-    /* +0x2c */ float   *samples_a_end;       // [H] one past the last sample; recorder_load_tck appends here
-    /* +0x30 */ float   *samples_a_cap;       // [H] end of the allocation
-    /* +0x34 */ uint8_t  samples_b_alloc;     // [H] allocator byte
-    /* +0x38 */ float   *samples_b_begin;     // [H] three floats per sample
-    /* +0x3c */ float   *samples_b_end;       // [H] one past the last sample; recorder_load_tck appends here
-    /* +0x40 */ float   *samples_b_cap;       // [H] end of the allocation
-    /* +0x44 */ uint8_t  has_samples_b;       // [H] the second array is non-empty
+    /* +0x04 */ S_motion_track track;         // [H] the clip's root-motion track (§1p)
 } S_anim_object;
 ```
-
-`vec_a[3]` and `vec_b[3]` are `.tck` vec3s. The two sample arrays are vectors because
-`stl_insert_n_grow_stride_0xc` appends to them one 12-byte sample at a time.
 
 ### 1h. `S_actor_track_pose` — the captured pose at `+0xfc`
 
@@ -280,7 +268,7 @@ typedef struct S_fade_key {                   // 0x20 bytes; fade_keys
     /* +0x04 */ float    fade_in_ms;          // [H] the fade's length after this key's time (flag 0x80000000)
     /* +0x08 */ float    fade_out_ms;         // [H] the fade's length before this key's time (flag 0x40000000)
     /* +0x0c */ uint32_t colour;              // [H] the tint passed to hud_set_screen_tint
-    /* +0x10 */ char     texture_name[0x10];  // [H] the overlay texture, with flag 0x20000000
+    /* +0x10 */ char     texture_name[16];    // [H] the overlay texture, with flag 0x20000000
 } S_fade_key;
 ```
 
@@ -291,7 +279,7 @@ typedef struct S_fade_key {                   // 0x20 bytes; fade_keys
 ```c
 typedef struct S_script_key {                 // 0x28 bytes; script_keys
     /* +0x00 */ uint32_t time_ms;             // [H] compared with source_clock_ms
-    /* +0x04 */ char     command[0x24];       // [H] the script text mission_global_program_run runs
+    /* +0x04 */ char     command[36];         // [H] the script text mission_global_program_run runs
 } S_script_key;
 ```
 
@@ -301,11 +289,247 @@ typedef struct S_script_key {                 // 0x28 bytes; script_keys
 typedef struct S_frame_event_key {            // 0x28 bytes; frame_events
     /* +0x00 */ uint32_t time_ms;             // [H] compared with source_clock_ms
     /* +0x04 */ uint32_t hide;                // [H] 0 shows the frame, 1 hides it
-    /* +0x08 */ char     frame_name[0x20];    // [H] looked up by name in the mission scene
+    /* +0x08 */ char     frame_name[32];      // [H] looked up by name in the mission scene
 } S_frame_event_key;
 ```
 
 `command` and `frame_name` fill their records to the end.
+
+### 1n. `S_morph_key` — one morph key
+
+```c
+typedef struct S_morph_key {                  // 0x2c bytes; morph_keys
+    /* +0x00 */ uint32_t time_ms;             // [H] compared with playback_clock_ms
+    /* +0x04 */ uint32_t duration_ms;         // [H] how long the morph plays
+    /* +0x08 */ char     frame_name[32];      // [H] the morph frame, looked up by name in the mission scene
+    /* +0x28 */ uint8_t  fade_out_channel_0;  // [M] channel byte, copied to the speech morph object
+    /* +0x29 */ uint8_t  fade_in_channel_0;   // [M] see fade_out_channel_0
+    /* +0x2a */ uint8_t  fade_out_channel_1;  // [M] see fade_out_channel_0
+    /* +0x2b */ uint8_t  fade_in_channel_1;   // [M] see fade_out_channel_0
+} S_morph_key;
+```
+
+`speech_morph_frame_list_add` turns one key into one `G_DubbingMorphObj` (`structs/speech.md`): the
+frame found by `frame_name` (it must be of the kind `MRPH`), `duration_ms`, the elapsed time
+(the clock it receives in EDX minus `time_ms`), and the four channel bytes as one dword.
+The channel names are the morph object's, where `speech_tick_channels` weights them.
+
+### 1o. `S_speech_key` — one speech key
+
+```c
+typedef struct S_speech_key {                 // 0x24 bytes; speech_keys
+    /* +0x00 */ uint32_t time_ms;             // [H] compared with playback_clock_ms
+    /* +0x04 */ uint32_t channel;             // [H] the speech channel the key drives, 0..15
+    /* +0x08 */ uint32_t text_id;             // [H] the line's textdb id; 1 = bind the speaker, >= 0xfffffffd = look-at, 0 = none
+    /* +0x0c */ char     object_name[24];     // [H] the speaker or look-at frame, looked up by name in the mission scene
+} S_speech_key;
+```
+
+`recorder_tick_tracks` hands the next key to `speech_apply_recorder_key` once `playback_clock_ms` reaches
+`time_ms`. `text_id` 1 binds the object named by `object_name` as the channel's speaker (a human, or a
+model frame); 0xfffffffd makes its eyes, 0xfffffffe its neck and 0xffffffff both look at the named frame, or ends the look
+when the name is empty or not found; any other non-zero value speaks that line.
+
+### 1p. `S_motion_track` — the root-motion track of a `.tck` file
+
+`recorder_load_tck` fills it from the clip's `.tck` file (§5a); `.tck` is the file extension, the content
+is a root-motion track.
+
+```c
+typedef struct S_motion_track {               // 0x44 bytes; S_anim_object + 0x04
+    /* +0x00 */ uint32_t duration_ms;         // [H] .tck +0x1c
+    /* +0x04 */ uint32_t sample_period_ms;    // [H] .tck +0x20
+    /* +0x08 */ float    vec_a[3];            // [H] .tck +0x04
+    /* +0x14 */ float    vec_b[3];            // [H] .tck +0x10
+    /* +0x20 */ uint8_t  position_samples_alloc;  // [H] allocator byte
+    /* +0x24 */ S_vector *position_samples_begin; // [H] one position offset per sample
+    /* +0x28 */ S_vector *position_samples_end;   // [H] one past the last sample; recorder_load_tck appends here
+    /* +0x2c */ S_vector *position_samples_cap;   // [H] end of the allocation
+    /* +0x30 */ uint8_t  direction_samples_alloc; // [H] allocator byte
+    /* +0x34 */ S_vector *direction_samples_begin;// [H] one facing direction per sample
+    /* +0x38 */ S_vector *direction_samples_end;  // [H] one past the last sample; recorder_load_tck appends here
+    /* +0x3c */ S_vector *direction_samples_cap;  // [H] end of the allocation
+    /* +0x40 */ uint8_t  has_directions;          // [H] the direction array is non-empty
+} S_motion_track;
+```
+
+`human_track_apply_pose_at_clock` samples both arrays at the clip time, interpolating between the two
+neighbouring samples (`sample_period_ms` apart): the position sample, transformed by the frame's rotation
+matrix, moves the frame; the direction sample, transformed the same way, sets its heading through
+`S_quat::SetDir`. Past `duration_ms` the last sample holds. `vec_a[3]` and `vec_b[3]` are `.tck` vec3s.
+The two sample arrays are vectors because `stl_insert_n_grow_stride_0xc` appends to them one 12-byte
+sample at a time.
+
+### 1q. `S_subtitle_key` — one subtitle key
+
+```c
+typedef struct S_subtitle_key {               // 0x0c bytes; subtitle_keys
+    /* +0x00 */ uint32_t time_ms;             // [H] compared with playback_clock_ms
+    /* +0x04 */ uint32_t ttl_ms;              // [H] copied to every line's ttl_ms; 0 = 0x7fffffff
+    /* +0x08 */ uint32_t text_id;             // [H] textdb id of the subtitle; 0 = clear the subtitles
+} S_subtitle_key;
+```
+
+`recorder_tick_tracks` hands the next key to `hud_subtitles_add_from_record` once `playback_clock_ms`
+reaches `time_ms`, and `recorder_set_clock` skips the keys before a new clock. The HUD word-wraps the
+text and pushes each line as a `G_MISubtitleStruct` (`structs/hud.md`); a zero `text_id` empties the
+subtitle vector instead.
+
+### 1r. `C_recorder_vtbl` — the slot layout of `g_recorder_vt`
+
+Every slot is called with the recorder in ECX; each slot's prototype takes the `C_recorder` receiver and
+the stack arguments of the function the slot holds. §3 describes the functions and §6 the table; slots 19
+and 35 hold one function.
+
+```c
+typedef struct C_recorder_vtbl {             // 53 slots, `g_recorder_vt` @ `0x0063d0e8`
+    /* +0x00 */ C_recorder_vt_set_mode *set_mode;                          // [H] slot 0
+    /* +0x04 */ C_recorder_vt_get_mode *get_mode;                          // [H] slot 1
+    /* +0x08 */ C_recorder_vt_set_clock *set_clock;                        // [H] slot 2
+    /* +0x0c */ C_recorder_vt_get_source_clock_ms *get_source_clock_ms;    // [H] slot 3
+    /* +0x10 */ C_recorder_vt_get_playback_clock_ms *get_playback_clock_ms; // [H] slot 4
+    /* +0x14 */ C_recorder_vt_new_track *new_track;                        // [H] slot 5
+    /* +0x18 */ C_recorder_vt_track_reset_fields *track_reset_fields;      // [H] slot 6
+    /* +0x1c */ C_recorder_vt_attach_existing_track *attach_existing_track; // [H] slot 7
+    /* +0x20 */ C_recorder_vt_add_track *add_track;                        // [H] slot 8
+    /* +0x24 */ C_recorder_vt_remove_track *remove_track;                  // [H] slot 9
+    /* +0x28 */ C_recorder_vt_release_all_key_streams *release_all_key_streams; // [H] slot 10
+    /* +0x2c */ C_recorder_vt_snapshot_track_list *snapshot_track_list;    // [H] slot 11
+    /* +0x30 */ C_recorder_vt_has_track *has_track;                        // [H] slot 12
+    /* +0x34 */ C_recorder_vt_set_track_active *set_track_active;          // [H] slot 13
+    /* +0x38 */ C_recorder_vt_has_track_in_either_list *has_track_in_either_list; // [H] slot 14
+    /* +0x3c */ C_recorder_vt_get_or_create_name_id *get_or_create_name_id; // [H] slot 15
+    /* +0x40 */ C_recorder_vt_load_anim_by_name *load_anim_by_name;        // [H] slot 16
+    /* +0x44 */ C_recorder_vt_get_object_by_name *get_object_by_name;      // [H] slot 17
+    /* +0x48 */ C_recorder_vt_get_object_by_id *get_object_by_id;          // [H] slot 18
+    /* +0x4c */ C_recorder_vt_get_name_for_id *get_name_for_id;            // [H] slot 19
+    /* +0x50 */ C_recorder_vt_load_tck *load_tck;                          // [H] slot 20
+    /* +0x54 */ C_recorder_vt_load_anim_for_object *load_anim_for_object;  // [H] slot 21
+    /* +0x58 */ C_recorder_vt_rebuild_object_table *rebuild_object_table;  // [H] slot 22
+    /* +0x5c */ C_recorder_vt_rewind_timeline_cursor *rewind_timeline_cursor; // [H] slot 23
+    /* +0x60 */ C_recorder_vt_track_rewind_cursors *track_rewind_cursors;  // [H] slot 24
+    /* +0x64 */ C_recorder_vt_load_replay_file *load_replay_file;          // [H] slot 25
+    /* +0x68 */ C_recorder_vt_save_replay_file *save_replay_file;          // [H] slot 26
+    /* +0x6c */ C_recorder_vt_set_timeline_enabled *set_timeline_enabled;  // [H] slot 27
+    /* +0x70 */ C_recorder_vt_get_timeline_enabled *get_timeline_enabled;  // [H] slot 28
+    /* +0x74 */ C_recorder_vt_clear_binding_values *clear_binding_values;  // [H] slot 29
+    /* +0x78 */ C_recorder_vt_add_binding_value *add_binding_value;        // [H] slot 30
+    /* +0x7c */ C_recorder_vt_load_bindings_file *load_bindings_file;      // [H] slot 31
+    /* +0x80 */ C_recorder_vt_detach_object_binding *detach_object_binding; // [H] slot 32
+    /* +0x84 */ C_recorder_vt_attach_object_binding *attach_object_binding; // [H] slot 33
+    /* +0x88 */ C_recorder_vt_get_or_create_name_id_direct *get_or_create_name_id_direct; // [H] slot 34
+    /* +0x8c */ C_recorder_vt_get_name_for_id_b *get_name_for_id_b;        // [H] slot 35
+    /* +0x90 */ C_recorder_vt_get_name_value *get_name_value;              // [H] slot 36
+    /* +0x94 */ C_recorder_vt_set_name_value *set_name_value;              // [H] slot 37
+    /* +0x98 */ C_recorder_vt_compact_bindings *compact_bindings;          // [H] slot 38
+    /* +0x9c */ C_recorder_vt_end_sequence_and_restore_scene *end_sequence_and_restore_scene; // [H] slot 39
+    /* +0xa0 */ C_recorder_vt_binding_block_size *binding_block_size;      // [H] slot 40
+    /* +0xa4 */ C_recorder_vt_binding_block_write *binding_block_write;    // [H] slot 41
+    /* +0xa8 */ C_recorder_vt_binding_block_read *binding_block_read;      // [H] slot 42
+    /* +0xac */ C_recorder_vt_bind_object_by_name *bind_object_by_name;    // [H] slot 43
+    /* +0xb0 */ C_recorder_vt_unbind_object_by_name *unbind_object_by_name; // [H] slot 44
+    /* +0xb4 */ C_recorder_vt_open_speech_sound_for_text_id *open_speech_sound_for_text_id; // [H] slot 45
+    /* +0xb8 */ C_recorder_vt_get_constant_5 *get_constant_5;              // [H] slot 46
+    /* +0xbc */ C_recorder_vt_set_overlay_texture *set_overlay_texture;    // [H] slot 47
+    /* +0xc0 */ C_recorder_vt_rebind_speaker_channel *rebind_speaker_channel; // [H] slot 48
+    /* +0xc4 */ C_recorder_vt_tick_speech *tick_speech;                    // [H] slot 49
+    /* +0xc8 */ C_recorder_vt_open_synced_stream *open_synced_stream;      // [H] slot 50
+    /* +0xcc */ C_recorder_vt_set_stream_time_base *set_stream_time_base;  // [H] slot 51
+    /* +0xd0 */ C_recorder_vt_sync_stream_to_clock *sync_stream_to_clock;  // [H] slot 52
+} C_recorder_vtbl;
+```
+
+### 1s. `S_key_header` — the head of every key record
+
+```c
+typedef struct S_key_header {                 // 8 bytes
+    /* +0x00 */ int32_t  time_ms;             // [H] the key's time; 0xEEEEEEEE on the chunk link (§7b)
+    /* +0x04 */ uint32_t type;                // [H] indexes the track's key_size table
+} S_key_header;
+```
+
+Every key record starts with these 8 bytes (`S_actor_key`, `S_actor_shot_key` and the subclass keys
+of `structs/actor_track.md`), and so does the chunk-link record that `key_size[0]` measures. The
+stream walkers read only this head: the next record is `key + key_size[type]`, and a `time_ms` of
+`0xEEEEEEEE` sends them on to the next chunk (§7b).
+
+### 1t. `S_binding_value` — one script value of the binding table, 0x28 bytes
+
+```c
+typedef struct S_binding_value { // 0x28 bytes
+    /* +0x00 */ char name[36]; // [H] the value name
+    /* +0x24 */ int32_t value; // [H] set by the script
+} S_binding_value;
+```
+
+### 1u. `S_recorder_actor_snapshot` — one actor pose saved when a replay starts, 0x24 bytes
+
+```c
+typedef struct S_recorder_actor_snapshot { // 0x24 bytes
+    /* +0x00 */ C_actor *actor;     // [H] the actor; its +0x10 kind selects the restore (§2b)
+    /* +0x04 */ I3D_frame *frame;   // [H] the actor's frame
+    /* +0x08 */ S_vector position;  // [H] the frame position at capture
+    /* +0x14 */ S_quat rotation;    // [H] the frame rotation at capture
+} S_recorder_actor_snapshot;
+```
+
+`recorder_load_replay_file` allocates the `std::vector<S_recorder_actor_snapshot>` that
+`g_recorder_actor_snapshot` points to and appends one row per idle-track actor of kind 3, 6 or `0x1b`;
+`recorder_end_sequence_and_restore_scene` writes the rows back and frees the vector.
+
+### 1v. `S_replay_track_record` — one track row of a `.rep` file, 0x6c bytes
+
+```c
+typedef struct S_replay_track_record { // 0x6c bytes
+    /* +0x00 */ char object_name[36];  // [H] the bound object's name, "none" for a free track
+    /* +0x24 */ char track_name[36];   // [H] copied to S_track.name
+    /* +0x48 */ uint32_t key_size[4];  // [H] copied to S_track.key_size
+    /* +0x58 */ uint32_t end_reached;  // [H] copied to S_track.end_reached
+    /* +0x5c */ int32_t last_key_time; // [H] copied byte by byte to S_track.last_key_time
+    /* +0x60 */ uint32_t bind_value;   // [H] the last argument of recorder_bindings_bind_track_by_name
+    /* +0x64 */ uint32_t key_bytes;    // [H] the size of this track's keys in the key arena
+    /* +0x68 */ uint8_t unread_68[4];  // [U] read with the row; no instruction addresses it
+} S_replay_track_record;
+```
+
+The file header counts the rows; `recorder_load_replay_file` reads them in one block and builds one
+`S_track` per row, advancing its key-arena cursor by `key_bytes` each time.
+
+### 1w. `S_recorder_names_vtbl` — the slot layout of the name table's vtable, 0x18 bytes
+
+Six serialisation slots at `0x0063d0d0`; every slot takes the table in ECX (`ret 4` with one stack
+argument, `ret` for `serialized_size`).
+
+```c
+typedef struct S_recorder_names_vtbl {       // 6 slots @ 0x0063d0d0
+    /* +0x00 */ S_recorder_names_vt_read_dta *read_dta;               // [H] recorder_names_read_dta
+    /* +0x04 */ S_recorder_names_vt_read_stdio *read_stdio;           // [H] recorder_names_read_stdio
+    /* +0x08 */ S_recorder_names_vt_copy_from_block *copy_from_block; // [H] recorder_names_copy_from_block
+    /* +0x0c */ S_recorder_names_vt_write_stdio *write_stdio;         // [H] recorder_names_write_stdio
+    /* +0x10 */ S_recorder_names_vt_copy_to_block *copy_to_block;     // [H] recorder_names_copy_to_block
+    /* +0x14 */ S_recorder_names_vt_serialized_size *serialized_size; // [H] recorder_names_serialized_size
+} S_recorder_names_vtbl;
+```
+
+### 1x. `S_replay_file_header` — the head of a `.rep` file, 0x60 bytes
+
+`recorder_save_replay_file` fills it on its stack and writes it first; `recorder_load_replay_file`
+reads it into its own stack copy and sizes the four file blocks from it.
+
+```c
+typedef struct S_replay_file_header {        // 0x60 bytes
+    /* +0x00 */ uint32_t magic;              // [H] 0x1631; the load refuses any other value
+    /* +0x04 */ int32_t names_size;          // [H] serialized size of the name table
+    /* +0x08 */ uint32_t key_arena_size;     // [H] bytes of the key-stream block (file_block_0)
+    /* +0x0c */ uint32_t track_count;        // [H] S_replay_track_record rows after the header
+    /* +0x10 */ uint32_t unk_10;             // [U] neither function reads or writes it
+    /* +0x14 */ uint32_t camera_key_count;   // [H] C_recorder camera_key_count
+    /* +0x18 */ uint32_t target_key_count;   // [H] C_recorder target_key_count
+    /* +0x1c */ uint32_t event_block_size;   // [H] bytes of the script / fade key block (file_block_2)
+    /* +0x20 */ uint32_t state_size;         // [H] recorder_replay_state_size (file_block_3)
+    /* +0x24 */ uint32_t reserved[15];       // [H] written as zero
+} S_replay_file_header;
+```
 
 ## 2. Field evidence
 
@@ -395,57 +619,46 @@ their fields' writer; `recorder_save_replay_file` writes the blocks back whole.
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x00 | id | H | `recorder_names_append` | `recorder_names_find_id`, `recorder_names_find_name_by_id` | - |
+| +0x00 | id | H | `recorder_names_append`, `recorder_names_copy_from_block` | `recorder_names_find_id`, `recorder_names_find_name_by_id`, `recorder_names_copy_to_block` | - |
 | +0x04 | name | H | `recorder_names_append` | `recorder_names_find_id`, `recorder_names_find_name_by_id` | - |
-| +0x34 | value | H | `recorder_names_set_value_by_id` | `recorder_names_get_value_by_id` | - |
+| +0x34 | value | H | `recorder_names_set_value_by_id` | `recorder_names_get_value_by_id`, `recorder_names_append` | - |
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x00 | cursor_current | H | `recorder_new_track`, `recorder_track_reset_fields`, `recorder_track_rewind_cursors`, `recorder_track_step_keys_to_clock`, `recorder_key_stream_alloc`, `recorder_load_replay_file`, `recorder_binding_block_read`, `recorder_bindings_load_file` | `actor_track_apply_pose_at_clock`, `recorder_track_step_keys_to_clock`, `recorder_key_stream_alloc` | while recording, the record under the cursor |
-| +0x04 | cursor_next | H | `recorder_new_track`, `recorder_track_reset_fields`, `recorder_track_rewind_cursors`, `recorder_track_step_keys_to_clock`, `recorder_key_stream_alloc`, `recorder_load_replay_file`, `recorder_binding_block_read`, `recorder_bindings_load_file` | `actor_track_apply_pose_at_clock`, `recorder_track_step_keys_to_clock` | - |
+| +0x00 | cursor_current | H | `recorder_new_track`, `recorder_track_reset_fields`, `recorder_track_rewind_cursors`, `recorder_track_step_keys_to_clock`, `recorder_key_stream_alloc`, `recorder_load_replay_file`, `recorder_binding_block_read`, `recorder_bindings_load_file` | `actor_track_apply_pose_at_clock`, `recorder_track_step_keys_to_clock`, `recorder_key_stream_alloc`, `actor_shot_track_apply_key_effects`, `actor_track_apply_key_texture_anim`, `box_track_record_key`, `car_track_spawn_dropout_part`, `dropout_track_record_key`, `human_track_apply_key_anim`, `human_track_apply_pose_at_clock`, `human_track_record_key`, `recorder_track_seek_to_clock`, `folded_track_apply_rigid_pose_at_clock` | while recording, the record under the cursor |
+| +0x04 | cursor_next | H | `recorder_new_track`, `recorder_track_reset_fields`, `recorder_track_rewind_cursors`, `recorder_track_step_keys_to_clock`, `recorder_key_stream_alloc`, `recorder_load_replay_file`, `recorder_binding_block_read`, `recorder_bindings_load_file` | `actor_track_apply_pose_at_clock`, `recorder_track_step_keys_to_clock`, `human_track_apply_pose_at_clock`, `recorder_track_seek_to_clock`, `folded_track_apply_rigid_pose_at_clock` | - |
 | +0x08 | cursor_last_type2 | H | `recorder_new_track`, `recorder_track_reset_fields`, `recorder_track_rewind_cursors`, `recorder_track_step_keys_to_clock`, `recorder_load_replay_file`, `recorder_binding_block_read`, `recorder_bindings_load_file` | `recorder_track_step_keys_to_clock` | - |
 | +0x0c | unread_0c | U | `recorder_new_track`, `recorder_track_reset_fields`, `recorder_load_replay_file`, `recorder_binding_block_read`, `recorder_bindings_load_file` | - | no reader in the recorder methods (class census); the `*_track_*` overrides of `structs/actor_track.md` were not read for it |
 | +0x10 | cursor_last_type3 | H | `recorder_new_track`, `recorder_track_reset_fields`, `recorder_track_rewind_cursors`, `recorder_track_step_keys_to_clock`, `recorder_load_replay_file`, `recorder_binding_block_read`, `recorder_bindings_load_file` | `recorder_track_rewind_cursors` | the rewind copies it into `+0x08`; `recorder_track_step_keys_to_clock` writes it under the same key test as `+0x08`, so after a step the two hold the same key |
-| +0x14 | last_key_time | H | `recorder_new_track`, `recorder_track_reset_fields`, `recorder_key_stream_alloc`, `recorder_load_replay_file`, `recorder_binding_block_read`, `recorder_bindings_load_file` | `recorder_track_step_keys_to_clock`, `human_track_dump_keys`, `recorder_key_stream_size` | sentinel `0xfffffd66` |
-| +0x18 | first_chunk | H | `recorder_new_track`, `recorder_key_stream_new_chunk`, `recorder_key_stream_clear`, `recorder_load_replay_file`, `recorder_binding_block_read`, `recorder_bindings_load_file` | `recorder_key_stream_size`, `recorder_track_rewind_cursors`, `actor_track_key_offset_of` | - |
-| +0x1c | current_chunk | H | `recorder_new_track`, `recorder_key_stream_alloc`, `recorder_track_reset_fields`, `recorder_load_replay_file`, `recorder_binding_block_read`, `recorder_bindings_load_file` | `recorder_key_stream_alloc` | - |
-| +0x20 | name | H | `recorder_new_track`, `recorder_load_replay_file`, `recorder_binding_block_read`, `recorder_bindings_load_file` | `recorder_add_track_binding`, `recorder_save_replay_file` | - |
-| +0x44 | key_size | H | `recorder_new_track`, `recorder_load_replay_file`, `recorder_binding_block_read`, `recorder_bindings_load_file` | `recorder_key_stream_alloc`, `recorder_key_stream_size`, `actor_track_key_offset_of` | - |
-| +0x54 | end_reached | H | `recorder_track_step_keys_to_clock`, `recorder_track_rewind_cursors`, `recorder_load_replay_file`, `recorder_binding_block_read`, `recorder_bindings_load_file` | `recorder_track_step_keys_to_clock` | - |
+| +0x14 | last_key_time | H | `recorder_new_track`, `recorder_track_reset_fields`, `recorder_key_stream_alloc`, `recorder_load_replay_file`, `recorder_binding_block_read`, `recorder_bindings_load_file`, `recorder_track_seek_to_clock` | `recorder_track_step_keys_to_clock`, `human_track_dump_keys`, `recorder_key_stream_size`, `actor_track_apply_pose_at_time`, `actor_track_get_pos_at_time`, `actor_track_get_rot_at_time`, `actor_track_key_offset_of`, `actor_track_key_stream_size`, `box_track_record_key`, `car_track_apply_pose_at_time`, `car_track_get_pos_at_time`, `car_track_record_key`, `dropout_track_record_key`, `human_track_apply_pose_at_time`, `human_track_get_pos_at_time`, `human_track_get_rot_at_time`, `human_track_record_key`, `recorder_binding_block_write`, `recorder_save_replay_file` | sentinel `0xfffffd66` |
+| +0x18 | first_chunk | H | `recorder_new_track`, `recorder_key_stream_new_chunk`, `recorder_key_stream_clear`, `recorder_load_replay_file`, `recorder_binding_block_read`, `recorder_bindings_load_file` | `recorder_key_stream_size`, `recorder_track_rewind_cursors`, `actor_track_key_offset_of`, `actor_track_apply_pose_at_time`, `actor_track_get_pos_at_time`, `actor_track_get_rot_at_time`, `actor_track_key_stream_size`, `car_track_apply_pose_at_time`, `car_track_get_pos_at_time`, `human_track_apply_pose_at_time`, `human_track_dump_keys`, `human_track_get_pos_at_time`, `human_track_get_rot_at_time`, `recorder_key_stream_alloc`, `recorder_track_step_keys_to_clock`, `recorder_bindings_clear_all`, `recorder_binding_block_write`, `recorder_save_replay_file` | - |
+| +0x1c | current_chunk | H | `recorder_new_track`, `recorder_key_stream_alloc`, `recorder_track_reset_fields`, `recorder_load_replay_file`, `recorder_binding_block_read`, `recorder_bindings_load_file` | `recorder_key_stream_alloc` | an `S_key_chunk`: the alloc compares the new key's end with its `soft_limit` |
+| +0x20 | name | H | `recorder_new_track`, `recorder_load_replay_file`, `recorder_binding_block_read`, `recorder_bindings_load_file` | `recorder_add_track_binding`, `recorder_save_replay_file`, `car_track_record_key` | - |
+| +0x44 | key_size | H | `recorder_new_track`, `recorder_load_replay_file`, `recorder_binding_block_read`, `recorder_bindings_load_file` | `recorder_key_stream_alloc`, `recorder_key_stream_size`, `actor_track_key_offset_of`, `actor_track_apply_pose_at_time`, `actor_track_get_pos_at_time`, `actor_track_get_rot_at_time`, `actor_track_key_stream_size`, `car_track_apply_pose_at_time`, `car_track_get_pos_at_time`, `human_track_apply_pose_at_time`, `human_track_dump_keys`, `human_track_get_pos_at_time`, `human_track_get_rot_at_time`, `recorder_track_step_keys_to_clock` | - |
+| +0x54 | end_reached | H | `recorder_track_step_keys_to_clock`, `recorder_track_rewind_cursors`, `recorder_load_replay_file`, `recorder_binding_block_read`, `recorder_bindings_load_file` | `recorder_track_step_keys_to_clock`, `recorder_binding_block_write`, `recorder_save_replay_file` | - |
 | +0x58 | owner | H | `recorder_add_track` | `recorder_save_replay_file` | - |
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
 | +0x00 | mode | H | `recorder_bindings_bind_track_by_name` | `recorder_bindings_release_key_arena`, `recorder_bindings_clear_all` | - |
-| +0x04 | owner_kind | H | `recorder_bindings_bind_track_by_name` | `recorder_bindings_attach_object`, `recorder_save_replay_file` | - |
+| +0x04 | owner_kind | H | `recorder_bindings_bind_track_by_name` | `recorder_bindings_attach_object`, `recorder_save_replay_file`, `recorder_binding_block_write` | - |
 | +0x08 | frame_name | H | `recorder_bindings_attach_object`, `recorder_bindings_detach_object` | `recorder_save_replay_file` | - |
-| +0x2c | binding_name | H | `recorder_bindings_bind_track_by_name` | `recorder_bindings_find_by_name` | - |
+| +0x2c | binding_name | H | `recorder_bindings_bind_track_by_name` | `recorder_bindings_find_by_name`, `recorder_save_replay_file` | - |
 | +0x50 | object | H | `recorder_bindings_attach_object`, `recorder_bindings_detach_object` | `recorder_bindings_clear_all`, `recorder_save_replay_file` | - |
-| +0x54 | track | H | `recorder_bindings_bind_track_by_name` | `recorder_save_replay_file`, `recorder_bindings_clear_all` | - |
+| +0x54 | track | H | `recorder_bindings_bind_track_by_name` | `recorder_save_replay_file`, `recorder_bindings_clear_all`, `recorder_bindings_attach_object`, `recorder_binding_block_size`, `recorder_binding_block_write` | - |
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x00 | next | H | `recorder_key_stream_new_chunk` | `recorder_key_stream_clear`, `recorder_key_stream_size`, `actor_track_key_offset_of` | - |
+| +0x00 | next | H | `recorder_key_stream_new_chunk`, `recorder_binding_block_read`, `recorder_bindings_load_file` | `recorder_key_stream_clear`, `recorder_key_stream_size`, `actor_track_key_offset_of`, `actor_track_key_stream_size`, `recorder_binding_block_read`, `recorder_bindings_load_file` | - |
 | +0x04 | soft_limit | H | `recorder_key_stream_new_chunk` | `recorder_key_stream_alloc` | - |
-| +0x08 | records | H | `recorder_key_stream_alloc` | `recorder_track_rewind_cursors`, `recorder_key_stream_size` | - |
+| +0x08 | first_key | H | `recorder_key_stream_alloc` | `recorder_track_rewind_cursors`, `recorder_key_stream_size`, `actor_track_apply_pose_at_time`, `actor_track_get_pos_at_time`, `actor_track_get_rot_at_time`, `actor_track_key_offset_of`, `actor_track_key_stream_size`, `car_track_apply_pose_at_time`, `car_track_get_pos_at_time` | the walkers start at its address |
+| +0x10 | records | H | the record writers of `structs/actor_track.md` §4a, through the alloc's cursor | `human_track_apply_pose_at_time`, `human_track_dump_keys`, `human_track_get_pos_at_time`, `human_track_get_rot_at_time` | the four read the first key's `anim_word` through it; otherwise reached through `first_key` plus the `key_size` strides |
 
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
 | +0x00 | anim_set | H | `recorder_load_anim_by_name` | `recorder_release_object_table`, the callers of `recorder_get_object_by_id` | - |
-| +0x04 | duration_ms | H | `recorder_load_tck` | the `*_track_apply_*` callers of `recorder_get_object_by_id` | - |
-| +0x08 | sample_period_ms | H | `recorder_load_tck` | the same | - |
-| +0x0c | vec_a | H | `recorder_load_tck` | the same | - |
-| +0x18 | vec_b | H | `recorder_load_tck` | the same | - |
-| +0x24 | samples_a_alloc | H | `recorder_load_anim_by_name` | - | - |
-| +0x28 | samples_a_begin | H | `recorder_load_anim_by_name`, `recorder_load_tck`, `recorder_tck_record_free_vectors`, `recorder_anim_object_free_vectors` | `recorder_tck_record_free_vectors`, `recorder_anim_object_free_vectors` | - |
-| +0x2c | samples_a_end | H | `recorder_load_anim_by_name`, `recorder_load_tck` | `recorder_load_tck` | - |
-| +0x30 | samples_a_cap | H | `recorder_load_anim_by_name`, `recorder_load_tck` | `recorder_load_tck` | - |
-| +0x34 | samples_b_alloc | H | `recorder_load_anim_by_name` | - | - |
-| +0x38 | samples_b_begin | H | `recorder_load_anim_by_name`, `recorder_load_tck`, `recorder_tck_record_free_vectors`, `recorder_anim_object_free_vectors` | `recorder_tck_record_free_vectors`, `recorder_anim_object_free_vectors` | - |
-| +0x3c | samples_b_end | H | `recorder_load_anim_by_name`, `recorder_load_tck` | `recorder_load_tck` | - |
-| +0x40 | samples_b_cap | H | `recorder_load_anim_by_name`, `recorder_load_tck` | `recorder_load_tck` | - |
-| +0x44 | has_samples_b | H | `recorder_load_tck` | `human_track_apply_pose_at_clock`, `human_track_apply_pose_at_time`, `human_track_get_rot_at_time` | a byte test on the object `recorder_get_object_by_id` returns |
+| +0x04 | track | H | `recorder_load_anim_by_name`, `recorder_load_tck` | the `*_track_apply_*` callers of `recorder_get_object_by_id`, `human_track_apply_key_anim`, `human_track_apply_pose_at_clock`, `human_track_apply_pose_at_time`, `human_track_get_pos_at_time`, `human_track_get_rot_at_time`, `recorder_anim_object_free_vectors` | the fields are §2's `S_motion_track` table |
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
@@ -455,7 +668,7 @@ their fields' writer; `recorder_save_replay_file` writes the blocks back whole.
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x00 | time_ms | H | `recorder_load_replay_file` | `recorder_tick_tracks` | the bracket search |
+| +0x00 | time_ms | H | `recorder_load_replay_file` | `recorder_tick_tracks`, `recorder_save_replay_file` | the bracket search |
 | +0x04 | interp_time_ms | H | `recorder_load_replay_file` | `recorder_interp_key_pos_and_pair` | - |
 | +0x08 | flags | H | `recorder_load_replay_file` | `recorder_tick_tracks` | §1i |
 | +0x0c | pos | H | `recorder_load_replay_file` | `recorder_interp_key_pos_and_pair` | - |
@@ -468,7 +681,7 @@ their fields' writer; `recorder_save_replay_file` writes the blocks back whole.
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x00 | time_ms | H | `recorder_load_replay_file` | `recorder_tick_tracks` | the bracket search |
+| +0x00 | time_ms | H | `recorder_load_replay_file` | `recorder_tick_tracks`, `recorder_save_replay_file` | the bracket search |
 | +0x04 | interp_time_ms | H | `recorder_load_replay_file` | `recorder_interp_key_pos` | - |
 | +0x08 | flags | H | `recorder_load_replay_file` | `recorder_tick_tracks` | §1i |
 | +0x0c | pos | H | `recorder_load_replay_file` | `recorder_interp_key_pos` | - |
@@ -495,6 +708,161 @@ their fields' writer; `recorder_save_replay_file` writes the blocks back whole.
 | +0x00 | time_ms | H | `recorder_load_replay_file` | `recorder_tick_tracks` | - |
 | +0x04 | hide | H | `recorder_load_replay_file` | `recorder_tick_tracks` | - |
 | +0x08 | frame_name | H | `recorder_load_replay_file` | `recorder_tick_tracks` (by address, the mission scene's frame lookup) | - |
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | time_ms | H | `recorder_replay_state_read` | `recorder_tick_tracks`, `speech_morph_frame_list_add` | the morph starts part way when the key is late |
+| +0x04 | duration_ms | H | `recorder_replay_state_read` | `speech_morph_frame_list_add` | the object's `duration_ms` |
+| +0x08 | frame_name | H | `recorder_replay_state_read` | `speech_morph_frame_list_add` (by address, the mission scene's frame lookup) | - |
+| +0x28 | fade_out_channel_0 | M | `recorder_replay_state_read` | `speech_morph_frame_list_add` | the four bytes are copied as one dword |
+| +0x29 | fade_in_channel_0 | M | `recorder_replay_state_read` | `speech_morph_frame_list_add` | - |
+| +0x2a | fade_out_channel_1 | M | `recorder_replay_state_read` | `speech_morph_frame_list_add` | - |
+| +0x2b | fade_in_channel_1 | M | `recorder_replay_state_read` | `speech_morph_frame_list_add` | - |
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | time_ms | H | `recorder_replay_state_read` | `recorder_tick_tracks`, `recorder_replay_state_write` (the block copy) | - |
+| +0x04 | channel | H | `recorder_replay_state_read` | `speech_apply_recorder_key` | the first argument of every `speech_channel_*` call |
+| +0x08 | text_id | H | `recorder_replay_state_read` | `speech_apply_recorder_key` | - |
+| +0x0c | object_name | H | `recorder_replay_state_read` | `speech_apply_recorder_key` (by address, the mission scene's frame lookup) | - |
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | duration_ms | H | `recorder_load_tck`, `recorder_load_anim_by_name` | the `*_track_apply_*` callers of `recorder_get_object_by_id`, `human_track_apply_key_anim`, `human_track_apply_pose_at_clock`, `human_track_apply_pose_at_time`, `human_track_get_pos_at_time`, `human_track_get_rot_at_time` | - |
+| +0x04 | sample_period_ms | H | `recorder_load_tck` | the same, `human_track_apply_pose_at_clock`, `human_track_apply_pose_at_time`, `human_track_get_pos_at_time`, `human_track_get_rot_at_time` | - |
+| +0x08 | vec_a | H | `recorder_load_tck` | the same | - |
+| +0x14 | vec_b | H | `recorder_load_tck` | the same | - |
+| +0x20 | position_samples_alloc | H | `recorder_load_anim_by_name` | `recorder_load_tck` | - |
+| +0x24 | position_samples_begin | H | `recorder_load_anim_by_name`, `recorder_load_tck`, `recorder_motion_track_free_vectors`, `recorder_anim_object_free_vectors` | `recorder_motion_track_free_vectors`, `recorder_anim_object_free_vectors`, `human_track_apply_pose_at_clock`, `human_track_apply_pose_at_time`, `human_track_get_pos_at_time`, `human_track_get_rot_at_time` | - |
+| +0x28 | position_samples_end | H | `recorder_load_anim_by_name`, `recorder_load_tck` | `recorder_load_tck`, `human_track_apply_pose_at_clock`, `human_track_apply_pose_at_time`, `human_track_get_pos_at_time`, `human_track_get_rot_at_time`, `recorder_anim_object_free_vectors`, `recorder_motion_track_free_vectors` | - |
+| +0x2c | position_samples_cap | H | `recorder_load_anim_by_name`, `recorder_load_tck` | `recorder_load_tck`, `recorder_anim_object_free_vectors`, `recorder_motion_track_free_vectors` | - |
+| +0x30 | direction_samples_alloc | H | `recorder_load_anim_by_name` | `recorder_load_tck` | - |
+| +0x34 | direction_samples_begin | H | `recorder_load_anim_by_name`, `recorder_load_tck`, `recorder_motion_track_free_vectors`, `recorder_anim_object_free_vectors` | `recorder_motion_track_free_vectors`, `recorder_anim_object_free_vectors`, `human_track_apply_pose_at_clock`, `human_track_apply_pose_at_time`, `human_track_get_rot_at_time` | - |
+| +0x38 | direction_samples_end | H | `recorder_load_anim_by_name`, `recorder_load_tck` | `recorder_load_tck`, `recorder_anim_object_free_vectors`, `recorder_motion_track_free_vectors` | - |
+| +0x3c | direction_samples_cap | H | `recorder_load_anim_by_name`, `recorder_load_tck` | `recorder_load_tck`, `recorder_anim_object_free_vectors`, `recorder_motion_track_free_vectors` | - |
+| +0x40 | has_directions | H | `recorder_load_tck` | `human_track_apply_pose_at_clock`, `human_track_apply_pose_at_time`, `human_track_get_rot_at_time` | a byte test on the object `recorder_get_object_by_id` returns |
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | time_ms | H | `recorder_replay_state_read` | `recorder_tick_tracks`, `recorder_set_clock`, `recorder_replay_state_write` (the block copy) | - |
+| +0x04 | ttl_ms | H | `recorder_replay_state_read` | `hud_subtitles_add_from_record` | 0 becomes 0x7fffffff, a line that never expires |
+| +0x08 | text_id | H | `recorder_replay_state_read` | `hud_subtitles_add_from_record` | 0 empties the subtitle vector |
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | set_mode | H | `g_recorder_vt` | not attributed per slot | slot 0: `recorder_set_mode` |
+| +0x04 | get_mode | H | `g_recorder_vt` | not attributed per slot | slot 1: `recorder_get_mode` |
+| +0x08 | set_clock | H | `g_recorder_vt` | not attributed per slot | slot 2: `recorder_set_clock` |
+| +0x0c | get_source_clock_ms | H | `g_recorder_vt` | not attributed per slot | slot 3: `recorder_get_source_clock_ms` |
+| +0x10 | get_playback_clock_ms | H | `g_recorder_vt` | not attributed per slot | slot 4: `recorder_get_playback_clock_ms` |
+| +0x14 | new_track | H | `g_recorder_vt` | not attributed per slot | slot 5: `recorder_new_track` |
+| +0x18 | track_reset_fields | H | `g_recorder_vt` | not attributed per slot | slot 6: `recorder_track_reset_fields` |
+| +0x1c | attach_existing_track | H | `g_recorder_vt` | not attributed per slot | slot 7: `recorder_attach_existing_track` |
+| +0x20 | add_track | H | `g_recorder_vt` | not attributed per slot | slot 8: `recorder_add_track` |
+| +0x24 | remove_track | H | `g_recorder_vt` | not attributed per slot | slot 9: `recorder_remove_track` |
+| +0x28 | release_all_key_streams | H | `g_recorder_vt` | not attributed per slot | slot 10: `recorder_release_all_key_streams` |
+| +0x2c | snapshot_track_list | H | `g_recorder_vt` | not attributed per slot | slot 11: `recorder_snapshot_track_list` |
+| +0x30 | has_track | H | `g_recorder_vt` | not attributed per slot | slot 12: `recorder_has_track` |
+| +0x34 | set_track_active | H | `g_recorder_vt` | not attributed per slot | slot 13: `recorder_set_track_active` |
+| +0x38 | has_track_in_either_list | H | `g_recorder_vt` | not attributed per slot | slot 14: `recorder_has_track_in_either_list` |
+| +0x3c | get_or_create_name_id | H | `g_recorder_vt` | not attributed per slot | slot 15: `recorder_get_or_create_name_id` |
+| +0x40 | load_anim_by_name | H | `g_recorder_vt` | not attributed per slot | slot 16: `recorder_load_anim_by_name` |
+| +0x44 | get_object_by_name | H | `g_recorder_vt` | not attributed per slot | slot 17: `recorder_get_object_by_name` |
+| +0x48 | get_object_by_id | H | `g_recorder_vt` | not attributed per slot | slot 18: `recorder_get_object_by_id` |
+| +0x4c | get_name_for_id | H | `g_recorder_vt` | not attributed per slot | slot 19: `recorder_get_name_for_id` |
+| +0x50 | load_tck | H | `g_recorder_vt` | not attributed per slot | slot 20: `recorder_load_tck` |
+| +0x54 | load_anim_for_object | H | `g_recorder_vt` | not attributed per slot | slot 21: `recorder_load_anim_for_object` |
+| +0x58 | rebuild_object_table | H | `g_recorder_vt` | not attributed per slot | slot 22: `recorder_rebuild_object_table` |
+| +0x5c | rewind_timeline_cursor | H | `g_recorder_vt` | not attributed per slot | slot 23: `recorder_rewind_timeline_cursor` |
+| +0x60 | track_rewind_cursors | H | `g_recorder_vt` | not attributed per slot | slot 24: `recorder_track_rewind_cursors` |
+| +0x64 | load_replay_file | H | `g_recorder_vt` | not attributed per slot | slot 25: `recorder_load_replay_file` |
+| +0x68 | save_replay_file | H | `g_recorder_vt` | not attributed per slot | slot 26: `recorder_save_replay_file` |
+| +0x6c | set_timeline_enabled | H | `g_recorder_vt` | not attributed per slot | slot 27: `recorder_set_timeline_enabled` |
+| +0x70 | get_timeline_enabled | H | `g_recorder_vt` | not attributed per slot | slot 28: `recorder_get_timeline_enabled` |
+| +0x74 | clear_binding_values | H | `g_recorder_vt` | not attributed per slot | slot 29: `recorder_clear_binding_values` |
+| +0x78 | add_binding_value | H | `g_recorder_vt` | not attributed per slot | slot 30: `recorder_add_binding_value` |
+| +0x7c | load_bindings_file | H | `g_recorder_vt` | not attributed per slot | slot 31: `recorder_load_bindings_file` |
+| +0x80 | detach_object_binding | H | `g_recorder_vt` | not attributed per slot | slot 32: `recorder_detach_object_binding` |
+| +0x84 | attach_object_binding | H | `g_recorder_vt` | not attributed per slot | slot 33: `recorder_attach_object_binding` |
+| +0x88 | get_or_create_name_id_direct | H | `g_recorder_vt` | not attributed per slot | slot 34: `recorder_get_or_create_name_id_direct` |
+| +0x8c | get_name_for_id_b | H | `g_recorder_vt` | not attributed per slot | slot 35: `recorder_get_name_for_id` |
+| +0x90 | get_name_value | H | `g_recorder_vt` | not attributed per slot | slot 36: `recorder_get_name_value` |
+| +0x94 | set_name_value | H | `g_recorder_vt` | not attributed per slot | slot 37: `recorder_set_name_value` |
+| +0x98 | compact_bindings | H | `g_recorder_vt` | not attributed per slot | slot 38: `recorder_compact_bindings` |
+| +0x9c | end_sequence_and_restore_scene | H | `g_recorder_vt` | not attributed per slot | slot 39: `recorder_end_sequence_and_restore_scene` |
+| +0xa0 | binding_block_size | H | `g_recorder_vt` | not attributed per slot | slot 40: `recorder_binding_block_size` |
+| +0xa4 | binding_block_write | H | `g_recorder_vt` | not attributed per slot | slot 41: `recorder_binding_block_write` |
+| +0xa8 | binding_block_read | H | `g_recorder_vt` | not attributed per slot | slot 42: `recorder_binding_block_read` |
+| +0xac | bind_object_by_name | H | `g_recorder_vt` | not attributed per slot | slot 43: `recorder_bind_object_by_name` |
+| +0xb0 | unbind_object_by_name | H | `g_recorder_vt` | not attributed per slot | slot 44: `recorder_unbind_object_by_name` |
+| +0xb4 | open_speech_sound_for_text_id | H | `g_recorder_vt` | not attributed per slot | slot 45: `recorder_open_speech_sound_for_text_id` |
+| +0xb8 | get_constant_5 | H | `g_recorder_vt` | not attributed per slot | slot 46: `recorder_get_constant_5` |
+| +0xbc | set_overlay_texture | H | `g_recorder_vt` | not attributed per slot | slot 47: `recorder_set_overlay_texture` |
+| +0xc0 | rebind_speaker_channel | H | `g_recorder_vt` | not attributed per slot | slot 48: `recorder_rebind_speaker_channel` |
+| +0xc4 | tick_speech | H | `g_recorder_vt` | not attributed per slot | slot 49: `recorder_tick_speech` |
+| +0xc8 | open_synced_stream | H | `g_recorder_vt` | not attributed per slot | slot 50: `recorder_open_synced_stream` |
+| +0xcc | set_stream_time_base | H | `g_recorder_vt` | not attributed per slot | slot 51: `recorder_set_stream_time_base` |
+| +0xd0 | sync_stream_to_clock | H | `g_recorder_vt` | not attributed per slot | slot 52: `recorder_sync_stream_to_clock` |
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | time_ms | H | the `*_track_record_key` overrides, `recorder_key_stream_alloc` (the `0xEEEEEEEE` link), `box_track_record_key`, `car_track_record_key`, `dropout_track_record_key` | `recorder_key_stream_size`, `actor_track_key_stream_size`, `actor_track_key_offset_of`, `car_track_apply_pose_at_time`, `car_track_get_pos_at_time`, `car_track_record_key`, `human_track_apply_pose_at_time`, `human_track_dump_keys`, `human_track_get_pos_at_time`, `human_track_get_rot_at_time` | compared with `last_key_time` |
+| +0x04 | type | H | the `*_track_record_key` overrides, `box_track_record_key`, `car_track_record_key`, `dropout_track_record_key`, `recorder_key_stream_alloc` | `recorder_key_stream_alloc`, `recorder_key_stream_size`, `actor_track_key_stream_size`, `actor_track_key_offset_of`, `car_track_apply_pose_at_time`, `car_track_get_pos_at_time`, `car_track_record_key` | the stride is `key_size[type]` |
+
+### 2a. `S_binding_value`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | name | H | `recorder_bindings_add_value` | - | the value name |
+| +0x24 | value | H | `recorder_bindings_add_value` | - | set by the script |
+
+### 2b. `S_recorder_actor_snapshot`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | actor | H | `recorder_load_replay_file` | `recorder_end_sequence_and_restore_scene` | kind 3 / `0x1b`: the restore calls frame slot `+0xa0` with 1.0; kind 6: it restores position and rotation |
+| +0x04 | frame | H | `recorder_load_replay_file` | `recorder_end_sequence_and_restore_scene` | - |
+| +0x08 | position | H | `recorder_load_replay_file` | `recorder_end_sequence_and_restore_scene` | written back to frame `+0x80` unless flag bit 7 is set |
+| +0x14 | rotation | H | `recorder_load_replay_file` | `recorder_end_sequence_and_restore_scene` | written back to frame `+0x9c`, then normalised |
+
+### 2c. `S_replay_track_record`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | object_name | H | the `.rep` file | `recorder_load_replay_file` | compared with `"none"`, then with each actor's frame name |
+| +0x24 | track_name | H | the `.rep` file | `recorder_load_replay_file` | - |
+| +0x48 | key_size | H | the `.rep` file | `recorder_load_replay_file` | - |
+| +0x58 | end_reached | H | the `.rep` file | `recorder_load_replay_file` | - |
+| +0x5c | last_key_time | H | the `.rep` file | `recorder_load_replay_file` | - |
+| +0x60 | bind_value | H | the `.rep` file | `recorder_load_replay_file` | - |
+| +0x64 | key_bytes | H | the `.rep` file | `recorder_load_replay_file` | - |
+| +0x68 | unread_68 | U | the `.rep` file | - | - |
+
+### 2d. `S_recorder_names_vtbl`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | read_dta | H | the vtable at `0x0063d0d0` | `recorder_load_replay_file` | - |
+| +0x04 | read_stdio | H | the vtable at `0x0063d0d0` | not attributed per slot | - |
+| +0x08 | copy_from_block | H | the vtable at `0x0063d0d0` | not attributed per slot | - |
+| +0x0c | write_stdio | H | the vtable at `0x0063d0d0` | `recorder_save_replay_file` | - |
+| +0x10 | copy_to_block | H | the vtable at `0x0063d0d0` | `recorder_bind_object_by_name`, `recorder_unbind_object_by_name` | - |
+| +0x14 | serialized_size | H | the vtable at `0x0063d0d0` | `recorder_save_replay_file` | - |
+
+### 2e. `S_replay_file_header`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | magic | H | `recorder_save_replay_file` | `recorder_load_replay_file` | - |
+| +0x04 | names_size | H | `recorder_save_replay_file` | - | - |
+| +0x08 | key_arena_size | H | `recorder_save_replay_file` | `recorder_load_replay_file` | - |
+| +0x0c | track_count | H | `recorder_save_replay_file` | `recorder_load_replay_file` | - |
+| +0x10 | unk_10 | U | - | - | - |
+| +0x14 | camera_key_count | H | `recorder_save_replay_file` | `recorder_load_replay_file` | - |
+| +0x18 | target_key_count | H | `recorder_save_replay_file` | `recorder_load_replay_file` | - |
+| +0x1c | event_block_size | H | `recorder_save_replay_file` | `recorder_load_replay_file` | - |
+| +0x20 | state_size | H | `recorder_save_replay_file` | `recorder_load_replay_file` | - |
+| +0x24 | reserved | H | `recorder_save_replay_file` | - | zero |
 
 ## 3. Method family
 
@@ -555,8 +923,7 @@ below and `actor_track_*`) and six STL template helpers.
 | 0x00542790 | `recorder_track_stop_and_rewind` | - | stops a track and rewinds its key cursors |
 | 0x005427b0 | `recorder_track_seek_to_clock` | - | seeks one track to the current playback clock |
 | 0x005427f0 | `recorder_load_replay_file` | - | slot 25; loads a `.rep` replay file and starts playback |
-| 0x00543040 | `recorder_save_replay_file` | - | slot 26; writes the recorder state out as a `.rep` file |
-| 0x00543454 | `recorder_write_replay_blocks` | - | writes the replay's blocks to the open file |
+| 0x00543040 | `recorder_save_replay_file` | - | slot 26; writes the recorder state out as a `.rep` file; its write tail at `0x00543454` writes the blocks and frees the temporaries |
 | 0x00543540 | `recorder_advance_clock` | - | advances the recorder clock by one frame delta and remaps it through the timeline |
 | 0x00543620 | `recorder_binding_block_size` | - | slot 40; returns the serialised size of the binding rows |
 | 0x005436b0 | `recorder_binding_block_write` | - | slot 41; flattens the binding rows and their key streams into a block |
@@ -585,7 +952,7 @@ below and `actor_track_*`) and six STL template helpers.
 | 0x00544200 | `recorder_get_name_for_id` | - | slot 19 and 35; forwards to the name table's name lookup |
 | 0x00544210 | `recorder_load_tck` | - | slot 20; C_recorder — load a `.tck` keyframe-track file |
 | 0x00544680 | `recorder_load_anim_for_object` | - | slot 21; loads the animation clip an object's track needs |
-| 0x005447d0 | `recorder_tck_record_free_vectors` | - | `this = none` ECX is the `.tck` record at `S_anim_object + 0x04`; frees the two sample vectors of a `.tck` record (§1g); only reference the unwind funclet `Unwind_006369c0`; the receiver is inferred from the offsets |
+| 0x005447d0 | `recorder_motion_track_free_vectors` | - | `this = S_motion_track` the track at `S_anim_object + 0x04`; frees its two sample vectors (§1p); only reference the unwind funclet `Unwind_006369c0`; the receiver is inferred from the offsets |
 | 0x00544800 | `recorder_rebuild_object_table` | - | slot 22; re-derives the owned-object vector from the name table |
 | 0x005449f0 | `recorder_release_object_table` | - | destroys every object the recorder owns and empties the table |
 | 0x00544a60 | `recorder_anim_object_free_vectors` | - | frees the same two vectors from the element (§1g); sole caller `recorder_release_object_table` |
@@ -657,9 +1024,8 @@ below and `actor_track_*`) and six STL template helpers.
   `engine_game_loop` (8), `program_process_command` (7), `game_done`, `mission_close` and
   `actor_dtor`; the rest are the `C_actor_track` slot implementations and their per-class overrides.
 
-**The singleton has no symbol in the decomp.** An immediate loaded straight into ECX produces no
-identifier in Ghidra's output: the callsite renders as `recorder_add_track(obj, 0x5c, 0, 0)` with the
-receiver invisible.
+**The singleton's label is `g_recorder`.** With that typed global at `0x00656368`, the immediate
+loaded into ECX prints as the receiver: `recorder_add_track(&g_recorder, obj, 0x5c, 0, 0)`.
 
 The object is polymorphic (`recorder_add_track` dispatches through `[this]`, slots 5 and 12), but no
 derived recorder exists: the vtable has exactly one reference in the whole file, the store in
@@ -853,7 +1219,7 @@ frees the clients' streams only when it is not 1, the ctor's value.
 
 | Global | VA | Role | Writer(s) | Reader(s) |
 |---|---|---|---|---|
-| - | `0x00656368` | the `C_recorder` singleton (no symbol, §4) | `recorder_ctor` | §4 |
+| `g_recorder` | `0x00656368` | the `C_recorder` singleton (§4) | `recorder_ctor` | §4 |
 | `g_recorder_idle_clients_begin` / `_end`, `g_recorder_active_clients_begin` / `_end` | `0x00656370`..`0x00656384` | the singleton's own `idle_begin` / `_end` and `active_begin` / `_end` | `recorder_ctor`, `recorder_dtor`, `recorder_remove_track`, `recorder_set_track_active` | `recorder_bindings_compact_and_rebind` |
 | `g_recorder_playback_clock_ms` | `0x00656488` | the singleton's `playback_clock_ms` | `recorder_advance_clock`, `recorder_set_clock`, `recorder_load_replay_file` | every track apply |
 | `g_zero_vector_00656494` | `0x00656494` | a file-scope zero `S_vector` | `recorder_static_zero_globals` | - |
@@ -889,7 +1255,4 @@ drive) · `structs/chunk.md`.
 
 ## 12. Open items
 
-1. **The speech, subtitle and morph keys.** Of `speech_keys` (`0x24` bytes), `subtitle_keys` (`0xc`) and
-   `morph_keys` (`0x2c`) only `+0x00`, the time, is decoded; the rest is read by
-   `speech_apply_recorder_key`, `hud_subtitles_add_from_record` and `speech_morph_frame_list_add`, which
-   were not read for it.
+None.

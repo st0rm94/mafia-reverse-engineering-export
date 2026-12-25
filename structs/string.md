@@ -1,6 +1,6 @@
 # `C_string` / `C_str_base` — the refcounted string class
 
-**Created** 2026-07-29 20:59 +0200 · **Modified** 2026-11-01 17:14 +0100
+**Created** 2026-07-29 20:59 +0200 · **Modified** 2026-12-25 17:48 +0100
 
 `C_string` is the engine's **refcounted string**. It is one pointer to a `C_str_base` control block, or `NULL` for the empty
 string, so a `C_string` costs 4 bytes and copying one is a refcount bump. It is used everywhere a filename, frame name or mission
@@ -46,7 +46,7 @@ length, the characters and the NUL.
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x0 | block | H | `string_assign_cstr`, `string_ctor_from_cstr`, `string_format`, `string_append_cstr_in_place`, `string_get_mutable_data_at`, `string_ref_assign` | `string_dtor`, `string_get_data`, `string_concat_cstr`, `string_wildcard_match`, `string_ensure_buffer` | NULL is a first-class state (§4b) |
+| +0x0 | block | H | `string_assign_cstr`, `string_ctor_from_cstr`, `string_format`, `string_append_cstr_in_place`, `string_get_mutable_data_at`, `string_ref_assign` | `string_dtor`, `string_get_data`, `string_concat_cstr`, `string_wildcard_match`, `i3d_sound_data_get_file_name` | NULL is a first-class state (§4b) |
 
 ### 2b. `C_str_base`
 
@@ -73,7 +73,7 @@ registry `Game-ghidra.exe.functions.md`; the `string_format` and `string_get_dat
 | 0x005fbf20 | `string_ref_assign` | a slot of a `C_string` range | - | - | - | `operator=`: adds a reference to the source block, releases the destination's old one, stores the pointer |
 | 0x005fe4b0 | `string_ref_construct_at` | instance | - | - | - | Copy-constructs one `C_string` reference into raw storage; the `__thiscall` instantiation |
 | 0x005fe4c0 | `string_ref_scalar_deleting_dtor` | instance | - | - | - | The scalar deleting destructor of one `C_string` reference |
-| 0x00608370 | `string_ref_copy_construct` | instance | - | - | - | Refcounts slot 0 of an 8-byte element, not a bare `C_string` |
+| 0x00608370 | `frame_map_pair_copy_construct` | instance | - | - | - | Copies an `S_frame_map_pair` into raw memory: one more reference on the key, the frame pointer as it is |
 | 0x00633a90 | `string_ref_construct_at_cdecl` | instance | - | - | - | Copy-constructs one `C_string` reference into raw storage; the `__cdecl` instantiation |
 
 ### 3b. Accessors
@@ -89,12 +89,12 @@ The class has no one-load or one-store method: `string_get_data` tests the handl
 | 0x00448e30 | `string_get_data` | `GetData__Q28C_string10C_str_baseFv` | 0x003024f0 | STRUCTURAL | `block ? block + 8 : &handle`. The PS2 symbol sits on the base and returns `this + 8`; the PC one sits on `C_string` and inlines it, one level apart |
 | 0x00448e40 | `string_concat_cstr` | - | - | - | `operator+` with a C string: reads the length from `block + 4`, allocates `len1 + len2 + 9` and builds a new block into the hidden result slot, its second parameter (`ret 8`); `*this` is not written |
 | 0x004656b0 | `string_wildcard_match` | - | - | - | The class's only comparison: reads length and data on both operands and compares case-insensitively; in the second operand `?` matches one character and the first `*` the rest. Used against `.i3d` name patterns |
-| 0x0053c1d0 | `string_ensure_buffer` | - | - | - | The string at `this + 0xc`: when it has no block, builds a temporary empty one and returns its data pointer, the block's refcount dropped again. Callers `vehicle_sound_slot_init`, `i3d_sound_cache_duplicate` |
+| 0x0053c1d0 | `i3d_sound_data_get_file_name` | - | - | - | The file name in a sound's data record: the text of the string at `this + 0xc`. Callers `vehicle_sound_slot_init`, `i3d_sound_cache_duplicate` |
 | 0x005a5b90 | `string_get_mutable_data_at` | - | - | - | Copy on write: when the refcount is not 1, clones the block and drops one reference on the old; returns `data + index` |
 | 0x005fbcb0 | `string_base_init_concat` | - | - | - | Builds one block from two byte ranges: refcount 1, the summed length, both ranges, the NUL. The caller owns the allocation |
 | 0x005fde20 | `string_vector_destroy` | - | - | - | Destroys a `vector<C_string>`: releases every element, frees the storage, zeroes begin / end / capacity at `+0x04` / `+0x08` / `+0x0c` |
 | 0x005fdef0 | `string_vector_insert_n` | - | - | - | Inserts `n` copies of one reference into a `vector<C_string>`, reallocating when the capacity is short |
-| 0x005fe420 | `string_range_assign` | - | - | - | Assigns one value over a range of references |
+| 0x005fe420 | `string_range_fill` | - | - | - | Assigns one value over a range of references |
 | 0x005fe460 | `string_range_copy_backward` | - | - | - | `std::copy_backward` over references |
 | 0x00604a10 | `string_append_cstr_in_place` | - | - | - | The in-place append: builds a new block from the old text and the argument and stores it back in the handle |
 
@@ -102,7 +102,7 @@ The class has no one-load or one-store method: `string_get_data` tests the handl
 
 | PC VA | PC name | PS2 twin | PS2 VA | Status | Role |
 |---|---|---|---|---|---|
-| 0x00448e00 | `crt_operator_delete_thunk_00448e00` | - | - | - | A jump to `operator_delete_wrapper` beside the string core; 27 callers, most of them unwind funclets. Hosted by `police-board.md` |
+| 0x00448e00 | `crt_operator_delete_thunk_00448e00` | - | - | - | A jump to `operator_delete` beside the string core; 27 callers, most of them unwind funclets. Hosted by `police-board.md` |
 | 0x00448fc0 | `ascii_toupper` | - | - | - | Upper-cases one ASCII letter; `string_wildcard_match` calls it, and so do `i3d_cache_model_open` and others. Hosted by `police-board.md` |
 | 0x005fdec0 | `string_range_release` | - | - | - | Releases every reference in `[first, last)` |
 | 0x005fe190 | `string_range_uninit_copy` | - | - | - | `std::uninitialized_copy` over references |

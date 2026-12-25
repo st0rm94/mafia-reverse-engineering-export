@@ -1,6 +1,6 @@
 # The particle system — manager, effect, emitter record, particle, phase and the `C_PData` definitions
 
-**Created** 2026-08-30 10:03 +0200 · **Modified** 2026-11-16 12:35 +0100
+**Created** 2026-08-30 10:03 +0200 · **Modified** 2026-12-25 18:34 +0100
 
 Four consecutive translation units implement every particle effect in the game: engine smoke, exhaust, sparks, the damage
 plume and the level-placed ambient effects. Two shipped data files drive them, and one pointer in `C_mission` holds the manager.
@@ -28,7 +28,7 @@ allocator byte, then begin, end and capacity.
 ### 1a. `particle_manager`
 
 ```c
-typedef struct particle_manager {     // 0x38 bytes, heap, pointed at by C_mission + 0x6c
+typedef struct C_ParticleManager {     // 0x38 bytes, heap, pointed at by C_mission + 0x6c
     /* +0x00 */ uint8_t  live_alloc;      // [H] allocator byte of the live-effect vector
     /* +0x04 */ S_live_effect *live_begin; // [H] the live effects, stride 8, sorted by guid
     /* +0x08 */ S_live_effect *live_end;  // [H] one past the last live effect
@@ -38,21 +38,21 @@ typedef struct particle_manager {     // 0x38 bytes, heap, pointed at by C_missi
     /* +0x18 */ C_PData_Emitter **types_end; // [H] one past the last type
     /* +0x1c */ C_PData_Emitter **types_cap; // [H] end of the type vector's storage
     /* +0x20 */ uint8_t  statics_alloc;   // [H] allocator byte of the level-placed vector
-    /* +0x24 */ particle_effect **statics_begin; // [H] the effects placed by effects.bin
-    /* +0x28 */ particle_effect **statics_end; // [H] one past the last level-placed effect
-    /* +0x2c */ particle_effect **statics_cap; // [H] end of the level-placed vector's storage
+    /* +0x24 */ C_particle_effect **statics_begin; // [H] the effects placed by effects.bin
+    /* +0x28 */ C_particle_effect **statics_end; // [H] one past the last level-placed effect
+    /* +0x2c */ C_particle_effect **statics_cap; // [H] end of the level-placed vector's storage
     /* +0x30 */ int32_t  last_guid;       // [H] the last effect guid issued; -1 before the first
     /* +0x34 */ uint8_t  started;         // [H] between mission_start and mission_done
-} particle_manager;
+} C_ParticleManager;
 ```
 
-`S_live_effect` is the pair `{particle_effect *effect, int guid}`. The vector stays sorted because the guid only grows and each
+`S_live_effect` is the pair `{C_particle_effect *effect, int guid}`. The vector stays sorted because the guid only grows and each
 new pair goes to the end, which is what lets `particle_manager_find_by_guid` halve it.
 
-### 1b. `particle_effect`
+### 1b. `C_particle_effect`
 
 ```c
-typedef struct particle_effect {      // 0x4c bytes, from g_particle_effect_pool or operator_new
+typedef struct C_particle_effect {      // 0x4c bytes, from g_particle_effect_pool or operator_new
     /* +0x00 */ I3D_frame *parent;        // [H] the frame the effect hangs off, or NULL
     /* +0x04 */ uint8_t  records_alloc;   // [H] allocator byte of the record vector
     /* +0x08 */ S_emitter_record **records_begin; // [H] one record per emitter definition
@@ -67,7 +67,7 @@ typedef struct particle_effect {      // 0x4c bytes, from g_particle_effect_pool
     /* +0x49 */ uint8_t  paused;          // [H] non-zero makes the tick a no-op reporting alive; no non-zero store (.text scan)
     /* +0x4a */ uint8_t  rotate_offset;   // [H] turn the offset by the parent's world matrix
     /* +0x4b */ uint8_t  rotate_direction; // [H] turn the direction by the parent's world matrix
-} particle_effect;
+} C_particle_effect;
 ```
 
 `position`, `direction`, `type_offset` and `unread_3c` are one vec3 each, x y z.
@@ -101,12 +101,12 @@ typedef struct S_emitter_record {     // 0xc0 bytes, from g_particle_type_pool o
     /* +0x80 */ float    alpha;           // [H] start alpha
     /* +0x84 */ float    alpha_spread;    // [H] random spread of the alpha
     /* +0x88 */ int32_t  burst_count;     // [H] particles emitted at once on start
-    /* +0x8c */ float    lifetime;        // [H] current emitter lifetime
-    /* +0x90 */ float    lifetime_initial; // [H] restored on a loop
-    /* +0x94 */ float    lifetime_decay;  // [H] lifetime lost per second after the threshold
-    /* +0x98 */ float    spawn_rate;      // [H] 1000 / lifetime, recomputed as lifetime changes
-    /* +0x9c */ float    decay_reciprocal; // [H] 1000 / lifetime_decay; no reader (class census)
-    /* +0xa0 */ int32_t  clock_threshold; // [H] clock value after which the lifetime decays
+    /* +0x8c */ float    particles_per_second; // [H] current emission rate
+    /* +0x90 */ float    particles_per_second_initial; // [H] first value of particles_per_second, restored on a loop
+    /* +0x94 */ float    rate_loss_per_second; // [H] loss of the emission rate per second after the threshold
+    /* +0x98 */ float    spawn_rate;      // [H] ms per particle: 1000 / particles_per_second
+    /* +0x9c */ float    decay_reciprocal; // [H] 1000 / rate_loss_per_second; no reader (class census)
+    /* +0xa0 */ int32_t  clock_threshold; // [H] clock value after which the emission rate falls
     /* +0xa4 */ int32_t  clock;           // [H] ms since the last start; 0 fires the burst
     /* +0xa8 */ int32_t  delay_initial;   // [H] start delay, restored on a loop
     /* +0xac */ int32_t  delay;           // [H] current start delay, -1 from type_init
@@ -123,7 +123,7 @@ typedef struct S_emitter_record {     // 0xc0 bytes, from g_particle_type_pool o
 
 ```c
 typedef struct S_particle {           // 0x64 bytes, from g_particle_pool or operator_new
-    /* +0x00 */ I3D_visual *frame;        // [H] its own engine frame, type 'PRTB'
+    /* +0x00 */ I3D_visual_part_base *frame; // [H] its own engine frame, type 'PRTB'
     /* +0x04 */ S_emitter_record *record; // [H] the record that owns this particle
     /* +0x08 */ int32_t  phase_index;     // [H] index into the record's phase chain
     /* +0x0c */ float    velocity[3];     // [H] world velocity, x y z
@@ -168,7 +168,7 @@ typedef struct S_phase_record {       // 0x64 bytes, POD, from g_particle_phase_
 
 ```c
 typedef struct C_PData {              // 0x0c bytes
-    /* +0x00 */ void    *vtable;          // [H] one slot, the scalar deleting destructor
+    /* +0x00 */ C_PData_vtbl *vtable;     // [H] one slot, the scalar deleting destructor
     /* +0x04 */ int32_t  kind;            // [H] 0 base, 1 effect, 2 emitter, 3 phase
     /* +0x08 */ char    *name;            // [H] refcounted string, chunk 0x67
 } C_PData;
@@ -179,14 +179,15 @@ typedef struct C_PData {              // 0x0c bytes
 The **effect** definition, in spite of the PS2 class name (§8a).
 
 ```c
-typedef struct C_PData_Emitter {      // 0x3c bytes, C_PData at +0x00
+typedef struct C_PData_Emitter {      // 0x3c bytes
+    /* +0x00 */ C_PData  base;            // [H] the definition base: vtable, kind, name
     /* +0x0c */ uint8_t  emitters_alloc;  // [H] allocator byte of the emitter vector
     /* +0x10 */ C_PData_Type **emitters_begin; // [H] the emitter definitions, chunk 0x65
     /* +0x14 */ C_PData_Type **emitters_end; // [H] one past the last definition
     /* +0x18 */ C_PData_Type **emitters_cap; // [H] end of the vector's storage
     /* +0x1c */ float    offset[3];       // [H] copied to the effect's type_offset, chunk 0x6a
     /* +0x28 */ float    unread_28[3];    // [U] chunk 0x6a, only copied into the effect's unread_3c; no reader (class census)
-    /* +0x34 */ char    *model_name;      // [H] the name the scene cache is keyed on, chunk 0x68
+    /* +0x34 */ C_string model_name;      // [H] refcounted; the name the scene cache is keyed on, chunk 0x68
     /* +0x38 */ uint8_t  rotate_direction; // [H] copied to the effect's +0x4b, chunk 0x6e
     /* +0x39 */ uint8_t  rotate_offset;   // [H] copied to the effect's +0x4a, chunk 0x6e
 } C_PData_Emitter;
@@ -197,12 +198,13 @@ typedef struct C_PData_Emitter {      // 0x3c bytes, C_PData at +0x00
 The **emitter** definition, one per emitter of an effect type.
 
 ```c
-typedef struct C_PData_Type {         // 0x9c bytes, C_PData at +0x00
+typedef struct C_PData_Type {         // 0x9c bytes
+    /* +0x00 */ C_PData  base;            // [H] the definition base: vtable, kind, name
     /* +0x0c */ uint8_t  phases_alloc;    // [H] allocator byte of the phase vector
     /* +0x10 */ C_PData_Phase **phases_begin; // [H] the phase definitions, chunk 0x66
     /* +0x14 */ C_PData_Phase **phases_end; // [H] one past the last definition
     /* +0x18 */ C_PData_Phase **phases_cap; // [H] end of the vector's storage
-    /* +0x1c */ char    *frame_name;      // [H] the model's sub-frame to clone, chunk 0x69
+    /* +0x1c */ C_string frame_name;      // [H] refcounted; the model's sub-frame to clone, chunk 0x69
     /* +0x20 */ float    offset[3];       // [H] copied to the record's offset, chunk 0x6a
     /* +0x2c */ float    offset_spread[3]; // [H] copied to the record's spread, chunk 0x6a
     /* +0x38 */ float    direction[3];    // [H] copied to the record, chunk 0x6b
@@ -213,9 +215,9 @@ typedef struct C_PData_Type {         // 0x9c bytes, C_PData at +0x00
     /* +0x64 */ float    scale_spread[3]; // [H] copied to the record, chunks 0x6a and 0x6c
     /* +0x70 */ float    alpha;           // [H] copied to the record, chunk 0x6a
     /* +0x74 */ float    alpha_spread;    // [H] copied to the record, chunk 0x6a
-    /* +0x78 */ float    lifetime;        // [H] the record's lifetime and lifetime_initial
+    /* +0x78 */ float    particles_per_second; // [H] the record's particles_per_second and particles_per_second_initial
     /* +0x7c */ int32_t  burst_count;     // [H] the record's burst_count, chunk 0x6d
-    /* +0x80 */ float    lifetime_decay;  // [H] the record's lifetime_decay
+    /* +0x80 */ float    rate_loss_per_second; // [H] the record's rate_loss_per_second
     /* +0x84 */ float    clock_threshold; // [H] truncated into the record's +0xa0
     /* +0x88 */ float    loops;           // [H] truncated into the record's +0xb0; -1 = forever
     /* +0x8c */ float    delay;           // [H] truncated into the record's +0xa8
@@ -228,7 +230,8 @@ typedef struct C_PData_Type {         // 0x9c bytes, C_PData at +0x00
 ### 1i. `C_PData_Phase`
 
 ```c
-typedef struct C_PData_Phase {        // 0x68 bytes, C_PData at +0x00
+typedef struct C_PData_Phase {        // 0x68 bytes
+    /* +0x00 */ C_PData  base;            // [H] the definition base: vtable, kind, name
     /* +0x0c */ float    direction[3];    // [H] default (0, 1, 0), copied to the phase record
     /* +0x18 */ float    cone_axis[3];    // [H] copied to the phase record
     /* +0x24 */ float    axis_spin[3];    // [H] copied to the phase record
@@ -243,6 +246,23 @@ typedef struct C_PData_Phase {        // 0x68 bytes, C_PData at +0x00
     /* +0x60 */ uint32_t flags;           // [H] default 1, copied to the phase record +0x08
     /* +0x64 */ float    gravity;         // [H] default 9.8, chunk 0x6b, copied to the record +0x60
 } C_PData_Phase;
+```
+
+### 1j. `S_live_effect` — one entry of the live list, 8 bytes
+
+```c
+typedef struct S_live_effect { // 0x8 bytes
+    /* +0x00 */ C_particle_effect *effect; // [H] the running effect
+    /* +0x04 */ int32_t guid;              // [H] the sort key
+} S_live_effect;
+```
+
+### 1k. `C_PData_vtbl` — the one slot of the definition tables
+
+```c
+typedef struct C_PData_vtbl { // 0x4 bytes
+    /* +0x00 */ C_PData_vt_dtor *dtor; // [H] slot 0
+} C_PData_vtbl;
 ```
 
 ## 2. Field evidence
@@ -261,21 +281,21 @@ The cells come from a census of each class's functions and from the bodies. A re
 | +0x14 | types_begin | H | `particle_manager_ctor`, `particle_manager_dtor` | `particle_manager_clear_data`, `particle_manager_create_particle`, `particle_manager_create_static_particle`, `particle_manager_dtor`, `particle_manager_mission_start` | - |
 | +0x18 | types_end | H | `particle_manager_clear_data`, `particle_manager_ctor`, `particle_manager_dtor`, `particle_manager_load_data` | `particle_manager_clear_data`, `particle_manager_create_particle`, `particle_manager_create_static_particle`, `particle_manager_load_data`, `particle_manager_mission_start` | - |
 | +0x1c | types_cap | H | `particle_manager_ctor`, `particle_manager_dtor` | `particle_manager_load_data` | read inside `std_vector4_insert_at` |
-| +0x20 | statics_alloc | H | `particle_manager_ctor` | - | as `live_alloc` |
+| +0x20 | statics_alloc | H | `particle_manager_ctor`, `particle_manager_create_static_particle` | - | as `live_alloc` |
 | +0x24 | statics_begin | H | `particle_manager_ctor`, `particle_manager_dtor` | `particle_manager_dtor`, `particle_manager_mission_done`, `particle_manager_tick` | - |
 | +0x28 | statics_end | H | `particle_manager_create_static_particle`, `particle_manager_ctor`, `particle_manager_dtor`, `particle_manager_mission_done` | `particle_manager_create_static_particle`, `particle_manager_mission_done`, `particle_manager_tick` | - |
 | +0x2c | statics_cap | H | `particle_manager_ctor`, `particle_manager_dtor` | `particle_manager_create_static_particle` | read inside the vector helper |
 | +0x30 | last_guid | H | `particle_manager_create_particle_from_type`, `particle_manager_ctor`, `particle_manager_mission_done`, `particle_manager_mission_start` | `particle_manager_create_particle_from_type`, `particle_manager_tick` | the tick skips the live list while it is -1 |
 | +0x34 | started | H | `particle_manager_mission_done`, `particle_manager_mission_start` | `particle_manager_mission_done` | `mission_done` does nothing unless it is set |
 
-### 2b. `particle_effect`
+### 2b. `C_particle_effect`
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x0 | parent | H | `particle_effect_destroy`, `particle_effect_init` | `particle_effect_spawn_particle` | - |
+| +0x0 | parent | H | `particle_effect_destroy`, `particle_effect_init` | `particle_effect_spawn_particle`, `particle_manager_create_particle_from_type`, `particle_manager_create_static_particle` | - |
 | +0x4 | records_alloc | H | `particle_manager_create_particle_from_type`, `particle_manager_create_static_particle` | - | the inlined ctor, through `std_vector_construct_empty` |
-| +0x8 | records_begin | H | `particle_effect_dtor` | `particle_effect_destroy`, `particle_effect_dtor`, `particle_effect_tick` | - |
-| +0xc | records_end | H | `particle_effect_destroy`, `particle_effect_dtor` | `particle_effect_destroy`, `particle_effect_dtor`, `particle_effect_tick` | - |
+| +0x8 | records_begin | H | `particle_effect_dtor` | `particle_effect_destroy`, `particle_effect_dtor`, `particle_effect_tick`, `particle_manager_create_particle_from_type` | - |
+| +0xc | records_end | H | `particle_effect_destroy`, `particle_effect_dtor` | `particle_effect_destroy`, `particle_effect_dtor`, `particle_effect_tick`, `particle_manager_create_particle_from_type`, `particle_manager_create_static_particle` | - |
 | +0x10 | records_cap | H | `particle_effect_dtor` | `particle_manager_create_particle_from_type` | read inside `std_vector4_insert_at` |
 | +0x14 | engine_id | H | `particle_effect_init` | `particle_effect_spawn_particle` | `particle_create` stamps it into the particle frame's `+0x21c`; it is not the manager's guid |
 | +0x18 | position | H | `particle_effect_init` | `particle_effect_spawn_particle` | - |
@@ -284,8 +304,8 @@ The cells come from a census of each class's functions and from the bodies. A re
 | +0x3c | unread_3c | U | `particle_effect_init` | - | `C_PData_Emitter.unread_28`; the second vec3 of chunk `0x6a` is (0, 0, 0) in all 93 shipped types; no reader (class census) |
 | +0x48 | spawn_enabled | H | `particle_effect_destroy`, `particle_manager_create_particle_from_type`, `particle_manager_create_static_particle`, `particle_manager_set_particle_emitting` | `particle_effect_tick` | 1 from the ctor and `destroy` |
 | +0x49 | paused | M | `particle_effect_destroy`, `particle_manager_create_particle_from_type`, `particle_manager_create_static_particle` | `particle_effect_tick` | the tick's early return (alive, nothing done); every byte store at displacement `0x49` in `.text` was traced (16): the three on this field store 0, the rest have other bases or are misdecoded data; no non-zero store (§8d) |
-| +0x4a | rotate_offset | H | `particle_effect_destroy`, `particle_effect_init` | `particle_effect_spawn_particle` | - |
-| +0x4b | rotate_direction | H | `particle_effect_destroy`, `particle_effect_init` | `particle_effect_spawn_particle` | - |
+| +0x4a | rotate_offset | H | `particle_effect_destroy`, `particle_effect_init`, `particle_manager_create_particle_from_type`, `particle_manager_create_static_particle` | `particle_effect_spawn_particle` | - |
+| +0x4b | rotate_direction | H | `particle_effect_destroy`, `particle_effect_init`, `particle_manager_create_particle_from_type`, `particle_manager_create_static_particle` | `particle_effect_spawn_particle` | - |
 
 ### 2c. `S_emitter_record`
 
@@ -314,11 +334,11 @@ The cells come from a census of each class's functions and from the bodies. A re
 | +0x80 | alpha | H | `particle_manager_create_particle_from_type`, `particle_manager_create_static_particle` | `particle_create` | - |
 | +0x84 | alpha_spread | H | `particle_manager_create_particle_from_type`, `particle_manager_create_static_particle` | `particle_create` | - |
 | +0x88 | burst_count | H | `particle_type_init`, `particle_type_reset` | `particle_effect_tick` | - |
-| +0x8c | lifetime | H | `particle_effect_tick`, `particle_type_init`, `particle_type_reset` | `particle_effect_tick` | - |
-| +0x90 | lifetime_initial | H | `particle_type_init`, `particle_type_reset` | `particle_effect_tick` | - |
-| +0x94 | lifetime_decay | H | `particle_type_init`, `particle_type_reset` | `particle_effect_tick` | - |
-| +0x98 | spawn_rate | H | `particle_effect_tick`, `particle_type_init`, `particle_type_reset` | `particle_effect_tick` | `(1 / lifetime) * 1000`, 0 for a zero lifetime |
-| +0x9c | decay_reciprocal | H | `particle_type_init`, `particle_type_reset` | - | `(1 / lifetime_decay) * 1000` from `particle_type_init`, 0 from `particle_type_reset`; no reader (class census) |
+| +0x8c | particles_per_second | H | `particle_effect_tick`, `particle_type_init`, `particle_type_reset` | `particle_effect_tick` | the emission rate; after `clock_threshold` it falls, and at 0 the emitter ends or starts its next loop |
+| +0x90 | particles_per_second_initial | H | `particle_type_init`, `particle_type_reset` | `particle_effect_tick` | - |
+| +0x94 | rate_loss_per_second | H | `particle_type_init`, `particle_type_reset` | `particle_effect_tick` | - |
+| +0x98 | spawn_rate | H | `particle_effect_tick`, `particle_type_init`, `particle_type_reset` | `particle_effect_tick` | `(1 / particles_per_second) * 1000`, the ms between two particles; 0 for a zero rate |
+| +0x9c | decay_reciprocal | H | `particle_type_init`, `particle_type_reset` | - | `(1 / rate_loss_per_second) * 1000` from `particle_type_init`, 0 from `particle_type_reset`; no reader (class census) |
 | +0xa0 | clock_threshold | H | `particle_type_init`, `particle_type_reset` | `particle_effect_tick` | - |
 | +0xa4 | clock | H | `particle_effect_tick`, `particle_type_init` | `particle_effect_tick` | `reset` leaves it; `init` zeroes it on every reuse |
 | +0xa8 | delay_initial | H | `particle_type_init`, `particle_type_reset` | `particle_effect_tick` | - |
@@ -366,7 +386,7 @@ The cells come from a census of each class's functions and from the bodies. A re
 | +0x4 | duration_spread | H | `particle_manager_create_particle_from_type`, `particle_manager_create_static_particle`, `particle_type_reset` | `particle_begin_phase` | - |
 | +0x8 | flags | H | `particle_manager_create_particle_from_type`, `particle_manager_create_static_particle`, `particle_type_reset` | `particle_begin_phase`, `particle_create`, `particle_tick` | §2e-i |
 | +0xc | direction | H | `particle_manager_create_particle_from_type`, `particle_manager_create_static_particle` | `particle_begin_phase` | - |
-| +0x18 | cone_axis | H | `particle_manager_create_particle_from_type`, `particle_manager_create_static_particle` | `particle_begin_phase` | non-zero calls `vec3_perturb_with_random_cross_basis` |
+| +0x18 | cone_axis | H | `particle_manager_create_particle_from_type`, `particle_manager_create_static_particle` | `particle_begin_phase` | non-zero calls `vec3_scatter_direction` |
 | +0x24 | axis_spin | H | `particle_manager_create_particle_from_type`, `particle_manager_create_static_particle` | `particle_tick` | - |
 | +0x30 | unused_30 | U | - | - | the creators and `particle_type_reset` skip it; no access (class census) |
 | +0x38 | scale | H | `particle_manager_create_particle_from_type`, `particle_manager_create_static_particle`, `particle_type_reset` | `particle_begin_phase` | - |
@@ -398,13 +418,14 @@ The cells come from a census of each class's functions and from the bodies. A re
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
+| +0x0 | base | H | the rows of `C_PData` | the rows of `C_PData`, `particle_data_emitter_dtor`, `particle_manager_clear_data`, `particle_manager_load_data` | `C_PData`, 0xc bytes |
 | +0xc | emitters_alloc | H | `particle_manager_load_data` | - | as `live_alloc` |
 | +0x10 | emitters_begin | H | `particle_data_emitter_dtor`, `particle_manager_load_data` | `particle_data_emitter_dtor`, `particle_manager_create_particle_from_type`, `particle_manager_create_static_particle` | - |
 | +0x14 | emitters_end | H | `particle_data_emitter_dtor`, `particle_manager_load_data` | `particle_data_emitter_dtor`, `particle_manager_create_particle_from_type`, `particle_manager_create_static_particle` | - |
 | +0x18 | emitters_cap | H | `particle_data_emitter_dtor`, `particle_manager_load_data` | `particle_manager_load_data` | read inside `std_vector4_insert_at` |
 | +0x1c | offset | H | `particle_manager_load_data` | `particle_manager_create_particle_from_type`, `particle_manager_create_static_particle` | - |
 | +0x28 | unread_28 | U | `particle_manager_load_data` | `particle_manager_create_particle_from_type`, `particle_manager_create_static_particle` | the loads only copy it into the effect's `unread_3c`; (0, 0, 0) in all 93 shipped types |
-| +0x34 | model_name | H | `particle_manager_load_data` | `particle_data_emitter_dtor`, `particle_manager_create_particle_from_type`, `particle_manager_create_static_particle` | - |
+| +0x34 | model_name | H | `particle_manager_load_data` | `particle_data_emitter_dtor`, `particle_manager_create_particle_from_type`, `particle_manager_create_static_particle` | a refcounted `C_string`: the creator tests the count at `+0` before a private copy, reads the text at `+8` and drops the old block through `string_base_release` |
 | +0x38 | rotate_direction | H | `particle_manager_load_data` | `particle_manager_create_particle_from_type`, `particle_manager_create_static_particle` | - |
 | +0x39 | rotate_offset | H | `particle_manager_load_data` | `particle_manager_create_particle_from_type`, `particle_manager_create_static_particle` | - |
 
@@ -412,11 +433,12 @@ The cells come from a census of each class's functions and from the bodies. A re
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
+| +0x0 | base | H | the rows of `C_PData` | the rows of `C_PData`, `particle_data_emitter_dtor`, `particle_data_type_ctor`, `particle_data_type_dtor`, `particle_data_type_load_data` | `C_PData`, 0xc bytes |
 | +0xc | phases_alloc | H | `particle_data_type_ctor` | - | as `live_alloc` |
 | +0x10 | phases_begin | H | `particle_data_type_ctor`, `particle_data_type_dtor` | `particle_data_type_dtor`, `particle_manager_create_particle_from_type`, `particle_manager_create_static_particle` | - |
 | +0x14 | phases_end | H | `particle_data_type_ctor`, `particle_data_type_dtor`, `particle_data_type_load_data` | `particle_data_type_dtor`, `particle_manager_create_particle_from_type`, `particle_manager_create_static_particle` | - |
 | +0x18 | phases_cap | H | `particle_data_type_ctor`, `particle_data_type_dtor` | `particle_data_type_load_data` | read inside `std_vector4_insert_at` |
-| +0x1c | frame_name | H | `particle_data_type_ctor`, `particle_data_type_load_data` | `particle_data_type_dtor`, `particle_manager_create_particle_from_type`, `particle_manager_create_static_particle` | - |
+| +0x1c | frame_name | H | `particle_data_type_ctor`, `particle_data_type_load_data` | `particle_data_type_dtor`, `particle_manager_create_particle_from_type`, `particle_manager_create_static_particle` | a refcounted `C_string`, read as `model_name` is |
 | +0x20 | offset | H | `particle_data_type_ctor`, `particle_data_type_load_data` | `particle_manager_create_particle_from_type`, `particle_manager_create_static_particle` | - |
 | +0x2c | offset_spread | H | `particle_data_type_ctor`, `particle_data_type_load_data` | `particle_manager_create_particle_from_type`, `particle_manager_create_static_particle` | - |
 | +0x38 | direction | H | `particle_data_type_ctor`, `particle_data_type_load_data` | `particle_manager_create_particle_from_type`, `particle_manager_create_static_particle` | - |
@@ -427,9 +449,9 @@ The cells come from a census of each class's functions and from the bodies. A re
 | +0x64 | scale_spread | H | `particle_data_type_ctor`, `particle_data_type_load_data` | `particle_manager_create_particle_from_type`, `particle_manager_create_static_particle` | - |
 | +0x70 | alpha | H | `particle_data_type_ctor`, `particle_data_type_load_data` | `particle_manager_create_particle_from_type`, `particle_manager_create_static_particle` | - |
 | +0x74 | alpha_spread | H | `particle_data_type_ctor`, `particle_data_type_load_data` | `particle_manager_create_particle_from_type`, `particle_manager_create_static_particle` | - |
-| +0x78 | lifetime | H | `particle_data_type_ctor`, `particle_data_type_load_data` | `particle_manager_create_particle_from_type`, `particle_manager_create_static_particle` | - |
+| +0x78 | particles_per_second | H | `particle_data_type_ctor`, `particle_data_type_load_data` | `particle_manager_create_particle_from_type`, `particle_manager_create_static_particle` | - |
 | +0x7c | burst_count | H | `particle_data_type_ctor`, `particle_data_type_load_data` | `particle_manager_create_particle_from_type`, `particle_manager_create_static_particle` | - |
-| +0x80 | lifetime_decay | H | `particle_data_type_ctor`, `particle_data_type_load_data` | `particle_manager_create_particle_from_type`, `particle_manager_create_static_particle` | - |
+| +0x80 | rate_loss_per_second | H | `particle_data_type_ctor`, `particle_data_type_load_data` | `particle_manager_create_particle_from_type`, `particle_manager_create_static_particle` | - |
 | +0x84 | clock_threshold | H | `particle_data_type_ctor`, `particle_data_type_load_data` | `particle_manager_create_particle_from_type`, `particle_manager_create_static_particle` | - |
 | +0x88 | loops | H | `particle_data_type_ctor`, `particle_data_type_load_data` | `particle_manager_create_particle_from_type`, `particle_manager_create_static_particle` | - |
 | +0x8c | delay | H | `particle_data_type_ctor`, `particle_data_type_load_data` | `particle_manager_create_particle_from_type`, `particle_manager_create_static_particle` | - |
@@ -441,6 +463,7 @@ The cells come from a census of each class's functions and from the bodies. A re
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
+| +0x0 | base | H | the rows of `C_PData` | the rows of `C_PData`, `particle_data_type_dtor`, `particle_data_type_load_data` | `C_PData`, 0xc bytes |
 | +0xc | direction | H | `particle_data_type_load_data` | `particle_manager_create_particle_from_type`, `particle_manager_create_static_particle` | - |
 | +0x18 | cone_axis | H | `particle_data_type_load_data` | `particle_manager_create_particle_from_type`, `particle_manager_create_static_particle` | - |
 | +0x24 | axis_spin | H | `particle_data_type_load_data` | `particle_manager_create_particle_from_type`, `particle_manager_create_static_particle` | - |
@@ -454,6 +477,19 @@ The cells come from a census of each class's functions and from the bodies. A re
 | +0x5c | spin_spread | H | `particle_data_type_load_data` | `particle_manager_create_particle_from_type`, `particle_manager_create_static_particle` | - |
 | +0x60 | flags | H | `particle_data_type_load_data` | `particle_manager_create_particle_from_type`, `particle_manager_create_static_particle` | - |
 | +0x64 | gravity | H | `particle_data_type_load_data` | `particle_manager_create_particle_from_type`, `particle_manager_create_static_particle` | - |
+
+### 2j. `S_live_effect`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | effect | H | the two create functions of the manager | `particle_manager_clear_emitters`, `particle_manager_destroy_particle`, `particle_manager_tick` | the running effect |
+| +0x04 | guid | H | the two create functions of the manager, `particle_manager_destroy_particle`, `particle_manager_tick` | `particle_manager_destroy_particle`, `particle_manager_find_by_guid`, `particle_manager_tick` | the sort key |
+
+### 2k. `C_PData_vtbl`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | dtor | H | the tables at `0x0063e33c`, `0x0063e340`, `0x0063e344`, `0x0063e348` | - | slot 0 |
 
 ## 3. Method family
 
@@ -515,7 +551,7 @@ No class here has a one-load or one-store method; T2 lists none.
 | 0x005a2830 | `particle_tick` | `Tick__10C_ParticleFi` | 0x0047eed0 | CONFIRMED | `this = S_particle` integrates position, spin, scale and alpha on the frame |
 | 0x005a3220 | `particle_effect_destroy` | `Destroy__17C_ParticleEmitterFv` | 0x0047fb50 | CONFIRMED | returns the records to the free list and resets the bytes |
 | 0x005a3290 | `particle_effect_init` | `Init__17C_ParticleEmitterFP9I3D_sceneP9I3D_frameRC8S_matrixP15C_PData_Emitterb` | 0x0047f410 | STRUCTURAL | stores the frame, vectors and flags and takes an engine id |
-| 0x005a3320 | `particle_effect_spawn_particle` | `CreateParticle__17C_ParticleEmitterFP12C_PData_TypeRC8S_matrixii` | 0x0047fbc0 | CONFIRMED | `this = particle_effect` takes a particle from the free list and creates it; two callsites, the burst and the rate arm of the tick |
+| 0x005a3320 | `particle_effect_spawn_particle` | `CreateParticle__17C_ParticleEmitterFP12C_PData_TypeRC8S_matrixii` | 0x0047fbc0 | CONFIRMED | `this = C_particle_effect` takes a particle from the free list and creates it; two callsites, the burst and the rate arm of the tick |
 | - | - | `__ct__10C_ParticleFv` | 0x0047e620 | inlined | host `particle_effect_spawn_particle`: the seven field writes after its `operator_new` |
 | 0x005a3570 | `particle_effect_tick` | `Tick__17C_ParticleEmitterFi` | 0x00480e90 | CONFIRMED | the whole emitter tick, a 4 -> 1 fold with `TickParticles`, `SpawnParticles`, `DeleteDeathParticles` (§8b) |
 | - | - | `SpawnOnCreate__17C_ParticleEmitterFv` | 0x0047fe00 | inlined | host `particle_effect_tick`: the burst arm |
@@ -546,7 +582,7 @@ No class here has a one-load or one-store method; T2 lists none.
 
 | PC VA | PC name | PS2 twin | PS2 VA | Status | Role |
 |---|---|---|---|---|---|
-| 0x005a1b30 | `vec3_perturb_with_random_cross_basis` | - | - | - | perturbs a direction about a random basis; its one caller is `particle_begin_phase` |
+| 0x005a1b30 | `vec3_scatter_direction` | - | - | - | perturbs a direction about a random basis; its one caller is `particle_begin_phase` |
 | 0x005a38d0 | `stl_copy_dwords_fastcall` | - | - | - | `std::copy` of dwords, stride 4; the free-list pops use it |
 
 The fourth unit also holds `chunk_enter_next`, `chunk_leave`, `chunk_bytes_remaining` and `chunk_read_string_and_leave`, which belong to `structs/chunk.md`.

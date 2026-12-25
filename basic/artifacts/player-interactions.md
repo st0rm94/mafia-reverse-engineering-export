@@ -1,10 +1,10 @@
 # Player context interactions & the action menu
 
-**Created** 2026-06-20 16:26 +0200 · **Modified** 2026-11-16 21:19 +0100
+**Created** 2026-06-20 16:26 +0200 · **Modified** 2026-12-25 19:27 +0100
 
 How the "use/interact" button works: how the game decides *which* actions are available where the
 player is standing, how it shows the choose-action menu when there is more than one, and how the
-picked action is executed. Static analysis of `Game-ghidra.exe.annotated.c` + `textdb.json`.
+picked action is executed. Static analysis of the decompiled source + `textdb.json`.
 
 ---
 
@@ -49,8 +49,8 @@ the menu line's label, and the textdb string id. From `def-files-docs/textdb.jso
 | 2007 `0x7d7` | Board train | board rail vehicle (mode 1), then stop the actor |
 | 2008 `0x7d8` | Exit train | leave rail vehicle (mode 2), only while riding a type-8 object |
 | 2009 `0x7d9` | Hijack car | take a type-4 road vehicle (eject driver if present), on foot |
-| 2010 `0x7da` | Pick up box | `human_do_box_pick_up(crate)`, then detach crate from world |
-| 2011 `0x7db` | Drop box | place carried crate (actor+0x6f8), then `human_do_box_pick_up(0)` |
+| 2010 `0x7da` | Pick up box | `human_set_carried_box(crate)`, then detach crate from world |
+| 2011 `0x7db` | Drop box | place carried crate (actor+0x6f8), then `human_set_carried_box(0)` |
 | 2012 `0x7dc` | Search dead body | on a type-0x1b corpse: build a **sub** action-menu of the body's options |
 | 2013 `0x7dd` | Move dead body | start dragging the corpse |
 | 2014 `0x7de` | Talk to the pedestrian | `pedestrian_manager_player_talked_to_pedestrian` (the NPC says a line) |

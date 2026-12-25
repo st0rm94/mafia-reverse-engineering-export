@@ -1,6 +1,6 @@
 # `GM_Menu` — the GUI screen framework
 
-**Created** 2026-08-16 18:02 +0200 · **Modified** 2026-11-16 10:50 +0100
+**Created** 2026-08-16 18:02 +0200 · **Modified** 2026-12-25 19:27 +0100
 
 A screen (window) of the menu system. Screens form a **stack**: each one holds its parent at `+0x18`,
 and the top of the stack is the global `g_gui_active_screen`. A screen owns a vector of `GM_Component`
@@ -32,12 +32,12 @@ typedef struct GM_Menu {                  // 0x48 bytes; base of every screen
     /* +0x10 */ float rect_w;             // [H] screen rectangle: the live width in pixels
     /* +0x14 */ float rect_h;             // [H] screen rectangle: the live height in pixels
     /* +0x18 */ GM_Menu *parent;          // [H] the screen below on the stack, 0 for a root
-    /* +0x1c */ std_vector widgets;       // [H] GM_Component * elements; allocator byte, begin +0x20, end +0x24, cap +0x28
+    /* +0x1c */ std::vector<GM_Component *> widgets;       // [H] GM_Component * elements; allocator byte, begin +0x20, end +0x24, cap +0x28
     /* +0x2c */ GM_Component *focused;    // [H] the focused widget, or 0
-    /* +0x31 */ u8 pointer_steers;        // [H] the pointer, not the keyboard, picks the focused widget
-    /* +0x32 */ u8 pointer_muted;         // [H] mouse input ignored until the left button is released
-    /* +0x34 */ int mouse_x;              // [H] last accepted cursor x in pixels
-    /* +0x38 */ int mouse_y;              // [H] last accepted cursor y in pixels
+    /* +0x31 */ uint8_t pointer_steers;   // [H] the pointer, not the keyboard, picks the focused widget
+    /* +0x32 */ uint8_t pointer_muted;    // [H] mouse input ignored until the left button is released
+    /* +0x34 */ int32_t mouse_x;          // [H] last accepted cursor x in pixels
+    /* +0x38 */ int32_t mouse_y;          // [H] last accepted cursor y in pixels
     /* +0x3c */ u32 prev_buttons;         // [H] the mouse button word of the previous tick
     /* +0x40 */ u32 flags;                // [H] screen flag word, seeded 0x10001 (§2a)
     /* +0x44 */ u32 id;                   // [H] the id handed back to the parent on close
@@ -52,21 +52,21 @@ function and are alignment padding.
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| `+0x00` | `vtable` | H | `gui_menu_ctor`, `gui_menu_dtor`, every screen constructor | `gui_menu_close`, `gui_menu_destroy`, `gui_notice_panel_tick` | every screen constructor installs its own table after `gui_menu_ctor` |
+| `+0x00` | `vtable` | H | `gui_menu_ctor`, `gui_menu_dtor`, every screen constructor | `gui_menu_close`, `gui_menu_destroy`, `gui_notice_panel_tick`, `game_init`, `loadsave_savegame_load` | every screen constructor installs its own table after `gui_menu_ctor` |
 | `+0x04` | `own_scene` | H | `gui_menu_ctor` (0, then the parent's value), `gui_mp_person_select_ctor`, `gui_mp_person_select_on_close` | `gui_menu_execute_modal`, `gui_mp_person_select_ctor`, `gui_mp_person_select_on_close` | ¹ |
-| `+0x08` | `rect_x` | H | `gui_menu_build_components_from_design` | - | stored as 0 beside `rect_w` / `rect_h`; no GUI receiver loads it, so no reader (class census) |
-| `+0x0c` | `rect_y` | H | `gui_menu_build_components_from_design` | - | stored as 0 beside `rect_w` / `rect_h`; no GUI receiver loads it, so no reader (class census) |
+| `+0x08` | `rect_x` | H | `gui_menu_build_components_from_design` | `gui_menu_execute_modal` | stored as 0 beside `rect_w` / `rect_h`; no GUI receiver loads it, so no reader (class census) |
+| `+0x0c` | `rect_y` | H | `gui_menu_build_components_from_design` | `gui_menu_execute_modal` | stored as 0 beside `rect_w` / `rect_h`; no GUI receiver loads it, so no reader (class census) |
 | `+0x10` | `rect_w` | H | `gui_menu_build_components_from_design` | `gui_menu_execute_modal` | the engine's width; `own_scene`'s camera aspect is `rect_w / rect_h` |
 | `+0x14` | `rect_h` | H | `gui_menu_build_components_from_design` | `gui_menu_execute_modal` | the engine's height |
 | `+0x18` | `parent` | H | `gui_menu_ctor` | `gui_menu_close`, `gui_menu_draw`, `gui_menu_execute_modal`, `gui_menu_on_exchange_forward_to_parent`, `gui_notice_panel_tick`, `carcyclopedia_on_exchange` | every constructor is called as `ctor(g_gui_active_screen, …)` |
-| `+0x1c` | `widgets` | H | `gui_menu_ctor`, `gui_menu_dtor`, `gui_menu_build_components_from_design`, `gui_menu_add_component_from_template`, `gui_menu_clone_component_under`, `gui_menu_delete_component`, `gui_menu_free_components`, `gui_menu_destroy` | every widget walker of §3c | the allocator byte `+0x1c` has one write in the framework (`mov byte ptr [esi + 0x1c], cl` in `gui_menu_ctor`) and no read |
+| `+0x1c` | `widgets` | H | `gui_menu_ctor`, `gui_menu_dtor`, `gui_menu_build_components_from_design`, `gui_menu_add_component_from_template`, `gui_menu_clone_component_under`, `gui_menu_delete_component`, `gui_menu_free_components`, `gui_menu_destroy`, `thunk_gui_menu_dtor` | every widget walker of §3c | the allocator byte `+0x1c` has one write in the framework (`mov byte ptr [esi + 0x1c], cl` in `gui_menu_ctor`) and no read |
 | `+0x2c` | `focused` | H | `gui_menu_ctor`, `gui_menu_tick`, `gui_menu_update_hover_focus`, `gui_menu_activate_by_id`, `gui_menu_activate_by_id_or_prev`, `gui_menu_clear_focus`, `gui_menu_refocus_if_disabled`, `gui_menu_delete_component`, `gui_menu_build_components_from_design`, `gui_combo_dropdown_screen_ctor`, `gui_race_car_model_ctor` | those, `gui_menu_execute_modal`, `gui_free_ride_mode_tick`, `gui_garage_select_tick`, `gui_inventory_tick`, `gui_load_game_tick` | `gui_menu_tick` moves widget flag `0x10` with it; `gui_menu_build_components_from_design` seeds it with `gui_menu_find_next_selectable_in_order(1, 0)` |
 | `+0x31` | `pointer_steers` | H | `gui_menu_ctor` (1), `gui_menu_tick`, `gui_menu_on_close_child` (0), `gui_menu_build_components_from_design` (0), `gui_load_game_tick`, `gui_session_list_ctor` | `gui_menu_tick` | ² |
 | `+0x32` | `pointer_muted` | H | `gui_menu_ctor` (1), `gui_menu_on_close_child` (1), `gui_menu_tick` (0), `gui_inventory_ctor`, `gui_mp_settings_ctor`, `gui_mp_settings_tick` | `gui_menu_tick` | ² |
 | `+0x34` | `mouse_x` | H | `gui_menu_tick`, `gui_menu_on_close_child`, `gui_menu_execute_modal` | `gui_menu_tick`, `gui_menu_draw`, `gui_menu_update_hover_focus`, `carcyclopedia_tick` | `gui_menu_draw` converts it with `fild` for `hud_draw_mouse_cursor`, which is what proves integer pixels |
 | `+0x38` | `mouse_y` | H | `gui_menu_tick`, `gui_menu_on_close_child`, `gui_menu_execute_modal` | `gui_menu_tick`, `gui_menu_draw`, `gui_menu_update_hover_focus`, `carcyclopedia_tick` | as `mouse_x` |
 | `+0x3c` | `prev_buttons` | H | `gui_menu_ctor` (0), `gui_menu_tick`, `gui_menu_build_components_from_design` (0) | `gui_menu_tick`, `gui_menu_draw` | `gui_menu_tick` stores its button argument on every path that reaches its tail; bit 0 = left button |
-| `+0x40` | `flags` | H | `gui_menu_ctor`, 41 screen functions | `gui_menu_draw`, `gui_menu_execute_modal` | §2a |
+| `+0x40` | `flags` | H | `gui_menu_ctor`, 41 screen functions | `gui_menu_draw`, `gui_menu_execute_modal`, `gui_mp_person_select_show_model` | §2a |
 | `+0x44` | `id` | H | `gui_menu_ctor` | `gui_menu_close`, `gui_notice_panel_tick`, 39 screen functions | the constructor's second parameter |
 
 ¹ `gui_mp_person_select_ctor` creates a driver object of type `0xd` and stores it here, and registers
@@ -239,8 +239,8 @@ The GUI does not own a text engine. It calls **HUD methods** on the HUD singleto
 ## 6. `tables\menu.def` — the UI shipped as data
 
 `g_gui_screen_design_table` (`0x00672630`) is the parsed file: **72 designs**, ids `0x00..0x47` (the
-last 16 empty), each a run of `0x24`-byte records
-`{u32 id, FourCC tag, float x, y, w, h, u32 text_id, u32 flags, u32 colour}` terminated by a `stop`
+last 16 empty), each a run of `0x24`-byte `GM_DesignStruct` records (`structs/gui_widget.md` §1b)
+`{u32 id, FourCC tag, float x, y, w, h, u32 text_id, u32 flags, u32 color}` terminated by a `stop`
 record.
 
 `gui_menu_build_components_from_design(this, table, design_id, gate)` walks `design_id`
@@ -348,7 +348,7 @@ The full field map, the 10-slot vtable, the 53-class FourCC roster and the drawi
 | `+0x2c` | a float value — **and the widget's boolean state** | the getter returns `*(float *)`; the racing screens write `1.0f` / `0.0f` here |
 | `+0x30` | the resolved `const char *` the widget renders | written both by `gui_menu_set_component_text_ptr` and by `gui_menu_set_component_text_id` |
 
-¹ `+0x08` Draw · `+0x0c` ForceUpdate · `+0x10` `IsOverActive(x, y)` · `+0x14` `Key(scancode, ch)` ·
+¹ `+0x08` Draw · `+0x0c` ForceUpdate · `+0x10` `IsOverActive(x, y)` · `+0x14` `Key(ch, scancode)` ·
 `+0x18` mouse (5 args) · `+0x1c` `Tick(dt)`, broadcast by `gui_menu_tick_components` and overridden only
 by `'swnd'` and `'lstc'` · `+0x20` SetText · `+0x24` SetString.
 
@@ -404,8 +404,7 @@ has code:
 `GetPointer` virtual (slot `0x6c`); its `OnCreate` clones one row per option with `PridejComponent` and
 sets each row's text, and its `OnClick` writes the picked value back through the owner's `SetDword` virtual
 (slot `0x58`) before closing. The PC passes the vector and the write-back slot in as arguments — the same
-devirtualisation as the widget accessors. The fold site carries a `// PS2-INLINED HERE:` banner in the
-annotated decomp.
+devirtualisation as the widget accessors. The body is folded in at this site.
 
 **The design-0 notice panel is NOT `GM_QuestionBox`.** The auto-fit pass is shared boilerplate (three PC
 classes run it), so the discriminator is the component id set:

@@ -1,6 +1,6 @@
 # `C_web_node` — one navigation-web node
 
-**Created** 2026-07-27 13:56 +0200 · **Modified** 2026-11-09 21:00 +0100
+**Created** 2026-07-27 13:56 +0200 · **Modified** 2026-12-22 21:29 +0100
 
 A `C_web_node` is one position in the navigation web, owning its own outgoing connection list. The
 nodes live in a flat array on `C_web_path` (`structs/web_path.md`), kept sorted by X so that
@@ -44,7 +44,7 @@ typedef struct C_web_node {              // 0x1e bytes; array base at C_web_path
 The filter argument every `web_path_find_*` takes is tested against the `+0x0c` category word (§2a), not against
 any of the bytes at `+0x12..+0x17`.
 
-**The connection record** (`C_web_connection`, 8 bytes: neighbour ID `+0x00`, flags `+0x02` with
+**The connection record** (`C_web_connection`, 8 bytes: neighbour index `+0x00`, flags `+0x02` with
 `0x40` = SELECTED and `0x80` = ONE-WAY, cost `+0x04`) is documented in `structs/web_path.md` §1a,
 since its flag bits are only ever read and written by `web_path_*` methods.
 
@@ -55,21 +55,21 @@ which is every field's second writer; the cells below name those two only where 
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x0 | x | H | `web_node_ctor`, `web_path_load_nodes`, `web_path_resize_node_array` | `web_path_find_nearest_node`, `web_path_sort_nodes_by_x` | the sort key: `web_path_sort_nodes_by_x` orders on it and `web_path_find_nearest_node` binary-searches it |
-| +0x4 | y | H | `web_node_ctor`, `web_path_load_nodes`, `web_path_resize_node_array` | `web_path_find_nearest_node` | - |
-| +0x8 | z | H | `web_node_ctor`, `web_path_load_nodes`, `web_path_resize_node_array` | `web_path_find_nearest_node` | - |
-| +0xc | category | H | `ai_wayfind_resolve_end_node`, `ai_wayfind_resolve_start_node`, `railway_game_init`, `web_node_ctor`, `web_path_clear_marker_bits`, `web_path_load_nodes` | `circuit_load_gates_from_scene`, `pedestrian_tick`, `railway_is_semaphore_point`, `web_path_find_nearest_node`, `web_path_is_connection_legal` | §2a; not the per-connection flags at `C_web_connection+0x02` |
-| +0xe | id | H | `web_node_ctor`, `web_path_load_nodes` | `web_path_find_node_id` | `web_path_find_node_id` converts an ID to the array index, and connections store the neighbour's ID |
-| +0x10 | radius_cm | H | `web_node_ctor`, `web_path_load_nodes` | `ai_check_desc_unpack_ranges`, `ai_wayfind_resolve_end_node`, `ai_wayfind_resolve_start_node` | the ctor seeds `0x32` (0.5 units); the resolvers test `dist^2 <= (field & 0xffff)^2 * 0.0001`; also the low half of the first descriptor dword (§2b) |
-| +0x12 | range_b | H | `web_path_load_nodes` | `ai_check_desc_unpack_ranges` | no reader after the unpacking |
-| +0x13 | search_range_q | H | `web_path_load_nodes` | `ai_check_desc_unpack_ranges` | reaches `ai_wayfind_plan_search_route` (§2b) |
-| +0x14 | unread_14 | U | `web_node_ctor`, `web_path_load_nodes` | `ai_check_desc_unpack_data` | the ctor zeroes the dword; the unpacker's one caller, `ai_wayfind_score_and_add_checkpoint`, reads only `+0x16`, so no reader after the unpacking (class census) |
-| +0x15 | unread_15 | U | `web_path_load_nodes` | `ai_check_desc_unpack_data` | no reader after the unpacking (class census) |
-| +0x16 | weight_codes | H | `web_path_load_nodes` | `ai_check_desc_unpack_data` | reaches `ai_wayfind_score_and_add_checkpoint` (§2b) |
-| +0x17 | unread_17 | U | `web_path_load_nodes` | `ai_check_desc_unpack_data` | no reader after the unpacking (class census) |
-| +0x18 | connections | H | `web_node_ctor`, `web_node_resize_connection_array`, `web_path_load_nodes` | `web_node_add_connection`, `web_node_delete_connection`, `web_node_dtor`, `web_node_find_connection_index`, `web_node_get_connection`, `web_node_resize_connection_array` | stride 8 |
+| +0x0 | x | H | `web_node_ctor`, `web_path_load_nodes`, `web_path_resize_node_array` | `web_path_find_nearest_node`, `web_path_sort_nodes_by_x`, `airplane_ai_tick`, `airplane_start_ground_run`, `camera_init_race_cameras`, `circuit_load_gates_from_scene`, `opponent_create_driver_path`, `opponent_recover`, `opponent_test_node_vs_track_edges`, `pumper_ai`, `pumper_ai_walk`, `pumper_choose_next_action`, `pumper_game_init`, `racing_create_segments`, `racing_record_segment_points`, `racing_test_gate_crossing`, `railway_game_init`, `hud_radar_set_left_edge`, `hud_radar_set_right_edge` | the sort key: `web_path_sort_nodes_by_x` orders on it and `web_path_find_nearest_node` binary-searches it |
+| +0x4 | y | H | `web_node_ctor`, `web_path_load_nodes`, `web_path_resize_node_array` | `web_path_find_nearest_node`, `airplane_ai_tick`, `airplane_start_ground_run`, `camera_init_race_cameras`, `opponent_create_driver_path`, `opponent_recover`, `pumper_ai`, `pumper_choose_next_action`, `pumper_game_init`, `racing_create_segments`, `racing_test_gate_crossing`, `railway_game_init`, `hud_radar_set_left_edge`, `hud_radar_set_right_edge` | - |
+| +0x8 | z | H | `web_node_ctor`, `web_path_load_nodes`, `web_path_resize_node_array` | `web_path_find_nearest_node`, `airplane_ai_tick`, `airplane_start_ground_run`, `camera_init_race_cameras`, `opponent_create_driver_path`, `opponent_recover`, `opponent_test_node_vs_track_edges`, `pumper_ai`, `pumper_ai_walk`, `pumper_choose_next_action`, `pumper_game_init`, `racing_create_segments`, `racing_record_segment_points`, `racing_test_gate_crossing`, `railway_game_init`, `hud_radar_set_left_edge`, `hud_radar_set_right_edge` | - |
+| +0xc | category | H | `ai_wayfind_resolve_end_node`, `ai_wayfind_resolve_start_node`, `railway_game_init`, `web_node_ctor`, `web_path_clear_marker_bits`, `web_path_load_nodes`, `web_path_resize_node_array` | `circuit_load_gates_from_scene`, `pedestrian_tick`, `railway_is_semaphore_point`, `web_path_find_nearest_node`, `web_path_is_connection_legal` | §2a; not the per-connection flags at `C_web_connection+0x02` |
+| +0xe | id | H | `web_node_ctor`, `web_path_load_nodes`, `web_path_resize_node_array` | `web_path_find_node_id`, `airplane_ai_tick`, `pumper_choose_next_action` | `web_path_find_node_id` converts an ID to the array index; scripts and actor data name nodes by ID, while connections store the neighbour's array index (`structs/web_path.md` §1a) |
+| +0x10 | radius_cm | H | `web_node_ctor`, `web_path_load_nodes`, `web_path_resize_node_array` | `ai_check_desc_unpack_ranges`, `ai_wayfind_resolve_end_node`, `ai_wayfind_resolve_start_node`, `web_path_resize_node_array` | the ctor seeds `0x32` (0.5 units); the resolvers test `dist^2 <= (field & 0xffff)^2 * 0.0001`; also the low half of the first descriptor dword (§2b) |
+| +0x12 | range_b | H | `web_path_load_nodes`, `web_path_resize_node_array` | `ai_check_desc_unpack_ranges`, `web_path_resize_node_array` | no reader after the unpacking |
+| +0x13 | search_range_q | H | `web_path_load_nodes`, `web_path_resize_node_array` | `ai_check_desc_unpack_ranges`, `web_path_resize_node_array` | reaches `ai_wayfind_plan_search_route` (§2b) |
+| +0x14 | unread_14 | U | `web_node_ctor`, `web_path_load_nodes`, `web_path_resize_node_array` | `ai_check_desc_unpack_data`, `web_path_resize_node_array` | the ctor zeroes the dword; the unpacker's one caller, `ai_wayfind_score_and_add_checkpoint`, reads only `+0x16`, so no reader after the unpacking (class census) |
+| +0x15 | unread_15 | U | `web_path_load_nodes`, `web_path_resize_node_array` | `ai_check_desc_unpack_data`, `web_path_resize_node_array` | no reader after the unpacking (class census) |
+| +0x16 | weight_codes | H | `web_path_load_nodes`, `web_path_resize_node_array` | `ai_check_desc_unpack_data`, `web_path_resize_node_array` | reaches `ai_wayfind_score_and_add_checkpoint` (§2b) |
+| +0x17 | unread_17 | U | `web_path_load_nodes`, `web_path_resize_node_array` | `ai_check_desc_unpack_data`, `web_path_resize_node_array` | no reader after the unpacking (class census) |
+| +0x18 | connections | H | `web_node_ctor`, `web_node_resize_connection_array`, `web_path_load_nodes` | `web_node_add_connection`, `web_node_delete_connection`, `web_node_dtor`, `web_node_find_connection_index`, `web_node_get_connection`, `web_node_resize_connection_array`, `airplane_fly_along_route`, `airplane_start_ground_run`, `circuit_determine_race_cams`, `dog_choose_next_web_node`, `pumper_advance_to_next_node`, `web_path_sort_nodes_by_x`, `web_path_clear_all_selections`, `web_path_clear_marker_bits` | stride 8 |
 | +0x1c | conn_cap | H | `web_node_ctor`, `web_node_resize_connection_array`, `web_path_load_nodes` | `web_node_resize_connection_array` | - |
-| +0x1d | conn_count | H | `web_node_add_connection`, `web_node_ctor`, `web_node_delete_connection`, `web_path_load_nodes` | `web_node_add_connection`, `web_node_delete_connection`, `web_node_find_connection_index`, `web_node_get_connection`, `web_node_resize_connection_array` | - |
+| +0x1d | conn_count | H | `web_node_add_connection`, `web_node_ctor`, `web_node_delete_connection`, `web_path_load_nodes`, `web_path_resize_node_array` | `web_node_add_connection`, `web_node_delete_connection`, `web_node_find_connection_index`, `web_node_get_connection`, `web_node_resize_connection_array`, `airplane_fly_along_route`, `airplane_start_ground_run`, `circuit_determine_race_cams`, `dog_choose_next_web_node`, `pumper_advance_to_next_node`, `web_path_resize_node_array` | - |
 
 ### 2a. The `category` flag word at `+0x0c`
 
@@ -80,7 +80,7 @@ legality from it; the cross-build diff that confirms it is in §5.
 |---|---|---|
 | `0x0001` | the pedestrian WALKWAY class: crowd pedestrians search with the filter `1` (`pedestrian_activate`) or `3` (`pedestrian_activate_free`), held at `pedestrian+0x1f4` and passed to `web_path_find_nearest_node` | the three pedestrian callers of `web_path_find_nearest_node` |
 | `0x0002` | a distinct node class; downgrades the resulting connection kind to **2** | the `(A\|B) & 2` arm of `web_path_is_connection_legal` |
-| `0x000c` | a two-bit node category (bits 2\|3); may **not** be joined to a node in the `0x13` category — the sole reject condition. Yields connection kind **4** | the `0x0c` vs `0x13` incompatibility test ¹ |
+| `0x000c` | a two-bit node category (bits 2\|3); may **not** be joined to a node in the `0x13` category. The one other rejected pair is two nodes without any bit of `0x1f`, which no shipped web has. Yields connection kind **4** | the `0x0c` vs `0x13` incompatibility test ¹ |
 | `0x0010` | a third node class; yields connection kind **0x10** | same function |
 | `0x0200` | pedestrian TURN-BACK node: a walker that reaches one swaps its current and previous node and walks back | `pedestrian_tick` |
 | `0x0800` | railway SEMAPHORE node: set by `railway_game_init`, which allocates an 8-byte record for the node; `railway_is_semaphore_point` tests the bit, then searches `g_rail_semaphore_list` for a record whose `+0x04` is the node | `railway_game_init`, `railway_is_semaphore_point` |
@@ -94,8 +94,9 @@ legality from it; the cross-build diff that confirms it is in §5.
 **Two different SELECTED bits exist.** This one is on the **node** (`node+0x0c` bit `0x4000`, used
 by the route search as a visited marker). The other is on the **connection**
 (`C_web_connection+0x02` bit `0x40`, the map editor's selection — `web_path.md` §1a). A PC decomp line
-reading `*(byte *)(x + 0xd) |= 0x40` is the NODE one; `*(byte *)(x + 3) |= 0x40` is the CONNECTION
-one.
+reading `*(byte *)(x + 0xd) |= 0x40` on a node is the NODE one. `*(byte *)(x + 3) |= 0x40` on a
+connection is neither: it writes the high byte of `flags`, so it sets the search marker `0x4000`
+(`web_path.md` §2d).
 
 The `0x13` mask covers bits 0\|1\|4. `web_path_find_nearest_node` accepts a node only when its
 word shares a bit with the caller's filter and `0x4000` is clear.
@@ -168,7 +169,7 @@ None: `web_node_get_connection` bounds-checks its index.
 |---|---|---|---|---|---|
 | 0x0040f010 | `web_node_get_connection` | - | - | - | bounds-checked connection accessor: `idx < node[0x1d] ? node[0x18] + idx*8 : 0`. PC-only ¹ |
 | 0x006083f0 | `web_node_resize_connection_array` | `Resize__10C_web_nodeFUsP10C_web_path` | 0x00390640 | CONFIRMED | grows the connection array: capacity byte `+0x1c`, `operator_new(n*8 + 4)`, copy-and-free; live count `+0x1d` untouched. Ratio 1.18 ² |
-| 0x006084d0 | `web_node_add_connection` | `AddConn__10C_web_nodeFUsR8S_vectorR8S_vectorUs` | 0x003907b0 | CONFIRMED | appends one connection: neighbour id `+0x00`, flags `+0x02`, and the **euclidean distance** at `+0x04`, the proof that `conn+0x04` holds a distance. Exact signature + callee multiset (`Resize`×1 + SQRT). Ratio 1.85 ³ |
+| 0x006084d0 | `web_node_add_connection` | `AddConn__10C_web_nodeFUsR8S_vectorR8S_vectorUs` | 0x003907b0 | CONFIRMED | appends one connection: neighbour index `+0x00`, flags `+0x02`, and the **euclidean distance** at `+0x04`, the proof that `conn+0x04` holds a distance. Exact signature + callee multiset (`Resize`×1 + SQRT). Ratio 1.85 ³ |
 | 0x00608590 | `web_node_delete_connection` | `DeleteConn__10C_web_nodeFUs` | 0x00390920 | CONFIRMED | removes a connection by index using **swap-with-last**, so connection indices are not stable across a delete. Ratio 1.38; caller call-counts match (1 / 2 / 2) |
 | 0x006085d0 | `web_node_find_connection_index` | `FindConnIdx__10C_web_nodeFUs` | 0x00390980 | CONFIRMED | index of this node's connection to a given neighbour **ID**, or `0xffff`. Zero cross-build delta ⁴ |
 

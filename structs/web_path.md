@@ -1,6 +1,6 @@
 # `C_web_path` — the navigation web (the game's road and path graph)
 
-**Created** 2026-07-27 13:56 +0200 · **Modified** 2026-11-09 19:47 +0100
+**Created** 2026-07-27 13:56 +0200 · **Modified** 2026-12-25 19:27 +0100
 
 `C_web_path` is the **bottom layer** of the navigation stack: a flat graph of `C_web_node` positions joined by `C_web_connection`
 edges, loaded from `check.bin`, plus the route searches over it. `ai_wayfind` and `ai_path` consume it (`structs/ai_wayfind.md`,
@@ -29,7 +29,7 @@ edges, loaded from `check.bin`, plus the route searches over it. `ai_wayfind` an
 
 ```c
 typedef struct C_web_path {           // 0x1d bytes, singleton at *(g_act_mission + 0x2c)
-    /* +0x00 */ void       *vtable;       // [H] g_web_path_vt, set by mission_init and web_path_dtor
+    /* +0x00 */ C_web_path_vtbl *vtable;  // [H] g_web_path_vt (§1c), set by mission_init and web_path_dtor
     /* +0x04 */ C_web_node *nodes;        // [H] the node array; record stride 0x1e
     /* +0x08 */ uint32_t   node_capacity; // [H] records the array holds; web_path_resize_node_array grows it
     /* +0x0c */ uint32_t   node_count;    // [H] live records; every scan bounds on this
@@ -48,7 +48,7 @@ The constructor is inlined into `mission_init` (`operator_new(0x1d)`, the vtable
 
 ```c
 typedef struct C_web_connection {     // 8 bytes, stored per node (structs/web_node.md +0x18, count +0x1d)
-    /* +0x00 */ uint16_t neighbour_id;    // [H] the neighbour's node id, not an index: web_path_find_node_id resolves it
+    /* +0x00 */ uint16_t neighbour_index; // [H] the neighbour's position in the node array (§2)
     /* +0x02 */ uint16_t flags;           // [H] the bit map of §2d
     /* +0x04 */ float    cost;            // [H] the euclidean distance between the two node positions
 } C_web_connection;
@@ -62,6 +62,44 @@ typedef struct S_pathfind {           // 6 bytes, one per node, in search_scratc
     /* +0x02 */ float    path_cost;       // [H] cost so far; seeded 0x501502f9, about 1e10
 } S_pathfind;
 ```
+
+### 1c. `C_web_path_vtbl` — the slot layout of `g_web_path_vt`
+
+Every slot is called with the graph in ECX; each slot's prototype takes the `C_web_path` receiver and
+the stack arguments of the function the slot holds (§5). A slot that holds a shared stub is named
+after the method it stands for.
+
+```c
+typedef struct C_web_path_vtbl {             // 14 slots, `g_web_path_vt` @ `0x0063edf8`
+    /* +0x00 */ C_web_path_vt_add_node *add_node;                          // [H] slot 0: (float x, float y, float z, ushort flag_word)
+    /* +0x04 */ C_web_path_vt_delete_node *delete_node;                    // [H] slot 1: (uint node_index)
+    /* +0x08 */ C_web_path_vt_insert_node_in_connection *insert_node_in_connection; // [H] slot 2: (uint, uint)
+    /* +0x0c */ C_web_path_vt_draw_connections *draw_connections;          // [H] slot 3: shared no-op stub
+    /* +0x10 */ C_web_path_vt_debug_find_path *debug_find_path;            // [H] slot 4: shared stub, (int, int)
+    /* +0x14 */ C_web_path_vt_toggle_connection *toggle_connection;        // [H] slot 5: (uint, uint)
+    /* +0x18 */ C_web_path_vt_validate_node_connections *validate_node_connections; // [H] slot 6: (uint node_index)
+    /* +0x1c */ C_web_path_vt_select_line *select_line;                    // [H] slot 7: shared stub, (int, int) -> 0
+    /* +0x20 */ C_web_path_vt_clear_all_selections *clear_all_selections;  // [H] slot 8
+    /* +0x24 */ C_web_path_vt_find_selected_connection *find_selected_connection; // [H] slot 9: (uint *, uint *)
+    /* +0x28 */ C_web_path_vt_sort_nodes_by_x *sort_nodes_by_x;            // [H] slot 10
+    /* +0x2c */ C_web_path_vt_merge_nodes *merge_nodes;                    // [H] slot 11: (C_chunk *)
+    /* +0x30 */ C_web_path_vt_recompute_connection_costs *recompute_connection_costs; // [H] slot 12: (uint node_index)
+    /* +0x34 */ C_web_path_vt_set_connection_one_way *set_connection_one_way; // [H] slot 13: (uint, uint, bool clear_both)
+} C_web_path_vtbl;
+```
+
+### 1d. The callbacks of the searches
+
+`web_path_find_path_to_goal_fn` and `web_path_find_path_jipo` ask a goal callback about every node they reach;
+these two and `web_path_find_path_with_cost_fn` take the cost of a connection from a cost callback. Both are free
+functions of the caller (`structs/ai_wayfind.md` §5b). The verdicts are in §2f.
+
+| Type | Returns | Arguments | Meaning |
+|---|---|---|---|
+| `web_path_goal_fn` | `E_goal_verdict` | `uint16_t node_index` | the verdict on a node |
+| `web_path_cost_fn` | `float` | `uint16_t from_node, uint16_t to_node, uint8_t connection_index` | the cost of one connection of `from_node` |
+
+Both are `__fastcall`.
 
 ## 2. Field evidence
 
@@ -82,8 +120,8 @@ typedef struct S_pathfind {           // 6 bytes, one per node, in search_scratc
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x0 | neighbour_id | H | `web_node_add_connection`, `web_path_load_nodes`, `web_path_merge_nodes` | `web_node_find_connection_index`, `web_path_find_path` | `web_path_merge_nodes` adds the old node count to every incoming id |
-| +0x2 | flags | H | `web_path_validate_node_connections`, `web_path_set_connection_one_way`, `web_path_clear_all_selections`, `web_path_clear_marker_bits` | `web_path_find_selected_connection`, `web_path_find_path` | §2d |
+| +0x0 | neighbour_index | H | `web_node_add_connection`, `web_path_load_nodes`, `web_path_merge_nodes`, `web_path_sort_nodes_by_x` | `web_node_find_connection_index`, `web_path_find_path`, `airplane_fly_along_route`, `airplane_start_ground_run`, `circuit_determine_race_cams`, `dog_choose_next_web_node`, `pumper_advance_to_next_node`, `web_path_sort_nodes_by_x`, `web_path_find_path_to_goal_fn`, `entity_process_command` | the neighbour's position in the node array: every walker addresses `node_array + value * 0x1e` with no id lookup; `web_path_merge_nodes` adds the old node count to every appended connection, and `web_path_delete_node` re-points the connections to the last node at the slot it moves that node into |
+| +0x2 | flags | H | `web_path_validate_node_connections`, `web_path_set_connection_one_way`, `web_path_clear_all_selections`, `web_path_clear_marker_bits` | `web_path_find_selected_connection`, `web_path_find_path`, `airplane_fly_along_route`, `airplane_start_ground_run`, `dog_choose_next_web_node`, `entity_process_command` | §2d |
 | +0x4 | cost | H | `web_path_recompute_connection_costs`, `web_path_load_nodes` | `web_path_find_path` | - |
 
 ### 2c. `S_pathfind`
@@ -103,13 +141,44 @@ typedef struct S_pathfind {           // 6 bytes, one per node, in search_scratc
 
 In the 71 shipped `check.bin` files (2 405 202 connections) the word uses only these bits: kind `0x01` 435 394, `0x02` 1 875 268,
 `0x04` 92 174 and `0x10` 2 366; `0x80` on 45 376 connections and `0x40` on 26, editor selections saved with the map. The search
-markers `0x1000` / `0x4000` that `web_path_clear_marker_bits` clears never occur in a shipped file. Every `web_path_find_*` takes a
-trailing `ushort` **filter mask**.
+markers `0x1000` / `0x4000` that `web_path_clear_marker_bits` clears never occur in a shipped file. The entity command `BLOCK_CHECKPOINT`
+sets `0x4000` on every connection that leads to its node. Every `web_path_find_*` route search takes a trailing `ushort` **filter mask**;
+`web_path_find_path_jipo` takes one too and never reads it.
 
 **Do not confuse this `0x40` with the node-level bit.** There are two, on two records: this one is `C_web_connection+0x02` bit
 `0x40`, the editor's selection; the other is `C_web_node+0x0c` bit `0x4000`, a visited-marker the endpoint resolvers set and clear
-around each search (`structs/web_node.md` §2a). In the decomp they look nearly identical: `(x + 3) |= 0x40` is the connection,
-`(x + 0xd) |= 0x40` is the node.
+around each search (`structs/web_node.md` §2a). In the decomp two byte stores look nearly identical, and neither is the editor's bit:
+`(x + 0xd) |= 0x40` sets `0x4000` of the node's word, `(x + 3) |= 0x40` sets `0x4000` of the connection's word.
+
+### 2e. `C_web_path_vtbl`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | add_node | H | `g_web_path_vt` | `web_path_insert_node_in_connection` | slot 0: `web_path_add_node` |
+| +0x04 | delete_node | H | `g_web_path_vt` | not attributed per slot | slot 1: `web_path_delete_node` |
+| +0x08 | insert_node_in_connection | H | `g_web_path_vt` | not attributed per slot | slot 2: `web_path_insert_node_in_connection` |
+| +0x0c | draw_connections | H | `g_web_path_vt` | not attributed per slot | slot 3: `stub_noop_args0_00574a40` |
+| +0x10 | debug_find_path | H | `g_web_path_vt` | not attributed per slot | slot 4: `stub_noop_args8_0060b1a0` |
+| +0x14 | toggle_connection | H | `g_web_path_vt` | `railway_switch_ai`, `railway_switch_game_done`, `railway_switch_game_init`, `railway_switch_save_game_load` | slot 5: `web_path_toggle_connection`; a railway switch toggles its two track connections |
+| +0x18 | validate_node_connections | H | `g_web_path_vt` | not attributed per slot | slot 6: `web_path_validate_node_connections` |
+| +0x1c | select_line | H | `g_web_path_vt` | not attributed per slot | slot 7: `stub_ret0_args8_00575a60` |
+| +0x20 | clear_all_selections | H | `g_web_path_vt` | not attributed per slot | slot 8: `web_path_clear_all_selections` |
+| +0x24 | find_selected_connection | H | `g_web_path_vt` | not attributed per slot | slot 9: `web_path_find_selected_connection` |
+| +0x28 | sort_nodes_by_x | H | `g_web_path_vt` | not attributed per slot | slot 10: `web_path_sort_nodes_by_x` |
+| +0x2c | merge_nodes | H | `g_web_path_vt` | not attributed per slot | slot 11: `web_path_merge_nodes` |
+| +0x30 | recompute_connection_costs | H | `g_web_path_vt` | not attributed per slot | slot 12: `web_path_recompute_connection_costs` |
+| +0x34 | set_connection_one_way | H | `g_web_path_vt` | `railway_switch_ai`, `railway_switch_game_init`, `railway_switch_save_game_load` | slot 13: `web_path_set_connection_one_way` |
+
+### 2f. `E_goal_verdict` — what a goal callback answers
+
+A 4-byte enum. The names are this project's.
+
+| Value | Name | Meaning |
+|---|---|---|
+| 0 | `GOAL_NO` | not a goal; the search goes on from the node |
+| 1 | `GOAL_REACHED` | the node is the goal so far; its cost limits the rest of the search |
+| 2 | `GOAL_STOP_BEFORE` | the same, and the route ends one node before the goal; no callback returns it |
+| 3 | `GOAL_DEAD_END` | not a goal, and the search does not go on from the node |
 
 ## 3. Method family
 
@@ -131,7 +200,7 @@ The class has no one-load or one-store method.
 
 | PC VA | PC name | PS2 twin | PS2 VA | Status | Role |
 |---|---|---|---|---|---|
-| 0x00574a40 | `stub_noop_cdecl_00574a40` | `DrawConnections__10C_web_pathFv` | 0x003912b0 | base-stub | Slot 3, `DrawConnections` on the PS2; a shared stub serving many vtables (§5) |
+| 0x00574a40 | `stub_noop_args0_00574a40` | `DrawConnections__10C_web_pathFv` | 0x003912b0 | base-stub | Slot 3, `DrawConnections` on the PS2; a shared stub serving many vtables (§5) |
 | 0x00575a60 | `stub_ret0_args8_00575a60` | `SelectLine__10C_web_pathFii` | 0x00391740 | base-stub | Slot 7, `SelectLine` on the PS2; a shared stub with two arguments (§5) |
 | 0x00608650 | `web_path_resize_node_array` | `Resize__10C_web_pathFUi` | 0x00390e30 | CONFIRMED | Grows capacity in `+0x10` increments; `operator_new(n*0x1e + 4)`, copies, per-node connection resize. Live count `+0x0c` untouched |
 | 0x006087e0 | `web_path_add_node` | `AddNode__10C_web_pathFfffUs` | 0x00391010 | CONFIRMED | Appends a node at x/y/z with a category word; zeroes id `+0x0e` and conn count `+0x1d`. Exact signature + callee multiset (`Resize` ×1) |
@@ -140,7 +209,7 @@ The class has no one-load or one-store method.
 | 0x00608b00 | `web_path_is_connection_legal` | `LegalConnect__10C_web_pathFUiUiRUs` | 0x00391490 | CONFIRMED | Legality predicate for joining two nodes; reports the connection kind (1 / 2 / 4 / 0x10) through a `ushort&`, 0 on reject |
 | 0x00608bc0 | `web_path_validate_node_connections` | `ControlNodeConn__10C_web_pathFUi` | 0x00391590 | CONFIRMED | Re-validates one node's connections: illegal ⇒ delete both ways, legal ⇒ rewrite the kind preserving ONE-WAY `0x80`. Callee multiset identical: `DeleteConn`×2 + `FindConnIdx`×3 + `LegalConnect`×1 |
 | 0x00608cf0 | `web_path_load_nodes` | `LoadNodes__10C_web_pathFP7C_chunk` | 0x00391870 | CONFIRMED | Reads the node array from an open `C_chunk`. Same destroy-and-zero, same two-condition chunk guard, shared callee `dtaSeek(h,0,1)`, same `<4` bail, then `dtaRead(h,&magic,4)`. **Node-chunk magic `0x1abcedf`** |
-| 0x00608f70 | `web_path_merge_nodes` | `MergeNodes__10C_web_pathFP7C_chunk` | 0x00391ba0 | CONFIRMED | Merges a second node chunk into the live graph: resize to old+new, append, then **add the old count to every incoming neighbour id** ³ |
+| 0x00608f70 | `web_path_merge_nodes` | `MergeNodes__10C_web_pathFP7C_chunk` | 0x00391ba0 | CONFIRMED | Merges a second node chunk into the live graph: resize to old+new, append, then **add the old count to every appended connection's neighbour index** ³ |
 | 0x00609210 | `web_path_recompute_connection_costs` | `RecompileDistance__10C_web_pathFUi` | 0x00391ef0 | CONFIRMED | Recomputes each connection's distance into `conn+0x04` and mirrors it onto the reverse connection |
 | 0x00609340 | `web_path_clear_all_selections` | `ReleaseSelect__10C_web_pathFv` | 0x003920b0 | CONFIRMED | Clears connection SELECTED bit `0x40` graph-wide, preserving ONE-WAY `0x80`. PC `&0xbf` on the byte = PS2 `&0xffbf` on the ushort |
 | 0x00609390 | `web_path_find_node_id` | `FindNodeID__10C_web_pathFUs` | 0x00392120 | CONFIRMED | **Order-align anchor A.** Linear scan for `node+0x0e == id`; `0xffffffff` miss |
@@ -182,9 +251,11 @@ never by rank interpolation.
 ## 4. `check.bin` — the node chunk
 
 The node chunk is tagged `0x1abcedf`, and a shipped `check.bin` opens with that magic directly, with no chunk header. Two readers use
-the **same** layout: `web_path_load_nodes` (destroy and replace) and `web_path_merge_nodes` (append and neighbour-id rebase). Record
+the **same** layout: `web_path_load_nodes` (destroy and replace) and `web_path_merge_nodes` (append and neighbour-index rebase). Record
 order: magic, node count, node records (stride `0x1e`), then per-node connection arrays (stride 8, `conn_count` records per node).
 That is the whole file: all 71 shipped `check.bin` files end exactly after the last connection array.
+The neighbour field is an array index in the shipped data too: over the 71 files, the median edge length
+is 8.0 units when the field is read as an index and 166 when it is read as a node ID.
 
 ## 5. Vtable
 
@@ -195,7 +266,7 @@ Dumped from `.rdata`; the slots are the PS2 table's in order, without its two nu
 | 0 | `0x006087e0` | `web_path_add_node` | `AddNode__10C_web_pathFfffUs` |
 | 1 | `0x00608840` | `web_path_delete_node` | `DeleteNode__10C_web_pathFUi` |
 | 2 | `0x0060aa50` | `web_path_insert_node_in_connection` | `IncludeNode__10C_web_pathFUiUi` |
-| 3 | `0x00574a40` | `stub_noop_cdecl_00574a40` | `DrawConnections__10C_web_pathFv` |
+| 3 | `0x00574a40` | `stub_noop_args0_00574a40` | `DrawConnections__10C_web_pathFv` |
 | 4 | `0x0060b1a0` | `stub_noop_args8_0060b1a0` | `DebugFindPath__10C_web_pathFUsUs` |
 | 5 | `0x00608980` | `web_path_toggle_connection` | `CreateConnect__10C_web_pathFUiUi` |
 | 6 | `0x00608bc0` | `web_path_validate_node_connections` | `ControlNodeConn__10C_web_pathFUi` |
@@ -212,7 +283,7 @@ Dumped from `.rdata`; the slots are the PS2 table's in order, without its two nu
 ## 6. False function starts in this cluster
 
 The aggressive instruction finder created two false function starts at mid-body branch
-targets. Neither is in Ghidra's default analysis or `Game-ghidra.exe.annotated.c`.
+targets. Neither is in Ghidra's default analysis or in the decompiled source.
 
 | Fake start | Really is | Proof |
 |---|---|---|

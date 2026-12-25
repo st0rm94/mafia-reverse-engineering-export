@@ -1,11 +1,11 @@
 # Police System — Mafia: The City of Lost Heaven
 
-**Created** 2026-08-02 11:41 +0200 · **Modified** 2026-11-01 15:38 +0100
+**Created** 2026-08-02 11:41 +0200 · **Modified** 2026-12-25 17:48 +0100
 
 The police / pursuit system as observed in gameplay, and the engine code behind it. The per-bit
 offence table is `police-system/artifacts/offences.md`; the struct layouts are
 `structs/police_manager.md` (a single instance embedded in the `C_game` world object at
-`C_game+0x2DA0`, holding one `pursuit_record` per tracked suspect) and `structs/police-board.md` (the
+`C_game+0x2DA0`, holding one `S_pursuit_record` per tracked suspect) and `structs/police-board.md` (the
 global singleton at `0x006552a8`).
 
 ## 1. Police states
@@ -56,7 +56,7 @@ Indicated by an additional bar shown under the icon.
   - When the bar empties, the police state is completely lost.
   - If the player then encounters a cop / patrol car, the state is reinstated.
 
-The bar is `pursuit_record+0x44` (`wanted_bar_remaining`) over `+0x48` (`wanted_bar_max`); the
+The bar is `S_pursuit_record+0x44` (`wanted_bar_remaining`) over `+0x48` (`wanted_bar_max`); the
 on-screen fill is `g_police_wanted_bar = remaining / max`, written by `police_manager_tick` while the
 player is unseen. Measured drain: **40 s handcuffs / 60 s gun**, verified in game.
 
@@ -96,7 +96,7 @@ state:
 
 In code the two dimensions are separate. **Transparency** is `police_board_has_recent_sighting`: no
 officer assigned to the player has logged a sighting of him in the last 2000 ms. **Searching** is
-`pursuit_record+0x51`, recomputed by `police_manager_tick` from what the chasing squads know: each
+`S_pursuit_record+0x51`, recomputed by `police_manager_tick` from what the chasing squads know: each
 squad stores the vehicle it knows the player by (`police_action+0x64`) and a face-known flag
 (`+0x68`), and the player is recognised in that vehicle, or on foot when the flag is set. Each rule
 above follows from those two fields; the full recompute, the writers and the two paths behind the
@@ -141,10 +141,12 @@ pool** used during the wanted substate, not the normal patrol pool:
     pool only: `polimFor00`, `polimTud00`, `polCad00`. This is the only way `polCad00` ever appears,
     which matches the in-game rule that the Cadillac is exclusive to the **gun** state.
 
-Confirmed by gameplay observation and by the code: the vehicle-pool `switch (rand_range())` inside
-`police_manager_apply_state` reads `*(this+0x39)` (the booleanized `yy`) to pick the model name, but
-that site is reached only from the wanted-substate spawn branch (gated by the `cStack_10 != '\0'`
-flag); ordinary patrol spawns never enter it.
+Confirmed by gameplay observation and by the code. The models are picked once, when `policemanager_on`
+runs: `police_manager_apply_state` reads `*(this+0x39)` (the booleanized `yy`) and fills the pool of 16
+cars, one `rand_range(5)` roll per car (§12). `yy == 0` gives `poli00` 3 in 5, `polimFor00` 1 in 5 and
+`polimTud00` 1 in 5; `yy != 0` gives `polimFor00` 2 in 5, `polimTud00` 2 in 5 and `polCad00` 1 in 5.
+Later spawns take a random car from that pool: the backup cars, the roadblock cars and
+`police_support`. Ordinary patrol traffic does not use the pool.
 
 ## 6. Radar / minimap vehicle colours
 
@@ -208,23 +210,28 @@ way; see `offences.md` §2.2 and §4.
 
 **Non-player actors are unused.** Although several commands below suggest the police system should be
 able to react to actors other than the player, this never happens in the final version of the game.
-Mission scripts sometimes contain `policemanager_add` for non-player actors, but in every observed
-case the call is commented out. `policemanager_forcearrest`, `policemanager_add` and
+Two missions contain `policemanager_add` for non-player actors: `MISE01`, script `supervisor`,
+registers `Enemy02`, `Enemy03`, `Paulie` and `Sam`, but no cop or patrol car ever spawns there; the
+call in `MISE15-MESTO` is commented out. `policemanager_forcearrest`, `policemanager_add` and
 `policemanager_del` are also buggy: cops already spawned before the call keep reacting to the player
 even after he no longer has an active police state (no icon on screen).
 
 - `police_speed_factor nn` — speed coefficient of police cars during a chase (cops get faster than
   normal). `nn` is a float in `<0,1>`. Example: `police_speed_factor 0.8`.
-- `police_support ww, xx [, yy]` — spawns one patrol car crewed by two cops at radius `ww` around
-  actor `xx` and engages it as a squad on him: `yy != 0` opens the squad at the gun tier, otherwise
+- `police_support xx, ww, yy` — spawns one patrol car crewed by two cops at radius `ww` around
+  actor `xx` and engages it as a squad on him. All three arguments are mandatory and separated by
+  commas; any other count fails to compile. `yy != 0` opens the squad at the gun tier, otherwise
   at the handcuffs tier (`structs/police-action.md` §4). Engine entry
   `police_manager_spawn_patrol_car_reinforcements_at_radius`. No shipped script calls it.
+  Example: `police_support 0, 200, 1`. It gives no police state by itself. In game, without one the car
+  appears and drives off; when its cops notice an offence (a gun in the player's hands) they become
+  active and the player gets a police state.
 - `policeitchforplayer xx` — writes to `flt[xx]`: **1** if police are chasing the player AND know his
   identity (fine / handcuffs / gun state), **0** if there are no police or police are only in the
   searching state (identity not yet known). Opcode **300** (`0x12c`). Implementation: the case body
   calls `police_manager_count_officers_alive_for_target` and
   `police_manager_target_identity_pending`; `police_manager_count_officers_alive_for_target` counts
-  the living officers assigned to the player (`pursuit_record+0x74`), not officers that currently
+  the living officers assigned to the player (`S_pursuit_record+0x74`), not officers that currently
   see him. The result is 1 iff **(a)** no living officer is assigned while a pursuit on him is
   active (gated by `police_board_is_busted_cutscene_active`), OR **(b)** living officers are
   assigned AND identity is already locked in (`police_manager_target_identity_pending` returns 0).
@@ -245,8 +252,8 @@ even after he no longer has an active police state (no icon on screen).
   **single** enabling call produces a normal handcuffs (+ optional wanted substate) that decays
   normally; it is not a self-reinstating toggle. If the actor is not the player, they must first be
   registered via `policemanager_add`. Engine entry
-  `police_manager_escalate_handcuffs_with_optional_wanted`. Arguments: `xx` = target actor (always
-  `0` = player in shipped scripts); `yy` = handcuffs-escalation enable (`1` sets offence bit 14 →
+  `police_manager_escalate_handcuffs_with_optional_wanted`. Arguments: `xx` = target actor register
+  (the player in every shipped call, bound by `findactor`); `yy` = handcuffs-escalation enable (`1` sets offence bit 14 →
   `police_manager_tick` raises pending to handcuffs; `0` clears it); `zz` = the also-raise-wanted-
   substate lever, read **only when `yy != 0`** (`1` additionally sets the wanted-substate flag
   `record+0x50`; `0` or omitted = handcuffs only). Verified in game: `forcearrest 0,1,0` → handcuffs
@@ -256,7 +263,8 @@ even after he no longer has an active police state (no icon on screen).
   after the player is sighted; `forcearrest 0,1,1` tends to show sooner because the wanted substate
   brings cops that sight him. Examples: `policemanager_forcearrest 0, 1, 1` (handcuffs + wanted
   substate on the player); `policemanager_forcearrest 0, 0` (cancel).
-- `policemanager_on [xx], [yy]` — enables the police system. Both parameters optional (default 0).
+- `policemanager_on [xx], [yy]` — enables the police system. Both parameters optional
+  (defaults 980000 and 0); more than two fail to compile.
   `xx` = the textdb id of the arrest end-screen's text, stored at `police_manager+0x34`;
   `police_manager_tick` passes it to `gui_game_over_ctor`. It is always 980000 when supplied ("You've
   been arrested"). `yy` = the backup-vehicle severity tier (§5c). Auto-registers the player actor.
@@ -272,30 +280,35 @@ even after he no longer has an active police state (no icon on screen).
   regardless of whether they are confused/searching or actively seeing the player. 0 means no one is
   chasing (no police state at all, or the wanted bar has fully drained).
 - `get_pm_humanstate xx, yy` — writes to `flt[yy]` the **committed police-state level** of actor
-  `xx`: **0** none / **1** fine / **2** handcuffs / **3** gun — the same `pursuit_record+0x3c` value
+  `xx`: **0** none / **1** fine / **2** handcuffs / **3** gun — the same `S_pursuit_record+0x3c` value
   the HUD icon and `pm_showsymbol` use. `program_process_command` case `0xb2` calls
   `police_manager_get_committed_police_state` (VA `0x005ce510`), which finds the actor's
-  `pursuit_record` and returns `record+0x3c`; the case casts it straight to float, so the script gets
+  `S_pursuit_record` and returns `record+0x3c`; the case casts it straight to float, so the script gets
   the **full tier (0/1/2/3), not a strict 0/1**. `xx` = actor id, `yy` = destination `flt[]` slot.
-- `get_pm_crashtime xx, yy` — writes to `flt[yy]` the time since actor `xx` last crashed a car.
-- `get_pm_firetime xx, yy` — writes to `flt[yy]` the time since actor `xx` last fired a weapon.
+- `get_pm_crashtime xx, yy` — writes to `flt[yy]` what is left of actor `xx`'s crash countdown, in
+  ms: a crash sets it to at most 20000 and it runs down to 0. A value above the last one read means
+  a new crash.
+- `get_pm_firetime xx, yy` — writes to `flt[yy]` what is left of actor `xx`'s gunfire countdown, in
+  ms: each shot adds 5000 up to 60000 and it runs down to 0.
 - `get_pm_state xx, yy, zz` — writes to `flt[yy]` **1.0** iff actor `xx` has the offence-type bit
-  `1 << zz` set, else **0.0**. `xx` = actor index (0 = player), `yy` = destination `flt[]` slot,
+  `1 << zz` set, else **0.0**. `xx` = actor register (bound by `findactor`), `yy` = destination `flt[]` slot,
   `zz` = offence type. `program_process_command` case `0xae` (opcode 174) ANDs the `1 << zz` mask
   with `police_manager_get_offense_bits_for_target` (= `bits_a | bits_b`). Reliable for
-  `zz = 1..12` (§7). Full bit↔offence map and the `(1<<zz) & bits` model: `offences.md` §2.1/§4.
+  `zz = 0..12` (§7). Full bit↔offence map and the `(1<<zz) & bits` model: `offences.md` §2.1/§4.
   Only shipped user: mission `MISE02A-TAXI`.
 - `pm_showsymbol nn` — shows the police symbol on screen, simulating a police level without an actual
-  offence. Works only when `policemanager_on` was **not** used on the current mission (used in one
-  mission). `nn`: 0 none / 1 fine / 2 handcuffs / 3 gun / 4 searching / 5 transparent fine /
+  offence. Works only when `policemanager_on` was **not** used on the current mission (used in
+  `TUTORIAL` and `MISE20-PAULI`). `nn`: 0 none / 1 fine / 2 handcuffs / 3 gun / 4 searching / 5 transparent fine /
   6 transparent handcuffs / 7 transparent gun / 8 transparent searching.
 - `pm_showprogress nn` — shows the wanted bar under the police icon. Never used in unmodified game
   scripts; works only when `policemanager_on` was not used on the current mission. `nn`: 0 = no
   visible bar, > 0 = bar visible.
 - `pm_setprogress nn` — sets the wanted bar (used together with `pm_showsymbol` +
-  `pm_showprogress`). `nn` = float `<0.0, 1.0>`, out-of-range sanitized. Never used in unmodified
-  game scripts and buggy — appears to work only once after starting the game; works only when
-  `policemanager_on` was not used on the current mission.
+  `pm_showprogress`). `nn` = index of the `flt[]` register that holds the fill, a float in
+  `<0.0, 1.0>` (out-of-range sanitized); a literal is truncated to an index, so
+  `pm_setprogress 0.5` reads `flt[0]`. Never used in unmodified game scripts; works only when
+  `policemanager_on` was not used on the current mission. Example: `let flt[0] = 0.5`, then
+  `pm_setprogress 0`.
 - `m7_zastavzkurvenepolise` — despawns the police cars chasing the player and respawns them at the
   same positions (presumably to stop them crashing into the player). Used only in Mission 7,
   script `detector_konec`, before one of the two ending animations.
@@ -350,7 +363,7 @@ decrements this uint (ms) each frame; `police_board_arrest_settle_is_zero` repor
 clamped DOWN to 12 000 ms = 12 s **on the ARREST branch** of the arrest/fine cutscene only. It is the
 post-bust settling grace timer: after an arrest it counts 12 s → 0, gating when the arrest end-screen
 menu appears (also read by `program_process_command` case `0x33`). The on-screen wanted bar is a
-different thing entirely — `g_police_wanted_bar`, from `pursuit_record+0x44`/`+0x48` (§2).
+different thing entirely — `g_police_wanted_bar`, from `S_pursuit_record+0x44`/`+0x48` (§2).
 
 ## 10. Per-frame call chains
 
@@ -570,7 +583,7 @@ loading the appropriate `*.i3d` assets and constructing entities into the three 
 
 | Bucket | Count | Assets | Element constructor |
 |---|---|---|---|
-| vec2 `police_vehicles` | up to 16 | i3d pool gated by `vehicle_tier` (`+0x39`, set from script arg `yy`): tier 0 picks `poli00` / `polimFor00`; tier non-zero picks `polimFor00` / `polimTud00` / `polCad00` | `car_ctor` on a `0x21f4`-byte `operator_new` block |
+| vec2 `police_vehicles` | up to 16 | i3d pool gated by `vehicle_tier` (`+0x39`, set from script arg `yy`): tier 0 picks `poli00` / `polimFor00` / `polimTud00`; tier non-zero picks `polimFor00` / `polimTud00` / `polCad00` | `car_ctor` on a `0x21f4`-byte `operator_new` block |
 | vec3 `spike_strips` | 8 | single i3d (`barrier.4ds`) | `spike_strip_ctor` on a `0x10c`-byte block |
 | vec4 `foot_cops` | 36 | i3d pool `pol11` / `pol12` / `pol13`, uniform random | `entity_init` on a `0x128c`-byte block |
 
@@ -581,7 +594,7 @@ Per-bucket spawn-pipeline mechanics: `structs/police_manager.md` §6.
 | Bucket | Deploy wrapper | Pool-pop helper (called inside) | Per-wrapper specialisation |
 |---|---|---|---|
 | vec2 | `police_manager_deploy_vehicle_from_pool` (VA `0x005ce770`) | `police_manager_vehicle_pool_pop_random` — uniform random + post-pop hooks | Cycles a 3-step vehicle-controller state machine on `entity+0x20c`; the `vt[+0x3f8]` hook fires after each transition |
-| vec3 | `police_manager_deploy_temp_spike_strip` (VA `0x005ce8d0`) | `police_manager_spike_strip_pool_pop` — LIFO, first-claimed walking backward | Navmesh-snaps the spawn position with a downward `collision_test_line_vertical_thunk`; the caller's position vec3 is overwritten with the snapped point. The spike strip is `C_irenka`, entity kind `0x1f` |
+| vec3 | `police_manager_deploy_temp_spike_strip` (VA `0x005ce8d0`) | `police_manager_spike_strip_pool_pop` — LIFO, first-claimed walking backward | Navmesh-snaps the spawn position with a downward `collision_test_line_vertical_thunk`; the caller's position vec3 is overwritten with the snapped point. The spike strip is `C_spike_strip`, entity kind `0x1f` |
 | vec4 | `police_manager_deploy_npc_from_pool` (VA `0x005ce9e0`) | `police_manager_officer_pool_pop_random` — uniform random | Equips ONE random weapon, 50/50 between weapon id `0x0b` (pump-action shotgun, byte 4 = 8 = 8-shell magazine) and `0x0a` (Thompson 1928 SMG, byte 4 = `0x32` = 50-round drum). Mapping per `def-files-docs/predmety.md`. Calls `entity_reset_state` after equipping |
 
 Each deploy wrapper follows the same skeleton: pop one entity from the bucket (clearing the entry's
@@ -680,7 +693,7 @@ The per-officer event dispatcher is the shared backbone. Event-type codes observ
 | `0x0E` | vehicle pursuit transition → calls `entity_spawn_police_response` (action 7 or 6) |
 | `0x0F` | substate 5 (in state 6) |
 | `0x10` | substate 4 (in state 6) |
-| `0x12` | start the 20 s arrest timer |
+| `0x12` | go to a phone and call the police (`ENTITY_EVENT_PHONE`) |
 | `0x14` | sent by `entity_spawn_police_response` *before* setting state 6 |
 | `0x16`/`0x17`/… | misc broadcast variants |
 
@@ -689,24 +702,29 @@ except the sender — which is how a single sighting escalates the whole group.
 
 ### 13b. Sequence: handcuffs (state 4) → arrest
 
+The arrest runs as one action of the officer, type `0x21`, in `entity_action_tick`
+(`structs/entity.md` §1b, §2d). A suspect in a standing car is pulled out first.
+
 ```
-script: console_addtext(2100)       offence: "Police! Weapon seen!"
-        └─ raises the player's police state (record+0x3c); police_board+0x24 is NOT bumped here
-                ↓
-entity_dispatch_event(officer, target, 0x0D, …)
-        └─ police_board_find_group_by_officer → squad
-        └─ entity_spawn_police_response(target, 2|3, …)
-                └─ entity_dispatch_event(target, 0x14, 0)
-                └─ entity_force_ai(officer, 6, sub=2|3, …)
-                ↓ (player car stationary, officer drives in)
-entity_dispatch_event(officer, target, 0x12, &cuff_data)
-        └─ creates the 20 s arrest-deadline object
-                ↓ (timeout reached without escape)
-entity_force_ai(officer, 4, …)
-        └─ human_free_hand()                the handcuff-prop spawner (§16h)
-        └─ +0xf50 |= 1                      "real arrest"
-        └─ hud_fade_set …                   (game-over screen scheduled by game_tick)
+squad in the handcuffs tier (mode 4), the officer on foot
+        ↓
+entity_spawn_police_response(officer, suspect, POLICE_RESPONSE_ARREST_ON_FOOT, POLICE_ACTION_ARREST, …)
+        └─ ai_action_new_police_action
+        ↓ state 1: closer than 1 m, height included; both on foot; the suspect free to act
+capture
+        └─ the squads on the suspect are disbanded without this officer
+        └─ police_board+0x2c (busted_cutscene_active) = 1, for every suspect
+        └─ the player only: controls locked, pursuit record cleared, capture_count + 1
+        ↓ state 10, 800 ms later: both are put in position
+state 11: the clips of the officer and of the suspect; police_board_clamp_arrest_settle_12s
+        ↓ state 12, the clips are over
+the player only: game_freeride_score_set(score - 1000); the controls stay locked
+        ↓ the settle timer is 0
+police_manager_tick shows the arrest end-screen
 ```
+
+The fine is the same action with `POLICE_ACTION_FINE`; it has no settle clamp and gives the controls
+back in state 12.
 
 ### 13c. Sequence: gun (state 6 + sub 4/7) → de-escalate
 
@@ -804,7 +822,7 @@ police_action_disband(group, sender, exclude)
 police_board_end_pursuit(manager, group_ptr)
 ```
 
-The wanted bar (`pursuit_record+0x44`, drained by `police_manager_tick` while the player is unseen)
+The wanted bar (`S_pursuit_record+0x44`, drained by `police_manager_tick` while the player is unseen)
 is independent of the group lifecycle: even after all groups are disbanded, the bar still has to
 drain before the pursuit record fully clears
 (`police_manager_record_clear_pursuit_state`). `police_board+0x24` is the separate arrest-settle
@@ -814,9 +832,9 @@ grace (§9).
 
 | Offset | Type | Role |
 |---|---|---|
-| `police_manager + 0x80` | `actor**` | `npc_list_begin` — `std::vector<actor*>::_begin` |
-| `police_manager + 0x84` | `actor**` | `npc_list_end` — `std::vector<actor*>::_end` |
-| `police_manager + 0x88` | `actor**` | `npc_list_cap` — `std::vector<actor*>::_cap`, read by the writer `police_manager_npc_list_push` (the eraser does not read it) |
+| `police_manager + 0x80` | `actor**` | begin of `npc_list`, a `std::vector<C_actor *>` |
+| `police_manager + 0x84` | `actor**` | end of `npc_list` |
+| `police_manager + 0x88` | `actor**` | cap of `npc_list`, read by the writer `police_manager_npc_list_push` (the eraser does not read it) |
 
 **The list is the despawn list.** It holds temporary cars (kind 4) and `C_entity` NPCs (kind
 `0x1b`) that the engine spawned or released; `police_manager_npc_list_tick` deletes each one once it
@@ -825,7 +843,7 @@ is more than 150 m from the active camera. Membership and the removal rules are 
 
 | Function | Role | Receiver verification |
 |---|---|---|
-| `police_manager_npc_list_push(this, npc)` | Unique-append inserter for the npc_list at `+0x80`: uniqueness scan, then append or realloc. Generic vector code, but every located caller passes the `police_manager` | Multiple callsites in police code; in `program_process_command` case `0x171` the receiver is byte-recovered as the `police_manager` (`C_game+0x2DA0`), via the same `act_mission_get_game` → `game_get_police_manager` chain as case `0x16b` |
+| `police_manager_npc_list_push(this, npc)` | Unique-append inserter for the npc_list at `+0x80`: uniqueness scan, then append or realloc. Generic vector code, but every located caller passes the `police_manager` | Multiple callsites in police code; in `program_process_command` case `0x171` the receiver is byte-recovered as the `police_manager` (`C_game+0x2DA0`), via the same `mission_get_game` → `game_get_police_manager` chain as case `0x16b` |
 | `police_manager_npc_list_erase(this, npc)` | Erase-by-value swap-pop counterpart to the push, polymorphic on receiver layout | Receiver byte-recovered as the `police_manager` in case `0x16b` |
 | `police_manager_npc_list_tick(this, mode)` | The consumer: mode 0 despawns the out-of-range members (outer tick), mode 1 empties the list | Called from `police_manager_tick` with its own `this` |
 | `police_manager_game_init(this)` | Partial in-place reset: clears `enabled`, resets `speed_threshold_fine` to `17.0f` and `speed_threshold_arrest` to `28.0f`, drains the records vector at `+0x40` by setting `end = begin` (buffer kept), and clears vec2 / vec3 / npc_list the same way, preserving the buffer pointers. The `end = begin` write is the entire drain — the empty `ret 8` stub `stub_noop_args8_00575c00` that sits next to it does nothing. vec4 at `+0x70`, `tracked_police_cars` (`+0x90`) and `visibility_cells` (`+0xA0`) are NOT touched | Receiver verified as `police_manager` via disasm at VA `0x005dc670`: `lea ecx, [esi + 0x2da0]; call police_manager_game_init` |
@@ -887,7 +905,7 @@ regardless of facing.
 
 ### 16d. `entity_force_script` flag-flip semantics
 
-When called with `force_if_idle == 0` AND `officer + 0xf08 & 0x1000`, the function transitions
+When called with `skip_if_idle == 0` AND `officer + 0xf08 & 0x1000`, the function transitions
 `0x1000 → 0x2000` (soft reset). The hard-reset path skips the flag flip entirely.
 
 `0x1000` and `0x2000` form a **paired pending-action sentinel**: `0x1000` is "soft reset requested but
@@ -907,7 +925,7 @@ decide/act split are in `structs/ai_fight_modes.md`; offsets below are relative 
 - `+0x138` active mode, `+0x13c` previous mode, `+0x140` round-robin refresh cursor — all three
   reset to **5** ("no mode") by `ai_fight_modes_reset`; `+0x144` the refresh deadline; `+0x148` the
   current enemy.
-- `ai_fight_modes_set_mode_score(slot_idx, value)` writes the value and the mission clock to
+- `ai_fight_modes_set_mode_pref_score(slot_idx, value)` writes the value and the mission clock to
   `+0x24` / `+0x28` of that slot and zeroes `+0x144`, forcing a full rescore. Heavy use — about 28
   callsites inside `entity_action_tick` alone.
 - `ai_fight_modes_set_enemy` seeds mode 2 (cover-seeking) to `5.0` and mode 1 to `1.5` on every

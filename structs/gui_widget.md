@@ -1,6 +1,6 @@
 # `GM_Component` — the GUI widget base and its 53 subclasses
 
-**Created** 2026-08-24 22:00 +0200 · **Modified** 2026-11-16 10:48 +0100
+**Created** 2026-08-24 22:00 +0200 · **Modified** 2026-12-25 19:27 +0100
 
 Companion to `structs/gui_screen.md`, which documents the *screen* class `GM_Menu`; this file documents
 the *widgets* a screen owns. The unit that follows this one, the ~30 `GM_Menu` screen classes that use
@@ -69,11 +69,11 @@ typedef struct W_item {  // 'item', 0x38 bytes: menu item
 ```c
 typedef struct W_vidc {  // 'vidc', 0x138 bytes: key-binding row
     /* +0x00 */ GM_Component base;  // [H] 0x38 bytes
-    /* +0x38 */ char text[0x100];  // [H] the key names of the row
+    /* +0x38 */ char text[256];    // [H] the key names of the row
 } W_vidc;
 ```
 
-`text[0x100]`: `gui_widget_key_binding_force_update` formats the row's key names into it.
+`text[256]`: `gui_widget_key_binding_force_update` formats the row's key names into it.
 
 ```c
 typedef struct W_wint {  // 'wint', 0x48 bytes: titled window — 40 px title bar + caption
@@ -118,29 +118,29 @@ typedef struct W_scrl {  // 'scrl', 0x38 bytes: float slider (0..1)
 ```c
 typedef struct W_mtxt {  // 'mtxt', 0x138 bytes: static text with its own buffer
     /* +0x00 */ GM_Component base;  // [H] 0x38 bytes
-    /* +0x38 */ char text[0x100];  // [H] the widget's own copy of its text
+    /* +0x38 */ char text[256];    // [H] the widget's own copy of its text
 } W_mtxt;
 ```
 
-`text[0x100]`: `gui_widget_text_buffered_set_text` copies 255 characters and writes the NUL at `+0x137`.
+`text[256]`: `gui_widget_text_buffered_set_text` copies 255 characters and writes the NUL at `+0x137`.
 
 ```c
 typedef struct W_ntxt {  // 'ntxt', 0x58 bytes: numeric static text
     /* +0x00 */ GM_Component base;  // [H] 0x38 bytes
-    /* +0x38 */ char text[0x20];  // [H] the formatted integer
+    /* +0x38 */ char text[32];    // [H] the formatted integer
 } W_ntxt;
 ```
 
-`text[0x20]`: `gui_widget_text_num_force_update` formats one integer into it, through `+0x30` when set.
+`text[32]`: `gui_widget_text_num_force_update` formats one integer into it, through `+0x30` when set.
 
 ```c
 typedef struct W_htxt {  // 'htxt', 0x58 bytes: time static text (m:ss:mmm)
     /* +0x00 */ GM_Component base;  // [H] 0x38 bytes
-    /* +0x38 */ char text[0x20];  // [H] `m:ss:mmm`
+    /* +0x38 */ char text[32];    // [H] `m:ss:mmm`
 } W_htxt;
 ```
 
-`text[0x20]`: `gui_widget_text_time_force_update` formats the value of `+0x24` as `m:ss:mmm`.
+`text[32]`: `gui_widget_text_time_force_update` formats the value of `+0x24` as `m:ss:mmm`.
 
 ```c
 typedef struct W_rect {  // 'rect', 0x38 bytes: rectangle outline
@@ -158,8 +158,8 @@ typedef struct W_line {  // 'line', 0x38 bytes: line
 typedef struct W_netp {  // 'netp', 0xf4 bytes: multiplayer player row
     /* +0x00 */ GM_Component base;  // [H] 0x38 bytes
     /* +0x38 */ uint32_t status_flags;  // [H] bit 0 ready, bit 1 AI racer (§2b)
-    /* +0x3c */ char player_name[0x50];  // [H] strncpy 0x50
-    /* +0x8c */ char car_name[0x50];  // [H] strncpy 0x50
+    /* +0x3c */ char player_name[80];    // [H] strncpy 0x50
+    /* +0x8c */ char car_name[80];    // [H] strncpy 0x50
     /* +0xdc */ uint8_t removable;  // [H] the host may remove this row: the right box shows an X (§2b)
     /* +0xe0 */ void *user_pointer;  // [H] slot 9 returns it
     /* +0xe4 */ const char *caption_player;  // [H] textdb 0x2c0
@@ -187,27 +187,27 @@ typedef struct W_rtxt {  // 'rtxt', 0x38 bytes: static text, right-aligned
 ```c
 typedef struct W_rctt {  // 'rctt', 0x3c bytes: render-target texture rect
     /* +0x00 */ GM_Component base;  // [H] 0x38 bytes
-    /* +0x38 */ void *texture;  // [H] released on a new SetText; ctor arm 0
+    /* +0x38 */ ITexture *texture;  // [H] released on a new SetText; ctor arm 0
 } W_rctt;
 ```
 
 ```c
 typedef struct W_ednu {  // 'ednu', 0x58 bytes: numeric edit box
     /* +0x00 */ GM_Component base;  // [H] 0x38 bytes
-    /* +0x38 */ char text[0x20];  // [H] the edited digits
+    /* +0x38 */ char text[32];    // [H] the edited digits
 } W_ednu;
 ```
 
-`text[0x20]`: the same buffer as `'edit'`, read back through `crt_atoi`.
+`text[32]`: the same buffer as `'edit'`, read back through `crt_atoi`.
 
 ```c
 typedef struct W_edit {  // 'edit', 0x58 bytes: text edit box, max 10 characters
     /* +0x00 */ GM_Component base;  // [H] 0x38 bytes
-    /* +0x38 */ char text[0x20];  // [H] the edited text; max 10 characters
+    /* +0x38 */ char text[32];    // [H] the edited text; max 10 characters
 } W_edit;
 ```
 
-`text[0x20]`: the setter copies 31 characters and writes the NUL at `+0x57`.
+`text[32]`: the setter copies 31 characters and writes the NUL at `+0x57`.
 
 ```c
 typedef struct W_wind {  // 'wind', 0x40 bytes: plain window — the family base, no chrome
@@ -220,7 +220,7 @@ typedef struct W_wind {  // 'wind', 0x40 bytes: plain window — the family base
 ```c
 typedef struct W_rctf {  // 'rctf', 0x3c bytes: file-textured rect, load mode 0
     /* +0x00 */ GM_Component base;  // [H] 0x38 bytes
-    /* +0x38 */ void *texture;  // [H] released on a new SetText; ctor arm 0
+    /* +0x38 */ ITexture *texture;  // [H] released on a new SetText; ctor arm 0
 } W_rctf;
 ```
 
@@ -267,7 +267,7 @@ typedef struct W_butr {  // 'butr', 0x38 bytes: button, right-aligned
 ```c
 typedef struct W_rcta {  // 'rcta', 0x3c bytes: file-textured rect, load mode 2
     /* +0x00 */ GM_Component base;  // [H] 0x38 bytes
-    /* +0x38 */ void *texture;  // [H] released on a new SetText; ctor arm 0
+    /* +0x38 */ ITexture *texture;  // [H] released on a new SetText; ctor arm 0
 } W_rcta;
 ```
 
@@ -282,11 +282,11 @@ typedef struct W_swnd {  // 'swnd', 0x48 bytes: scrolling window
 ```
 
 ```c
-typedef struct W_orez {  // 'orez', 0x40 bytes: clip region (Czech orezavac)
+typedef struct W_clip {  // tag 'orez', 0x40 bytes: clip region
     /* +0x00 */ GM_Component base;  // [H] 0x38 bytes
     /* +0x38 */ float client_x;  // [H] x + parent's client_x
     /* +0x3c */ float client_y;  // [H] y + parent's client_y
-} W_orez;
+} W_clip;
 ```
 
 ```c
@@ -307,29 +307,29 @@ typedef struct W_rari {  // 'rari', 0x40 bytes: race-round item
 ```c
 typedef struct W_memi {  // 'memi', 0x138 bytes: menu item with its own buffer
     /* +0x00 */ GM_Component base;  // [H] 0x38 bytes
-    /* +0x38 */ char text[0x100];  // [H] the widget's own copy of its text
+    /* +0x38 */ char text[256];    // [H] the widget's own copy of its text
 } W_memi;
 ```
 
-`text[0x100]`: the same as `'mtxt'`.
+`text[256]`: the same as `'mtxt'`.
 
 ```c
 typedef struct W_edtl {  // 'edtl', 0x58 bytes: text edit box, max 31 characters
     /* +0x00 */ GM_Component base;  // [H] 0x38 bytes
-    /* +0x38 */ char text[0x20];  // [H] the edited text; max 31 characters
+    /* +0x38 */ char text[32];    // [H] the edited text; max 31 characters
 } W_edtl;
 ```
 
-`text[0x20]`: the same buffer as `'edit'`; only the key handler's cap differs.
+`text[32]`: the same buffer as `'edit'`; only the key handler's cap differs.
 
 ```c
 typedef struct W_list {  // 'list', 0x1038 bytes: wrapped multi-line text block
     /* +0x00 */ GM_Component base;  // [H] 0x38 bytes
-    /* +0x38 */ char text[0x1000];  // [H] the wrapped lines; gui_widget_text_block_add_text stops at +0x808
+    /* +0x38 */ char text[4096];    // [H] the wrapped lines; gui_widget_text_block_add_text stops at +0x808
 } W_list;
 ```
 
-`text[0x1000]` is the whole object past the base (`operator_new(0x1038)`), but `gui_widget_text_block_add_text` refuses to append past `+0x808`, so only the first `0x7d0` characters are ever used.
+`text[4096]` is the whole object past the base (`operator_new(0x1038)`), but `gui_widget_text_block_add_text` refuses to append past `+0x808`, so only the first `0x7d0` characters are ever used.
 
 ```c
 typedef struct W_pbrt {  // 'pbrt', 0x38 bytes: progress bar with a visible track
@@ -392,8 +392,8 @@ typedef struct W_chck {  // 'chck', 0x38 bytes: check box
 typedef struct W_cmbs {  // 'cmbs', 0x44 bytes: combo box, options from a textdb id range
     /* +0x00 */ GM_Component base;  // [H] 0x38 bytes
     /* +0x38 */ S_gui_option_list *option_list;  // [H] the widget's own rows, allocated by the ctor (§2b)
-    /* +0x3c */ uint32_t first_text_id;  // [H] copied from the record's +0x20
-    /* +0x40 */ uint32_t last_text_id;  // [H] copied from the record's +0x24
+    /* +0x3c */ uint32_t first_text_id;  // [H] copied from record_flags, the design record's flags (+0x1c)
+    /* +0x40 */ uint32_t last_text_id;  // [H] copied from record_color, the design record's color (+0x20)
 } W_cmbs;
 ```
 
@@ -406,12 +406,12 @@ typedef struct W_scls {  // 'scls', 0x38 bytes: integer slider
 ```c
 typedef struct W_scln {  // 'scln', 0x5c bytes: float slider showing its value
     /* +0x00 */ GM_Component base;  // [H] 0x38 bytes
-    /* +0x38 */ char value_text[0x20];  // [H] the formatted value
+    /* +0x38 */ char value_text[32];    // [H] the formatted value
     /* +0x58 */ float shown_value;  // [H] the value value_text holds; ctor arm -123.0 forces the first format
 } W_scln;
 ```
 
-`value_text[0x20]`: `gui_widget_slider_num_draw` reformats it when the value differs from `shown_value`.
+`value_text[32]`: `gui_widget_slider_num_draw` reformats it when the value differs from `shown_value`.
 
 ```c
 typedef struct W_sbig {  // 'sbig', 0x3c bytes: vertical scrollbar
@@ -459,25 +459,49 @@ typedef struct W_load {  // 'load', 0x174 bytes: savegame slot panel — never b
     /* +0x74 */ float name_size;  // [H] 22 scaled
     /* +0x78 */ float line_size;  // [H] 20 scaled
     /* +0x7c */ const char *caption;  // [H] textdb 0xad
-    /* +0x80 */ char line1[0x50];  // [H] first text row under the name, drawn at line1_pos; no text writer (§6)
-    /* +0xd0 */ char line2[0x50];  // [H] second text row, drawn at line2_pos; no text writer (§6)
-    /* +0x120 */ char line3[0x50];  // [H] third text row, drawn at line3_pos; no text writer (§6)
-    /* +0x170 */ void *thumbnail;  // [H] the render-target interface; ctor 0
+    /* +0x80 */ char line1[80];    // [H] first text row under the name, drawn at line1_pos; no text writer (§6)
+    /* +0xd0 */ char line2[80];    // [H] second text row, drawn at line2_pos; no text writer (§6)
+    /* +0x120 */ char line3[80];    // [H] third text row, drawn at line3_pos; no text writer (§6)
+    /* +0x170 */ ITexture *thumbnail;  // [H] the render-target texture; ctor 0
 } W_load;
 ```
 
-`thumb_rect[4]` is one rectangle; the five `_pos[2]` are x, y pairs of the panel's text lines, in the order the draw uses them. `line1[0x50]`, `line2[0x50]` and `line3[0x50]` are the panel's three lower text rows: `gui_widget_save_slot_draw` renders them under the caption and the name, each at its own `_pos` pair and at `line_size`. Each is `0x50` bytes because the blocks abut at that stride, and both constructors store a NUL at `+0x80`, `+0xd0` and `+0x120`. No `'load'` widget is ever built (§6), so nothing writes their text.
+`thumb_rect[4]` is one rectangle; the five `_pos[2]` are x, y pairs of the panel's text lines, in the order the draw uses them. `line1[80]`, `line2[80]` and `line3[80]` are the panel's three lower text rows: `gui_widget_save_slot_draw` renders them under the caption and the name, each at its own `_pos` pair and at `line_size`. Each is `0x50` bytes because the blocks abut at that stride, and both constructors store a NUL at `+0x80`, `+0xd0` and `+0x120`. No `'load'` widget is ever built (§6), so nothing writes their text.
 
 ```c
 typedef struct W_edip {  // 'edip', 0x60 bytes: IPv4 address entry — never built
     /* +0x00 */ GM_Component base;  // [H] 0x38 bytes
-    /* +0x38 */ char text[0x20];  // [H] twelve digit cells, ctor `*`
+    /* +0x38 */ char text[32];    // [H] twelve digit cells, ctor `*`
     /* +0x58 */ uint32_t unused_58;  // [U] no access; no reader (class census)
     /* +0x5c */ uint32_t cursor;  // [H] the next digit cell; ctor 0xc
 } W_edip;
 ```
 
-`text[0x20]` holds twelve digit cells (`cursor < 0xc`) and the ctor seeds fifteen `*`; the rest of the array is spare.
+`text[32]` holds twelve digit cells (`cursor < 0xc`) and the ctor seeds fifteen `*`; the rest of the array is spare.
+
+### 1b. `GM_DesignStruct` — one `menu.def` record
+
+```c
+typedef struct GM_DesignStruct {  // 0x24 bytes; one tables\menu.def record
+    /* +0x00 */ uint32_t id;      // [H] the widget id; a 'base' record's id base, a 'gate' record's mask
+    /* +0x04 */ uint32_t tag;     // [H] FourCC: a widget class (§6), or 'stop', 'base', 'gate', 'vers'
+    /* +0x08 */ float x;          // [H] left edge in the 800x600 design space; a 'base' record's x offset
+    /* +0x0c */ float y;          // [H] top edge in the design space; a 'base' record's y offset
+    /* +0x10 */ float width;      // [H] in the design space
+    /* +0x14 */ float height;     // [H] in the design space
+    /* +0x18 */ uint32_t text_id; // [H] textdb id of the widget's text; 0 = none
+    /* +0x1c */ uint32_t flags;   // [H] copied into GM_Component.record_flags
+    /* +0x20 */ uint32_t color;   // [H] copied into GM_Component.record_color, and as a float into record_color_f
+} GM_DesignStruct;
+```
+
+`g_gui_screen_design_table` holds the whole file as `GM_DesignStruct[900]` (0x7e90 bytes; the shipped
+file fills 809 records). A design is a run of records closed by a `'stop'` record (`structs/gui_screen.md`
+§6). `gui_widget_ctor` copies a record into the widget base: the id, the text id (and its resolved
+string), the four geometry fields scaled by `g_gui_scale_x` / `g_gui_scale_y` unless
+`g_gui_widget_use_raw_coords` is set, `flags` and `color`. `gui_menu_build_components_from_design`
+rebases each widget record in place before it builds the widget: it adds the current `'base'` record's id
+base to `id` (below 0x7fffffff) and its offsets to `x` and `y`.
 
 ## 2. Field evidence
 
@@ -493,14 +517,14 @@ parent's client origin.
 | +0x04 | id | H | `gui_widget_ctor` | `gui_menu_find_component_by_id`, `gui_widget_key_activate`, `gui_widget_click_activate` | returned on activation |
 | +0x08 | flags | H | `gui_widget_ctor` (0), the factory arms | `gui_menu_set_component_enabled`, `gui_menu_set_component_visible`, `gui_menu_tick`, `gui_menu_draw` | §2a |
 | +0x0c | text_id | H | `gui_widget_ctor`, `gui_menu_set_component_text_id` | `gui_menu_get_component_text_id`, `gui_widget_combo_key` | - |
-| +0x10 | x | H | `gui_widget_ctor`, `gui_widget_window_drag_mouse`, `gui_widget_resize_grip_mouse` | `gui_widget_is_point_inside`, every draw | - |
-| +0x14 | y | H | `gui_widget_ctor`, `gui_widget_window_drag_mouse`, `gui_widget_resize_grip_mouse` | `gui_widget_is_point_inside`, every draw | - |
-| +0x18 | width | H | `gui_widget_ctor`, `gui_widget_resize_grip_mouse` | `gui_widget_is_point_inside`, every draw | - |
-| +0x1c | height | H | `gui_widget_ctor`, `gui_widget_resize_grip_mouse` | `gui_widget_is_point_inside`, every draw | - |
-| +0x20 | record_flags | H | `gui_widget_ctor`, `gui_widget_checkbox_key`, `gui_widget_combo_draw` | the draws of the text, rect and gradient classes (colour0) | per-class table below |
+| +0x10 | x | H | `gui_widget_ctor`, `gui_widget_window_drag_mouse`, `gui_widget_resize_grip_mouse` | `gui_widget_is_point_inside`, every draw, `gui_widget_frame_draw`, `gui_widget_clip_draw`, `gui_widget_slider_float_mouse`, `gui_widget_slider_int_mouse`, `gui_widget_slider_num_mouse`, `gui_widget_window_scroll_draw` | - |
+| +0x14 | y | H | `gui_widget_ctor`, `gui_widget_window_drag_mouse`, `gui_widget_resize_grip_mouse` | `gui_widget_is_point_inside`, every draw, `gui_widget_frame_draw`, `gui_widget_car_carousel_mouse`, `gui_widget_clip_draw`, `gui_widget_window_scroll_draw` | - |
+| +0x18 | width | H | `gui_widget_ctor`, `gui_widget_resize_grip_mouse` | `gui_widget_is_point_inside`, every draw, `gui_widget_window_scroll_draw` | - |
+| +0x1c | height | H | `gui_widget_ctor`, `gui_widget_resize_grip_mouse` | `gui_widget_is_point_inside`, every draw, `gui_widget_car_carousel_draw`, `gui_widget_clip_draw`, `gui_widget_window_scroll_draw` | - |
+| +0x20 | record_flags | H | `gui_widget_ctor`, `gui_widget_checkbox_key`, `gui_widget_combo_draw` | the draws of the text, rect and gradient classes (colour0), `gui_widget_text_block_ctor` | per-class table below |
 | +0x24 | record_color | H | `gui_widget_ctor`, `gui_widget_slider_int_key`, `gui_widget_item_num_key`, `gui_menu_set_component_dword` | the text and gradient draws (colour1), `gui_menu_get_component_dword` | - |
-| +0x28 | record_color_f | H | `gui_widget_ctor`, `gui_widget_axis_range_mouse` | `gui_widget_rect_outline_draw`, `gui_widget_window_scroll_tick`, `gui_widget_car_carousel_draw` | `'rect'` reads it as its double-the-outline switch |
-| +0x2c | value | H | `gui_widget_ctor`, the slider key and mouse handlers, `gui_menu_set_component_float` | the slider and bar draws, `gui_menu_get_component_float` | also the widget's boolean state |
+| +0x28 | record_color_f | H | `gui_widget_ctor`, `gui_widget_axis_range_mouse` | `gui_widget_rect_outline_draw`, `gui_widget_window_scroll_tick`, `gui_widget_car_carousel_draw`, `gui_widget_car_carousel_mouse` | `'rect'` reads it as its double-the-outline switch |
+| +0x2c | value | H | `gui_widget_ctor`, the slider key and mouse handlers, `gui_menu_set_component_float` | the slider and bar draws, `gui_menu_get_component_float`, `gui_widget_scrollbar_mouse`, `gui_widget_slider_int_draw`, `gui_widget_slider_int_key` | also the widget's boolean state |
 | +0x30 | text | H | `gui_widget_ctor`, the text setters | every text draw | - |
 | +0x34 | parent | H | `gui_widget_ctor` | `gui_widget_is_point_inside`, every draw | - |
 
@@ -585,7 +609,7 @@ parent's client origin.
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
 | +0x00 | base | H | `gui_widget_ctor`, `gui_widget_create_from_design` | `gui_widget_text_buffered_draw` | own functions use `+0x20` read, `+0x24` read |
-| +0x38 | text | H | `gui_widget_text_buffered_set_text` | `gui_widget_text_buffered_draw` (by address, `hud_text_draw_multiline`), `gui_widget_text_buffered_set_text` | - |
+| +0x38 | text | H | `gui_widget_text_buffered_set_text`, `gui_widget_create_from_design` | `gui_widget_text_buffered_draw` (by address, `hud_text_draw_multiline`), `gui_widget_text_buffered_set_text` | - |
 
 `'ntxt'`
 
@@ -762,7 +786,7 @@ parent's client origin.
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
 | +0x00 | base | H | `gui_widget_ctor`, `gui_widget_create_from_design` | `gui_widget_item_buffered_draw` | own functions use `+0x20` read |
-| +0x38 | text | H | `gui_widget_text_buffered_set_text` | `gui_widget_item_buffered_draw` (by address, `hud_text_draw_line`), `gui_widget_text_buffered_set_text` | - |
+| +0x38 | text | H | `gui_widget_text_buffered_set_text`, `gui_widget_create_from_design` | `gui_widget_item_buffered_draw` (by address, `hud_text_draw_line`), `gui_widget_text_buffered_set_text` | - |
 
 `'edtl'`
 
@@ -853,7 +877,7 @@ parent's client origin.
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
 | +0x00 | base | H | `gui_widget_ctor`, `gui_widget_create_from_design` | `gui_widget_slider_num_draw` | own functions use `+0x2c` written and read |
-| +0x38 | value_text | H | `gui_widget_slider_num_draw` (by address, `crt_sprintf`) | `gui_widget_slider_num_draw` | - |
+| +0x38 | value_text | H | `gui_widget_slider_num_draw` (by address, `crt_sprintf`), `gui_widget_create_from_design` | `gui_widget_slider_num_draw` | - |
 | +0x58 | shown_value | H | `gui_widget_create_from_design`, `gui_widget_slider_num_draw` | `gui_widget_slider_num_draw` | - |
 
 `'sbig'`
@@ -917,6 +941,20 @@ parent's client origin.
 | +0x38 | text | H | `gui_widget_edit_ip_ctor`, `gui_widget_edit_ip_key` | `gui_widget_edit_ip_ctor`, `gui_widget_edit_ip_draw` | - |
 | +0x58 | unused_58 | U | - | - | no access; no reader (class census) |
 | +0x5c | cursor | H | `gui_widget_edit_ip_ctor`, `gui_widget_edit_ip_key` | `gui_widget_edit_ip_draw`, `gui_widget_edit_ip_key` | - |
+
+### 2c. `GM_DesignStruct`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | id | H | `gui_screen_design_table_load` (the file read), `gui_menu_build_components_from_design`, `gui_combo_dropdown_screen_ctor` | `gui_menu_build_components_from_design`, `gui_widget_ctor`, `gui_combo_dropdown_screen_ctor` | the builder adds the `'base'` id; it reads a `'gate'` record's id as the mask |
+| +0x04 | tag | H | `gui_screen_design_table_load` (the file read; `'stop'` into the first record when the file is missing), `gui_combo_dropdown_screen_ctor` | `gui_menu_build_components_from_design`, `gui_widget_create_from_design` | the builder's design walk and `'base'` / `'gate'` / `'vers'` tests; the factory's class switch |
+| +0x08 | x | H | `gui_screen_design_table_load` (the file read), `gui_menu_build_components_from_design`, `gui_combo_dropdown_screen_ctor` | `gui_menu_build_components_from_design`, `gui_widget_ctor` | the builder adds the `'base'` x offset |
+| +0x0c | y | H | `gui_screen_design_table_load` (the file read), `gui_menu_build_components_from_design`, `gui_combo_dropdown_screen_ctor` | `gui_menu_build_components_from_design`, `gui_widget_ctor` | the builder adds the `'base'` y offset |
+| +0x10 | width | H | `gui_screen_design_table_load` (the file read), `gui_combo_dropdown_screen_ctor` | `gui_widget_ctor` | - |
+| +0x14 | height | H | `gui_screen_design_table_load` (the file read), `gui_combo_dropdown_screen_ctor` | `gui_widget_ctor` | - |
+| +0x18 | text_id | H | `gui_screen_design_table_load` (the file read), `gui_combo_dropdown_screen_ctor` | `gui_widget_ctor` | - |
+| +0x1c | flags | H | `gui_screen_design_table_load` (the file read) | `gui_widget_ctor` | - |
+| +0x20 | color | H | `gui_screen_design_table_load` (the file read) | `gui_widget_ctor` | - |
 
 ## 3. Method family
 
@@ -1058,7 +1096,7 @@ gives the causes, §8e the classes with no counterpart, as groups rather than ro
 | 0x00574560 | `gui_widget_save_slot_set_text` | - | - | - | `'load'` 8; `'load'` slot 8: forward to the thumbnail interface |
 | 0x005746b0 | `gui_widget_net_player_draw` | `Draw__12GM_NetPlayerFUi` | 0x002ca150 | CONFIRMED | `'netp'` 2; `'netp'` draw: the four-column multiplayer row |
 | 0x005749f0 | `gui_widget_net_player_is_point_inside` | - | - | - | `'netp'` 4; `'netp'` slot 4: row test plus a column flag |
-| 0x00574a40 | `stub_noop_cdecl_00574a40` | - | - | - | the no-op in slot 3 of `'netp'` and `'load'` and slot 1 of `'view'`; shared with other classes |
+| 0x00574a40 | `stub_noop_args0_00574a40` | - | - | - | the no-op in slot 3 of `'netp'` and `'load'` and slot 1 of `'view'`; shared with other classes |
 | 0x00574a50 | `gui_widget_key_activate` | `Key__9GM_ButtonFUiUi` | 0x002c8f40 | CONFIRMED | `'item'` 5, `'butt'` 5, `'butl'` 5, `'netp'` 5, `'trib'` 5, `'butr'` 5, `'rari'` 5, `'memi'` 5, `'butw'` 5, `'butu'` 5, `'load'` 5; the shared slot-5 handler: ENTER or SPACE activates |
 | 0x00574a70 | `gui_widget_click_activate` | - | - | - | `'item'` 6, `'butt'` 6, `'butl'` 6, `'netp'` 6, `'butr'` 6, `'rari'` 6, `'butw'` 6, `'butu'` 6, `'load'` 6; the shared slot-6 handler: a left click activates |
 | 0x00574a90 | `gui_widget_net_player_set_row` | - | - | - | `'netp'`: stores the status bits, the two names, the remove flag and the user pointer |
@@ -1122,7 +1160,7 @@ Read each slot from the vtable in `.rdata`, never from the order of functions in
 | 2 | `+0x08` | **Draw** | every class overrides it (`'winc'` deliberately with a no-op) |
 | 3 | `+0x0c` | **ForceUpdate** — recompute derived text/geometry | no-op; reached from `gui_menu_force_update_component` |
 | 4 | `+0x10` | **IsOverActive(x, y)** | `gui_widget_is_point_inside` in **52 of 53** — `'netp'` overrides it (§5a) |
-| 5 | `+0x14` | **Key(scancode, ch)** → the widget id when activated, else 0 | a stub returning 0 |
+| 5 | `+0x14` | **Key(ch, scancode)** → the widget id when activated, else 0 | a stub returning 0 |
 | 6 | `+0x18` | **mouse(x, y, buttons, …)** — five arguments | a stub returning 0 |
 | 7 | `+0x1c` | **Tick(dt)** — per-frame animation ¹ | a no-op |
 | 8 | `+0x20` | SetText | a no-op |
@@ -1164,7 +1202,7 @@ taking a pointer.
 ### 5c. Slot assignments that address order does not show
 
 * `gui_widget_save_slot_set_text` sits in **slot 8**, not slot 3 — `'load'` slot 3 is
-  `stub_noop_cdecl_00574a40`, so that class has no `ForceUpdate` at all. It asks the text
+  `stub_noop_args0_00574a40`, so that class has no `ForceUpdate` at all. It asks the text
   database for textdb `0xae`, `0xaf` and `0xb0` and drops all three results before tail-jumping
   to the thumbnail interface. The lookup is a pure binary search with no side effect; `0xaf` is
   formatted by `gui_load_game_tick`, and `0xae` and `0xb0` are referenced nowhere else in the
@@ -1367,8 +1405,7 @@ under different tags (`trib`/`tria`, `ednu`/`edin`, `swnd`/`wins`, `scrl`/`slid`
 
 ¹ An entire PS2 class whose only body is "reset the clip".
 
-Each of the first three is marked with a `// PS2-INLINED HERE:` comment at the fold site in
-the annotated decomp.
+Each of the first three is folded into its caller on the PC.
 
 ### 8e. Classes with no counterpart
 

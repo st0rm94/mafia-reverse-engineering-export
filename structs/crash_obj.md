@@ -1,6 +1,6 @@
 # `C_crash_obj` — the breakable scene prop
 
-**Created** 2026-08-13 00:24 +0200 · **Modified** 2026-10-28 23:29 +0100
+**Created** 2026-08-13 00:24 +0200 · **Modified** 2026-12-25 19:42 +0100
 
 A static scene model that comes apart when something hits it: crates, fences, market stalls,
 plaster, glass. Each broken piece is a `C_crash_obj`, a `C_PhThing` that falls and rolls on the
@@ -32,8 +32,8 @@ typedef struct C_crash_obj {                // 0x3e4 bytes; PC offsets
     /* +0x3b8 */ float     mass_scale;      // [H] divides the spawn impulse; 10.0 by default
     /* +0x3bc */ uint8_t   generation;      // [H] +1 per break; formats the `_<n>.i3d` suffix
     /* +0x3c0 */ char     *model_name;      // [H] owned copy; freed by crash_obj_game_done
-    /* +0x3c4 */ S_vector  hit_point;       // [H] last contact point
-    /* +0x3d0 */ S_vector  hit_dir;         // [H] last contact direction
+    /* +0x3c4 */ S_vector  hit_impulse;     // [H] the break-up line's direction and the pieces' impulse (§2)
+    /* +0x3d0 */ S_vector  hit_ray_origin;  // [H] the break-up line's origin (§2)
     /* +0x3dc */ float     hit_magnitude;   // [H] last impact strength
     /* +0x3e0 */ uint8_t   particle_id;     // [H] the `L<i>` tag; the 0x80 arm of the break
     /* +0x3e1 */ uint8_t   material_id;     // [H] the `N<i>` tag; returned by GetMaterialID
@@ -53,18 +53,29 @@ the fields of the piece they create or cull, not of a `this`.
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x000 | base | H | `crash_obj_ctor` (through `physical_object_ctor`; kind `+0x10` = `0x1a`), `crash_obj_init` (C_PhThing `+0x308`, `+0x338` from the tag) | the `C_PhThing` methods of `structs/physical_object.md`; `physical_object_update` (`+0x308`, `+0x338`) | the inherited band; `+0x308` = −1 means no impact sound |
+| +0x000 | base | H | `crash_obj_ctor` (through `physical_object_ctor`; kind `+0x10` = `0x1a`), `crash_obj_init` (C_PhThing `+0x308`, `+0x338` from the tag) | the `C_PhThing` methods of `structs/physical_object.md`; `physical_object_update` (`+0x308`, `+0x338`), `crash_obj_create_actor`, `crash_obj_create_crash_actors` | the inherited band; `+0x308` = −1 means no impact sound |
 | +0x3b0 | flags | H | `crash_obj_init`, `crash_obj_destroy_outermost` (bit `0x8000`) | `crash_obj_init`, `crash_obj_ai`, `crash_obj_on_collision`, `crash_obj_hit`, `crash_obj_set_model_file_name`, `crash_obj_destroy_outermost` | bit `0x01` = has health; `0x8000` = destroy me (§6) |
 | +0x3b4 | health | H | `crash_obj_init`, `crash_obj_on_collision`, `crash_obj_hit`, `crash_obj_create_actor` (−2.0 on a new piece) | `crash_obj_ai`, `crash_obj_on_collision`, `crash_obj_hit`, `crash_obj_create_actor` | goes negative → the break-up ladder fires (§6) |
 | +0x3b8 | mass_scale | H | `crash_obj_ctor` (= 10.0), `crash_obj_init` | `crash_obj_create_actor` | `1/mass_scale` scales the spawn impulse |
 | +0x3bc | generation | H | `crash_obj_ctor` (= 0), `crash_obj_create_actor`, `crash_obj_ai` | `crash_obj_ai` | the `_<n>.i3d` suffix counter |
 | +0x3c0 | model_name | H | `crash_obj_ctor` (= 0), `crash_obj_set_model_file_name`, `crash_obj_game_done` | `crash_obj_ai`, `crash_obj_set_model_file_name`, `crash_obj_game_done` | only stored when bit `0x40` is set |
-| +0x3c4 | hit_point | H | `crash_obj_ctor` (= 0), `crash_obj_on_collision`, `crash_obj_hit` | `crash_obj_ai` | `crash_obj_ai` passes its address on to the next generation |
-| +0x3d0 | hit_dir | H | `crash_obj_ctor` (= 0), `crash_obj_on_collision`, `crash_obj_hit` | `crash_obj_ai` | the negated contact normal; `crash_obj_ai` passes its address on |
+| +0x3c4 | hit_impulse | H | `crash_obj_ctor` (= 0), `crash_obj_on_collision`, `crash_obj_hit` | `crash_obj_ai` | the third vector of `crash_obj_create_crash_actors` ¹ |
+| +0x3d0 | hit_ray_origin | H | `crash_obj_ctor` (= 0), `crash_obj_on_collision`, `crash_obj_hit` | `crash_obj_ai` | the second vector of `crash_obj_create_crash_actors` ¹ |
 | +0x3dc | hit_magnitude | H | `crash_obj_ctor` (= 0), `crash_obj_on_collision`, `crash_obj_hit` | `crash_obj_ai` | - |
 | +0x3e0 | particle_id | H | `crash_obj_ctor` (= 0), `crash_obj_init` | `crash_obj_ai` | passed to `particle_manager_create_particle` |
 | +0x3e1 | material_id | H | `crash_obj_ctor` (= 0), `crash_obj_init` | `crash_obj_get_material_id` | vtable slot 32 |
 | +0x3e2 | solver_enabled | H | `crash_obj_init`, `crash_obj_create_actor` (AND with the caller's flag) | `crash_obj_on_collision`, `crash_obj_hit`, `crash_obj_create_actor` | the `Z` tag clears it |
+
+¹ The names follow the reader. `crash_obj_ai` hands both to `crash_obj_create_crash_actors` for the
+next generation: `hit_ray_origin` as its second vector, the origin of the scene line test, and
+`hit_impulse` as its third, the line's direction and the impulse `crash_obj_create_actor` gives every
+piece. `crash_obj_hit` stores the Hit's first vector in `hit_impulse` and the second minus the first
+in `hit_ray_origin`, whatever the hit type: a shot passes its direction and the impact point, so the
+line starts one direction length before the impact point and runs through it; an explosion passes
+its centre as both, so `hit_impulse` holds the centre and `hit_ray_origin` zero.
+`crash_obj_on_collision` stores its `normal` argument in `hit_impulse` (its length is the impact
+strength, `hit_magnitude`) and the negated vector in `hit_ray_origin`. What each hit type passes is
+listed in `structs/net_event_msg.md` §2h.
 
 ## 3. Method family
 
@@ -116,7 +127,7 @@ scalar-deleting destructor has no PS2 twin.
 ¹ Ghidra names a thunk after its target: the Ghidra ids of the thunks in this section are
 `thunk_FUN_00461180`, `thunk_FUN_0044c120`, `thunk_FUN_004bf260` and `thunk_FUN_004c6480`.
 
-Slots 35–37 hold `stub_ret0_cdecl_00477700` and `stub_noop_args4_004776f0`, shared stubs of the
+Slots 35–37 hold `stub_ret0_args0_00477700` and `stub_noop_args4_004776f0`, shared stubs of the
 `C_actor` family that answer no `C_crash_obj` method (§3d).
 
 ### 3d. Free helpers
@@ -124,7 +135,7 @@ Slots 35–37 hold `stub_ret0_cdecl_00477700` and `stub_noop_args4_004776f0`, sh
 | PC VA | PC name | PS2 twin | PS2 VA | Status | Role |
 |---|---|---|---|---|---|
 | 0x004776f0 | `stub_noop_args4_004776f0` | - | - | - | the shared one-argument no-op of the `C_actor` family (225 datarefs), emitted at the head of this unit; slots 36 and 37 here (`structs/actor.md`) |
-| 0x00477700 | `stub_ret0_cdecl_00477700` | - | - | - | the shared `return 0` of the `C_actor` family, emitted here; slot 35 here |
+| 0x00477700 | `stub_ret0_args0_00477700` | - | - | - | the shared `return 0` of the `C_actor` family, emitted here; slot 35 here |
 | 0x00477720 | `thunk_crash_obj_disable_frame_colls` | - | - | - | a 5-byte `jmp` to the function below, the alias MSVC kept when it folded the two PS2 symbols into one body (§8); its one caller is `crash_obj_create_from_model` |
 | 0x00477730 | `crash_obj_disable_frame_colls` | `ModelColiisionsOFF__FP9I3D_frame` | 0x00147e10 | STRUCTURAL | disables every collision volume under a frame, recursively; also `CollsOff__25S_hlp$1948C_crash_obj_cppFP9I3D_frame` (`0x00148000`), a 2 → 1 fold (§8) |
 | 0x004777d0 | `crash_obj_create_crash_actors` | `CreateCrashActors__FP9I3D_frameR8S_vectorR8S_vectorfPcbUcibb` | 0x001485c0 | CONFIRMED | one `C_crash_obj` per child frame of the (replacement) model, each handed an impulse; callers `crash_obj_create_from_model`, `crash_obj_ai` (the next generation), `game_destroy_control_signal` |
@@ -244,7 +255,7 @@ active camera.
 ## 9. Related
 
 - `structs/physical_object.md` — `C_PhThing`, the base.
-- `structs/entity_kind.md` — the kind enum (`0x1a`).
+- `basic/artifacts/actor_kind.md` — the kind enum (`0x1a`).
 - `structs/detector.md` — the next unit, which holds `crash_obj_get_material_id`.
 - `structs/debris.md`, `structs/glass_shatter.md` — the break effects.
 - `structs/clock.md` — the previous unit, and the other user of the shared slot stubs.

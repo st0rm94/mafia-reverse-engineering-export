@@ -1,6 +1,6 @@
 # The racing classes — `C_racing` and the objects it owns
 
-**Created** 2026-08-16 07:38 +0200 · **Modified** 2026-11-09 15:36 +0100
+**Created** 2026-08-16 07:38 +0200 · **Modified** 2026-12-25 17:48 +0100
 
 One translation unit holds **six classes** plus the free comparators; all six are **non-polymorphic on both builds** (`__vt__` count 0
 for every one). A second unit holds the optimal-line segments (§12). Subsystem write-up, with what shipped, what was cut, the file
@@ -59,8 +59,8 @@ typedef struct C_racing {  // the singleton, g_racing at 0x006f958c
     /* +0x38 */ C_championship * current_championship; // [H] written by racing_set_current_champ
     /* +0x3c */ uint32_t difficulty; // [H] 0 to 4, copied from the championship's +0xd0
     /* +0x40 */ C_opponent player_entrant; // [H] the player's entrant, embedded (§1b)
-    /* +0x1d8 */ C_opponent * entrants[20]; // [H] the AI entrants; see the array note below
-    /* +0x228 */ C_opponent * racers[20]; // [H] the live racers, in standings order
+    /* +0x1d8 */ C_opponent * entrants[20];   // [H] the AI entrants; see the array note below
+    /* +0x228 */ C_opponent * racers[20];   // [H] the live racers, in standings order
     /* +0x278 */ uint32_t unread_278; // [U] racing_ctor stores 0; no reader (.text scan)
     /* +0x27c */ uint32_t total_laps; // [H] the race's total lap count; ctor 3
     /* +0x280 */ uint32_t saved_total_laps; // [H] total_laps saved by race_menu_run, restored by racing_end_race
@@ -83,12 +83,12 @@ typedef struct C_racing {  // the singleton, g_racing at 0x006f958c
     /* +0x2b8 */ uint32_t race_camera_racer; // [H] racing_set_race_camera_index clamps into it
     /* +0x2bc */ uint32_t race_camera_timer; // [H] the cycle timer
     /* +0x2c0 */ uint32_t race_camera_dwell; // [H] 10000 ms for a running racer, 1000 ms for a retired one
-    /* +0x2c4 */ S_segment_bank segment_banks[7]; // [H] stride 0x10; one per car performance class (§12a)
+    /* +0x2c4 */ S_segment_bank segment_banks[7]; // [H] one per car performance class (§1j, §12a)
     /* +0x334 */ C_racing_optimal_segment segment_scratch; // [H] the record being recorded (§1i)
     /* +0x3dc */ uint32_t segment_index; // [H] the recorder's current segment
     /* +0x3e0 */ uint32_t point_cursor; // [H] the recorder's point write cursor
     /* +0x3e4 */ S_vector last_sample_pos; // [H] the last sampled car position
-    /* +0x3f0 */ void * winners_actors[6]; // [H] the winners' scene actors
+    /* +0x3f0 */ C_actor *winners_actors[6]; // [H] the winners' scene actors
     /* +0x408 */ I3D_model * winners_models[6]; // [H] their models
     /* +0x420 */ uint32_t power_accum_ms; // [H] driver-power update accumulator
     /* +0x424 */ uint32_t power_period_ms; // [H] ctor 200; 1000 once a race runs
@@ -99,7 +99,7 @@ typedef struct C_racing {  // the singleton, g_racing at 0x006f958c
 
 ```c
 typedef struct C_opponent {  // 0x198 bytes
-    /* +0x00 */ char name[0x20]; // [H] the driver's display name; opponent_ctor copies Tommy Angelo
+    /* +0x00 */ char name[32];   // [H] the driver's display name; opponent_ctor copies Tommy Angelo
     /* +0x20 */ uint32_t driver_model; // [H] ctor default 0x3a; racing_add_racer_for_player copies S_net_peer.driver_model here
     /* +0x24 */ int32_t entrant_id; // [H] -1 unassigned; indexes the opponent name and model roster
     /* +0x28 */ C_car * car; // [H] the racer's car
@@ -115,8 +115,8 @@ typedef struct C_opponent {  // 0x198 bytes
     /* +0x47 */ uint8_t rebuild_path; // [H] set => opponent_tick_overtake rebuilds the driver path, then clears it
     /* +0x48 */ C_driver * driver; // [H] opponent_tick deletes it when the car dies
     /* +0x4c */ float zone_t; // [H] 0 at the previous gate's line, 1 at the current gate's
-    /* +0x50 */ void * session_player; // [H] a human player's session record; PC only
-    /* +0x54 */ void * session_ai_slot; // [H] an AI opponent slot; PC only
+    /* +0x50 */ S_net_peer * session_player; // [H] a human player's session record; PC only
+    /* +0x54 */ S_net_ai_slot * session_ai_slot; // [H] an AI opponent slot; PC only
     /* +0x58 */ int32_t unread_58; // [U] the ctors and opponent_game_init store -1; no reader (class census)
     /* +0x5c */ C_racing_gate * current_gate; // [H] the gate the racer is heading for
     /* +0x60 */ uint8_t is_player; // [H] 1 on the player's entrant: opponent_game_init builds a C_player
@@ -127,7 +127,7 @@ typedef struct C_opponent {  // 0x198 bytes
     /* +0x74 */ C_best_time * new_race_record; // [H] the record this racer added to the best-race table
     /* +0x78 */ uint32_t best_lap_ms; // [H] the racer's own best lap
     /* +0x7c */ uint32_t lap_time; // [H] current lap or finish time; zeroed by opponent_set_death
-    /* +0x80 */ uint32_t retired; // [H] both comparators sort on it
+    /* +0x80 */ uint8_t retired; // [H] both comparators sort on it
     /* +0x84 */ uint32_t stuck_ms; // [H] accumulated while car_is_usable(2) is false
     /* +0x88 */ uint32_t recover_timer; // [H] both constructors seed 0
     /* +0x8c */ uint32_t recover_period; // [H] 200, then 1000
@@ -151,8 +151,8 @@ typedef struct C_opponent {  // 0x198 bytes
 
 ```c
 typedef struct C_circuit {  // 0xdc bytes, one per record of tables/circuits.def
-    /* +0x00 */ char name[0x20]; // [H] the display name
-    /* +0x20 */ char mission_name[0x20]; // [H] the mission folder: mission_open, the mirror scene, tree.klz
+    /* +0x00 */ char name[32];   // [H] the display name
+    /* +0x20 */ char mission_name[32];   // [H] the mission folder: mission_open, the mirror scene, tree.klz
     /* +0x40 */ uint8_t gates_alloc; // [H] allocator byte of the gate vector
     /* +0x44 */ C_racing_gate ** gates_begin; // [H] element 0 is the start and finish line
     /* +0x48 */ C_racing_gate ** gates_end; // [H] one past the last gate
@@ -163,7 +163,7 @@ typedef struct C_circuit {  // 0xdc bytes, one per record of tables/circuits.def
     /* +0x5c */ C_best_time ** best_times_end; // [H] one past the last record
     /* +0x60 */ C_best_time ** best_times_cap; // [H] end of the vector's storage
     /* +0x64 */ uint32_t unused_64; // [U] no access; no reader (class census)
-    /* +0x68 */ uint32_t lap_count; // [H] from record +0x40 of circuits.def
+    /* +0x68 */ uint32_t default_opponent_count; // [H] opponents of a race without a set number; record +0x40 of circuits.def
     /* +0x6c */ uint32_t class_time_min[7]; // [H] qualifying time per car class, MIN
     /* +0x8c */ uint32_t class_time_max[7]; // [H] qualifying time per car class, MAX
     /* +0xac */ uint8_t left_line_alloc; // [H] allocator byte of the left racing line
@@ -175,9 +175,9 @@ typedef struct C_circuit {  // 0xdc bytes, one per record of tables/circuits.def
     /* +0xc4 */ C_web_node ** right_line_end; // [H] one past the last node
     /* +0xc8 */ C_web_node ** right_line_cap; // [H] end of the vector's storage
     /* +0xcc */ uint8_t race_cams_alloc; // [H] allocator byte of the race-camera vector
-    /* +0xd0 */ race_cam ** race_cams_begin; // [H] the camera nodes
-    /* +0xd4 */ race_cam ** race_cams_end; // [H] one past the last camera
-    /* +0xd8 */ race_cam ** race_cams_cap; // [H] end of the vector's storage
+    /* +0xd0 */ S_race_cam ** race_cams_begin; // [H] the camera nodes
+    /* +0xd4 */ S_race_cam ** race_cams_end; // [H] one past the last camera
+    /* +0xd8 */ S_race_cam ** race_cams_cap; // [H] end of the vector's storage
 } C_circuit;
 ```
 
@@ -201,7 +201,7 @@ typedef struct C_racing_gate {  // 0x2c bytes, linked into a ring
 
 ```c
 typedef struct C_championship {  // 0xe0 bytes, one per record of tables/championship.def
-    /* +0x00 */ S_standing standings[21]; // [H] {C_opponent *, points}, stride 8
+    /* +0x00 */ S_standing standings[21];   // [H] {C_opponent *, points}, stride 8
     /* +0xa8 */ uint32_t index; // [H] the constructor's argument; no reader (class census)
     /* +0xac */ uint8_t rounds_alloc; // [H] allocator byte of the round vector
     /* +0xb0 */ C_champ_circuit ** rounds_begin; // [H] the rounds
@@ -226,7 +226,7 @@ typedef struct C_champ_circuit {  // 0x74 bytes, one per round
     /* +0x00 */ C_circuit * circuit; // [H] the track; not owned, the circuits live in C_racing's vector
     /* +0x04 */ uint8_t positions_valid; // [H] the positions-valid flag
     /* +0x08 */ uint32_t lock_state; // [H] ctor 2; champ_circuit_set_lock_state mirrors it into the C_circuit
-    /* +0x0c */ uint32_t final_positions[21]; // [H] the final positions
+    /* +0x0c */ uint32_t final_positions[21];   // [H] the final positions
     /* +0x60 */ uint32_t lap_count; // [H] the round's lap count; ctor 3
     /* +0x64 */ uint8_t best_races_alloc; // [H] allocator byte of the best-race table
     /* +0x68 */ void ** best_races_begin; // [H] the best-race table, cap 10
@@ -239,20 +239,20 @@ typedef struct C_champ_circuit {  // 0x74 bytes, one per round
 
 ```c
 typedef struct C_best_time {  // 0x28 bytes
-    /* +0x00 */ char     name[0x20];      // [H] the holder; default mafia test driver
+    /* +0x00 */ char     name[32];        // [H] the holder; default mafia test driver
     /* +0x20 */ uint32_t time;            // [H] the lap time
     /* +0x24 */ uint32_t car_id;          // [H] the car
 } C_best_time;
 ```
 
-### 1h. `race_cam`
+### 1h. `S_race_cam`
 
 ```c
-typedef struct race_cam {  // 12 bytes
+typedef struct S_race_cam {  // 12 bytes
     /* +0x00 */ C_web_node *node;         // [H] the camera node
     /* +0x04 */ C_racing_gate *gate_a;    // [H] the first of its two gates
     /* +0x08 */ C_racing_gate *gate_b;    // [H] the second of its two gates
-} race_cam;
+} S_race_cam;
 ```
 
 ### 1i. `C_racing_optimal_segment`
@@ -260,10 +260,36 @@ typedef struct race_cam {  // 12 bytes
 ```c
 typedef struct C_racing_optimal_segment {  // 0xa8 bytes
     /* +0x00 */ S_vector pts[10];         // [H] gate-crossing points along the racing line
-    /* +0x78 */ float    speed[10];       // [H] the car's speed at each point; seeded 1000.0
+    /* +0x78 */ float   speed[10];        // [H] the car's speed at each point; seeded 1000.0
     /* +0xa0 */ uint32_t count;           // [H] points actually recorded
     /* +0xa4 */ int32_t  time_ms;         // [H] elapsed ms for this stretch; -1 never recorded
 } C_racing_optimal_segment;
+```
+
+### 1j. `S_segment_bank` — one bank of optimal segments, 0x10 bytes
+
+A `std::vector<C_racing_optimal_segment *>`: `racing_ctor` builds the seven banks with
+`crt_ehvec_ctor(gif_vector_ctor)`, `racing_create_segments` / `racing_load_segments` append records,
+`racing_clear_segments` deletes them.
+
+```c
+typedef struct S_segment_bank {              // 0x10 bytes; C_racing + 0x2c4, seven of them
+    /* +0x00 */ uint8_t alloc;               // [H] the empty allocator
+    /* +0x04 */ C_racing_optimal_segment **begin; // [H] first record pointer
+    /* +0x08 */ C_racing_optimal_segment **end;   // [H] one past the last
+    /* +0x0c */ C_racing_optimal_segment **cap;   // [H] end of the storage
+} S_segment_bank;
+```
+
+### 1k. `S_standing` — one line of the championship table
+
+`C_championship.standings` holds one per entrant; `racing_fill_champ_results` sorts them by points.
+
+```c
+typedef struct S_standing {              // 0x8 bytes
+    /* +0x00 */ C_opponent *opponent;           // [H] the entrant, 0 = empty line
+    /* +0x04 */ int32_t points;                 // [H] points so far
+} S_standing;
 ```
 
 ## 2. Field evidence
@@ -294,8 +320,8 @@ Offsets of an embedded record are in the record's own table. The cells come from
 | +0x38 | current_championship | H | `racing_ctor`, `racing_set_current_champ` | `racing_can_run_race`, `racing_end_race`, `racing_fill_champ_results`, `racing_get_current_champ_id`, `racing_is_last_champ_circuit`, `racing_set_current_champ` | written by `racing_set_current_champ`; read by `racing_fill_champ_results` and `race_compare_champ_points` |
 | +0x3c | difficulty | H | `racing_ctor`, `racing_set_current_champ` | `racing_get_difficulty_scale`, `racing_get_power_coeff_by_difficulty` | the switch selector in `racing_get_power_coeff_by_difficulty`; copied from championship `+0xd0` |
 | +0x40 | player_entrant | H | `racing_ctor` (by address, `opponent_ctor`), `racing_bind_local_player_racer`, `racing_end_race`, `racing_init_racers`, `racing_load_replay_setup`, `racing_set_current_champ`, `racing_set_current_champ_circuit`, `racing_set_current_circuit`, `racing_set_player_racer_model`, `racing_tick` | `racing_bind_local_player_racer`, `racing_ctor`, `racing_do_gates`, `racing_dtor`, `racing_end_race`, `racing_fill_champ_results`, `racing_game_done`, `racing_init_racers`, `racing_test_best_lap`, `racing_tick`, `racing_update_driver_power_coeff` | `racing_tick` ticks it alone in race mode 2; `racing_fill_champ_results` appends it as the last result row; `racing_update_driver_power_coeff` measures every AI racer's distance from it |
-| +0x1d8 | entrants[20] | H | `racing_ctor` (0), `racing_add_opponent`, `racing_add_opponents`, `racing_add_racer_for_ai_slot`, `racing_add_racer_for_player`, `racing_clear_opponents`, `racing_generate_opponents`, `racing_load_replay_setup`, `racing_remove_opponent_at` | `racing_clear_opponents`, `racing_fill_champ_results`, `racing_fill_opponent_name_and_model`, `racing_find_opponent_by_ai_slot`, `racing_find_opponent_by_player`, `racing_game_done`, `racing_generate_qualification`, `racing_load_replay_setup`, `racing_remove_racer_for_ai_slot`, `racing_remove_racer_for_player`, `racing_save_replay_setup`, `racing_set_current_champ_circuit`, `racing_set_player_racer_model` | `racing_generate_qualification` walks it |
-| +0x228 | racers[20] | H | `racing_ctor` (0), `racing_generate_qualification`, `racing_init_racers`, `racing_remove_opponent_at`; the reorders `opponent_set_death`, `racing_end_race`, `racing_place_cars`, `racing_tick` (by address, `crt_qsort`) | `racing_activate_racers`, `racing_ctor`, `racing_end_race`, `racing_fake_final_positions`, `racing_get_racer_array_ptr`, `racing_init_racers`, `racing_place_cars`, `racing_remove_opponent_at`, `racing_tick`, `racing_update_driver_power_coeff` | `racing_tick` and `opponent_set_death` walk it; the accessor is `racing_get_racer_array_ptr` (`0x005c8270`) |
+| +0x1d8 | entrants[20] | H | `racing_ctor` (0), `racing_add_opponent`, `racing_add_opponents`, `racing_add_racer_for_ai_slot`, `racing_add_racer_for_player`, `racing_clear_opponents`, `racing_generate_opponents`, `racing_load_replay_setup`, `racing_remove_opponent_at` | `racing_clear_opponents`, `racing_fill_champ_results`, `racing_fill_opponent_name_and_model`, `racing_find_opponent_by_ai_slot`, `racing_find_opponent_by_player`, `racing_game_done`, `racing_generate_qualification`, `racing_load_replay_setup`, `racing_remove_racer_for_ai_slot`, `racing_remove_racer_for_player`, `racing_save_replay_setup`, `racing_set_current_champ_circuit`, `racing_set_player_racer_model`, `champ_circuit_final_positions_set`, `net_session_handle_event_msg` | `racing_generate_qualification` walks it |
+| +0x228 | racers[20] | H | `racing_ctor` (0), `racing_generate_qualification`, `racing_init_racers`, `racing_remove_opponent_at`; the reorders `opponent_set_death`, `racing_end_race`, `racing_place_cars`, `racing_tick` (by address, `crt_qsort`) | `racing_activate_racers`, `racing_ctor`, `racing_end_race`, `racing_fake_final_positions`, `racing_get_racer_array_ptr`, `racing_init_racers`, `racing_place_cars`, `racing_remove_opponent_at`, `racing_tick`, `racing_update_driver_power_coeff`, `gui_race_champ_results_ctor`, `gui_race_results_ctor` | `racing_tick` and `opponent_set_death` walk it; the accessor is `racing_get_racer_array_ptr` (`0x005c8270`) |
 | +0x278 | unread_278 | U | `racing_ctor` | - | stores 0; no reader (`.text scan`: of the 10 accesses at displacement `+0x278`, the only `C_racing` one is this store) |
 | +0x27c | total_laps | H | `racing_ctor`, `racing_end_race`, `racing_load_replay_setup`, `racing_set_current_champ_circuit` | `racing_activate_racers`, `racing_do_gates`, `racing_save_replay_setup`, `racing_test_best_lap` | `racing_do_gates` pushes it to the HUD with the current lap |
 | +0x280 | saved_total_laps | H | `race_menu_run`, `racing_ctor` | `racing_end_race` | ctor 3; `race_menu_run` saves `total_laps` before forcing 99 or 1; `racing_end_race` restores it |
@@ -318,7 +344,7 @@ Offsets of an embedded record are in the record's own table. The cells come from
 | +0x2b8 | race_camera_racer | H | `racing_set_race_camera_index` | `racing_set_race_camera_index` | `racing_set_race_camera_index` clamps into it. Not a lap count |
 | +0x2bc | race_camera_timer | H | `race_game_loop`, `racing_ctor`, `racing_game_init`, `racing_set_race_camera_index`, `racing_tick` | `racing_tick` | 10000 ms for a running racer, 1000 ms for a retired one |
 | +0x2c0 | race_camera_dwell | H | `race_game_loop`, `racing_ctor`, `racing_game_init`, `racing_set_race_camera_index` | `racing_tick` | - |
-| +0x2c4 | segment_banks[7] | H | `racing_ctor` (by address, `crt_ehvec_ctor`), `racing_clear_segments`, `racing_create_segments`, `racing_game_done`, `racing_load_segments` | `racing_clear_segments`, `racing_create_segments`, `racing_ctor`, `racing_dtor`, `racing_game_done` | `racing_ctor` builds them with `crt_ehvec_ctor(…, 0x10, 7, …)`; one bank per car performance class (§12a) |
+| +0x2c4 | segment_banks[7] | H | `racing_ctor` (by address, `crt_ehvec_ctor`), `racing_clear_segments`, `racing_create_segments`, `racing_game_done`, `racing_load_segments` | `racing_clear_segments`, `racing_create_segments`, `racing_ctor`, `racing_dtor`, `racing_game_done`, `racing_save_segments` | `racing_ctor` builds them with `crt_ehvec_ctor(…, 0x10, 7, …)`; one bank per car performance class (§12a) |
 | +0x334 | segment_scratch | H | `racing_ctor` (by address, `racing_optimal_segment_ctor`), `racing_finish_segment_and_advance`, `racing_game_init`, `racing_record_segment_points` | `racing_ctor`, `racing_finish_segment_and_advance`, `racing_game_init` | byte-proven by `lea ecx,[esi+0x334]` in `racing_ctor` calling `racing_optimal_segment_ctor` |
 | +0x3dc | segment_index | H | `racing_finish_segment_and_advance`, `racing_game_init` | `racing_finish_segment_and_advance`, `racing_record_segment_points` | `racing_record_segment_points` |
 | +0x3e0 | point_cursor | H | `racing_finish_segment_and_advance`, `racing_game_init`, `racing_record_segment_points` | `racing_record_segment_points` | - |
@@ -332,29 +358,29 @@ Offsets of an embedded record are in the record's own table. The cells come from
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x0 | name[0x20] | H | `opponent_ctor`, `opponent_ctor_with_id` | `opponent_get_race_points` | - |
-| +0x20 | driver_model | H | `opponent_ctor`, `opponent_ctor_with_id`, `racing_add_racer_for_player` | `opponent_game_init` | `0x3a` is that field's default (`net_session.md` §1d) |
-| +0x24 | entrant_id | H | `opponent_ctor`, `opponent_ctor_with_id` | `opponent_create_driver_path`, `opponent_game_init` | `opponent_ctor_with_id` stores it; indexes the opponent name/model roster |
-| +0x28 | car | H | `opponent_ctor`, `opponent_ctor_with_id`, `opponent_game_done`, `opponent_game_init` | `opponent_create_driver`, `opponent_create_driver_path`, `opponent_do_recover`, `opponent_end_overtake`, `opponent_game_init`, `opponent_overtake`, `opponent_recover`, `opponent_test_node_vs_cars`, `opponent_tick`, `opponent_tick_overtake`, `opponent_tick_recover` | `opponent_tick`, `opponent_game_init`, `opponent_create_driver` |
+| +0x0 | name[32] | H | `opponent_ctor`, `opponent_ctor_with_id` | `opponent_get_race_points` | - |
+| +0x20 | driver_model | H | `opponent_ctor`, `opponent_ctor_with_id`, `racing_add_racer_for_player` | `opponent_game_init`, `program_process_command` | `0x3a` is that field's default (`net_session.md` §1d) |
+| +0x24 | entrant_id | H | `opponent_ctor`, `opponent_ctor_with_id`, `net_session_handle_event_msg` | `opponent_create_driver_path`, `opponent_game_init`, `gui_race_champ_launch_on_close_child` | `opponent_ctor_with_id` stores it; indexes the opponent name/model roster |
+| +0x28 | car | H | `opponent_ctor`, `opponent_ctor_with_id`, `opponent_game_done`, `opponent_game_init` | `opponent_create_driver`, `opponent_create_driver_path`, `opponent_do_recover`, `opponent_end_overtake`, `opponent_game_init`, `opponent_overtake`, `opponent_recover`, `opponent_test_node_vs_cars`, `opponent_tick`, `opponent_tick_overtake`, `opponent_tick_recover`, `net_session_handle_event_msg`, `racing_activate_racers`, `racing_remove_opponent_at`, `racing_tick`, `racing_get_segment_bank_for_car` | `opponent_tick`, `opponent_game_init`, `opponent_create_driver` |
 | +0x2c | player | H | `opponent_ctor`, `opponent_ctor_with_id`, `opponent_game_done`, `opponent_game_init` | `opponent_play_death` | `opponent_game_init` stores it, `opponent_game_done` clears it |
 | +0x30 | car_model | H | `opponent_ctor`, `opponent_ctor_with_id`, `opponent_game_done`, `opponent_game_init` | `opponent_game_done`, `opponent_game_init` | both released by `opponent_game_done` |
 | +0x34 | driver_model_rig | H | `opponent_ctor`, `opponent_ctor_with_id`, `opponent_game_done`, `opponent_game_init` | `opponent_game_done` | - |
 | +0x38 | qualify_time | H | `opponent_ctor`, `opponent_ctor_with_id`, `racing_end_race`, `racing_generate_qualification`, `racing_init_racers` | `race_compare_qualification_time` | the ctors write 0; `racing_generate_qualification` writes it, `racing_init_racers` the grid index in the mission-6 race, `race_compare_qualification_time` reads it |
 | +0x3c | lap_start_ms | H | `opponent_ctor`, `opponent_ctor_with_id`, `opponent_game_init`, `racing_do_gates`, `racing_init_racers` | `racing_activate_racers`, `racing_do_gates`, `racing_test_best_lap`, `racing_tick` | `racing_init_racers` writes 0, `racing_do_gates` the race time at the line and reads it for the split; the lap time is now minus this; `racing_tick` and `racing_activate_racers` show the player's on the HUD through `C_racing +0x7c` |
 | +0x40 | unused_40 | U | - | - | no access; no reader (class census) |
-| +0x44 | place_settled | H | `opponent_ctor`, `opponent_ctor_with_id`, `opponent_finish`, `opponent_set_death` | `opponent_recover`, `opponent_set_death` | `opponent_set_death` |
+| +0x44 | place_settled | H | `opponent_ctor`, `opponent_ctor_with_id`, `opponent_finish`, `opponent_set_death`, `champ_circuit_final_positions_set`, `net_session_handle_event_msg` | `opponent_recover`, `opponent_set_death`, `champ_circuit_final_positions_set` | `opponent_set_death` |
 | +0x45 | start_crossing | H | `opponent_ctor`, `opponent_ctor_with_id`, `racing_do_gates`, `racing_init_racers` | `opponent_tick_overtake`, `race_compare_position`, `racing_do_gates` | set by both constructors and `racing_init_racers`; `racing_do_gates` clears it when gate 2 becomes current and on a backward finish crossing; `race_compare_position` ranks a racer heading for the finish gate with it clear ahead of one with it set |
 | +0x46 | timed_lap | H | `opponent_ctor`, `opponent_ctor_with_id`, `opponent_game_init`, `racing_do_gates` | `racing_do_gates` | `racing_do_gates` sets it when gate 2 becomes current or on an untimed lap completion; while set, a finish crossing runs `racing_test_best_lap`; cleared by a backward finish crossing and by `opponent_game_init` |
 | +0x47 | rebuild_path | H | `opponent_ctor`, `opponent_ctor_with_id`, `opponent_tick_overtake`, `racing_do_gates` | `opponent_tick_overtake` | ctors 0; `racing_do_gates` sets 1 past gate 2 when the racer has a driver; `opponent_tick_overtake` then calls `opponent_create_driver_path` and clears it |
 | +0x48 | driver | H | `opponent_create_driver`, `opponent_ctor`, `opponent_ctor_with_id`, `opponent_game_done`, `opponent_tick` | `opponent_create_driver`, `opponent_create_driver_path`, `opponent_end_overtake`, `opponent_game_done`, `opponent_game_init`, `opponent_get_next_driver_route`, `opponent_get_next_driver_route_from`, `opponent_get_prev_driver_route`, `opponent_get_prev_driver_route_from`, `opponent_overtake`, `opponent_test_node_vs_track_edges`, `opponent_tick`, `opponent_tick_overtake` | `opponent_tick` deletes it when the car dies |
 | +0x4c | zone_t | H | `opponent_ctor`, `opponent_ctor_with_id`, `racing_test_gate_crossing` | `race_compare_position` | written by `racing_test_gate_crossing`; the final tie-break in `race_compare_position` |
-| +0x50 | session_player | H | `opponent_ctor`, `opponent_ctor_with_id`, `opponent_dtor`, `racing_add_racer_for_player` | `opponent_do_recover`, `opponent_game_init`, `race_compare_participant_slot`, `racing_activate_racers`, `racing_find_opponent_by_player` | **PC-only.** Written by `racing_add_racer_for_player`; read by `racing_activate_racers`, `racing_find_opponent_by_player` and `race_compare_participant_slot`, which orders on the id byte at `player+0x2c` (`structs/net_session.md`) |
-| +0x54 | session_ai_slot | H | `opponent_ctor`, `opponent_ctor_with_id`, `opponent_dtor`, `racing_add_racer_for_ai_slot` | `opponent_game_init`, `race_compare_participant_slot` | **PC-only.** Written by `racing_add_racer_for_ai_slot`; `race_compare_participant_slot` orders on the slot index at `slot+0x28` |
+| +0x50 | session_player | H | `opponent_ctor`, `opponent_ctor_with_id`, `opponent_dtor`, `racing_add_racer_for_player` | `opponent_do_recover`, `opponent_game_init`, `race_compare_participant_slot`, `racing_activate_racers`, `racing_find_opponent_by_player`, `racing_tick` | **PC-only.** Written by `racing_add_racer_for_player`; read by `racing_activate_racers`, `racing_find_opponent_by_player` and `race_compare_participant_slot`, which orders on the id byte at `player+0x2c` (`structs/net_session.md`) |
+| +0x54 | session_ai_slot | H | `opponent_ctor`, `opponent_ctor_with_id`, `opponent_dtor`, `racing_add_racer_for_ai_slot` | `opponent_game_init`, `race_compare_participant_slot`, `racing_tick` | **PC-only.** Written by `racing_add_racer_for_ai_slot`; `race_compare_participant_slot` orders on the slot index at `slot+0x28` |
 | +0x58 | unread_58 | U | `opponent_ctor`, `opponent_ctor_with_id`, `opponent_game_init` | - | -1 from all three; no reader (class census; a base trace of the `opponent_` functions finds no `C_opponent` load) |
 | +0x5c | current_gate | H | `opponent_ctor`, `opponent_ctor_with_id`, `racing_do_gates`, `racing_init_racers` | `opponent_recover`, `opponent_tick_overtake`, `race_compare_position` | seeded with the finish gate by `racing_init_racers`, moved by `racing_do_gates`; `race_compare_position` reads its gate number `+0x1c` |
 | +0x60 | is_player | H | `opponent_ctor`, `opponent_ctor_with_id`, `racing_init_racers` | `opponent_game_init` | ctors 0, `racing_init_racers` 1 on the embedded entrant; a byte read in `opponent_game_init` selects the `C_player` branch (`player_ctor`) over an AI driver |
 | +0x64 | position | H | `opponent_ctor`, `opponent_ctor_with_id`, `racing_activate_racers`, `racing_end_race`, `racing_init_racers`, `racing_tick` | `racing_activate_racers`, `racing_do_gates`, `racing_tick` | the 1-based race position after each sort; the HUD shows the player's through `C_racing +0xa4`; `racing_do_gates` reads it as the finish place |
-| +0x68 | finish_place | H | `opponent_finish`, `opponent_set_death` | `opponent_get_race_points` | `opponent_set_death` |
+| +0x68 | finish_place | H | `opponent_finish`, `opponent_set_death`, `champ_circuit_final_positions_set` | `opponent_get_race_points`, `program_process_command` | `opponent_set_death` |
 | +0x6c | lap | H | `opponent_ctor`, `opponent_ctor_with_id`, `racing_do_gates` | `race_compare_position` | `race_compare_position` |
 | +0x70 | new_lap_record | H | `opponent_ctor`, `opponent_ctor_with_id`, `racing_init_racers`, `racing_test_best_lap` | `gui_race_results_ctor`, `racing_test_best_lap` | the `C_best_time` this racer added to the circuit's best-lap table, 0 for none; the results screen highlights it |
 | +0x74 | new_race_record | H | `opponent_ctor`, `opponent_ctor_with_id`, `opponent_game_init`, `racing_init_racers`, `racing_test_best_race` | `gui_race_champ_results_ctor` | the same for the round's best-race table |
@@ -382,8 +408,8 @@ Offsets of an embedded record are in the record's own table. The cells come from
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x0 | name[0x20] | H | `circuit_ctor` | `gui_mp_lobby_ctor`, `gui_race_champ_launch_ctor`, `gui_race_launch_ctor`, `gui_race_setup_ctor`, `gui_race_setup_on_close_child` | the display name, record `+0x00` of `circuits.def`; the screens pass the record's address as a label's text |
-| +0x20 | mission_name[0x20] | H | `circuit_ctor` | `race_run` | record `+0x20`: the mission folder for `mission_open`, the `%s mirror` scene and the `tree.klz` paths |
+| +0x0 | name[32] | H | `circuit_ctor` | `gui_mp_lobby_ctor`, `gui_race_champ_launch_ctor`, `gui_race_launch_ctor`, `gui_race_setup_ctor`, `gui_race_setup_on_close_child` | the display name, record `+0x00` of `circuits.def`; the screens pass the record's address as a label's text |
+| +0x20 | mission_name[32] | H | `circuit_ctor` | `race_run` | record `+0x20`: the mission folder for `mission_open`, the `%s mirror` scene and the `tree.klz` paths |
 | +0x40 | gates_alloc | H | `circuit_ctor` | `circuit_dtor`, `circuit_load_gates_from_scene` | `circuit_get_first_gate` returns element 0 = the start/finish line |
 | +0x44 | gates_begin | H | `circuit_ctor` | `circuit_clear_gates`, `circuit_determine_race_cams`, `circuit_dtor`, `circuit_get_first_gate`, `circuit_load_gates_from_scene` | - |
 | +0x48 | gates_end | H | `circuit_clear_gates`, `circuit_ctor` | `circuit_clear_gates`, `circuit_determine_race_cams`, `circuit_get_first_gate`, `circuit_load_gates_from_scene` | - |
@@ -394,7 +420,7 @@ Offsets of an embedded record are in the record's own table. The cells come from
 | +0x5c | best_times_end | H | `circuit_ctor`, `circuit_load_best_times` | `circuit_save_best_times` | - |
 | +0x60 | best_times_cap | H | `circuit_ctor`, `circuit_load_best_times` | `circuit_load_best_times` | - |
 | +0x64 | unused_64 | U | - | - | no access; no reader (class census) |
-| +0x68 | lap_count | H | `racing_load_circuits` | `racing_game_init` | copied from record `+0x40` by `racing_load_circuits`; 7 for every shipped circuit except `trat12`/`trat13` (5) in the mod pack |
+| +0x68 | default_opponent_count | H | `racing_load_circuits` | `racing_game_init`, `racing_generate_opponents` | how many opponents race when the caller of `racing_generate_opponents` passes -1; copied from record `+0x40` by `racing_load_circuits`; 7 for every shipped circuit except `trat12`/`trat13` (5) in the mod pack |
 | +0x6c | class_time_min[7] | H | `racing_load_circuits` | `circuit_get_class_qualify_time_min` | from record `+0x48`; read by `circuit_get_class_qualify_time_min`. Order proven by the lerp `t*(max-min)+min` in `racing_generate_qualification` |
 | +0x8c | class_time_max[7] | H | `racing_load_circuits` | `circuit_ctor`, `circuit_get_class_qualify_time_max` | from record `+0x68`; read by `circuit_get_class_qualify_time_max` |
 | +0xac | left_line_alloc | H | `circuit_ctor` | - | loaded as web-path type 2; the side is pinned in §13a |
@@ -428,7 +454,7 @@ Offsets of an embedded record are in the record's own table. The cells come from
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x0 | standings[21] | H | `racing_fill_champ_results` | `championship_get_results` | 20 entrants plus the player |
+| +0x0 | standings[21] | H | `racing_fill_champ_results`, `racing_set_current_champ` | `championship_get_results` | 20 entrants plus the player |
 | +0xa8 | index | H | `championship_ctor` | - | no reader (class census, Open item 2) |
 | +0xac | rounds_alloc | H | `championship_ctor` | `championship_add_circuit`, `championship_dtor` | - |
 | +0xb0 | rounds_begin | H | `championship_ctor` | `championship_dtor`, `championship_load_profile`, `championship_save_profile` | - |
@@ -466,22 +492,38 @@ Offsets of an embedded record are in the record's own table. The cells come from
 | +0x20 | time | H | `best_time_ctor`, `circuit_load_best_times` | `circuit_save_best_times` | - |
 | +0x24 | car_id | H | `best_time_ctor`, `circuit_load_best_times` | `circuit_save_best_times` | - |
 
-### 2h. `race_cam`
+### 2h. `S_race_cam`
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
 | +0x0 | node | H | `circuit_determine_race_cams` | `camera_tick` | - |
-| +0x4 | gate_a | H | `circuit_determine_race_cams` | `camera_tick` | - |
-| +0x8 | gate_b | H | `circuit_determine_race_cams` | `camera_tick` | - |
+| +0x4 | gate_a | H | `circuit_determine_race_cams`, `circuit_load_gates_from_scene` | `camera_tick` | - |
+| +0x8 | gate_b | H | `circuit_determine_race_cams`, `circuit_load_gates_from_scene` | `camera_tick` | - |
 
 ### 2i. `C_racing_optimal_segment`
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x0 | pts | H | `racing_record_segment_points`, `racing_finish_segment_and_advance`, `racing_load_segments` | `opponent_create_driver_path`, `racing_save_segments` | - |
-| +0x78 | speed | H | `racing_optimal_segment_ctor`, `racing_record_segment_points`, `racing_load_segments` | `opponent_create_driver_path`, `racing_save_segments` | - |
-| +0xa0 | count | H | `racing_optimal_segment_ctor`, `racing_finish_segment_and_advance`, `racing_game_init`, `racing_load_segments` | `racing_record_segment_points`, `racing_save_segments` | - |
+| +0x0 | pts | H | `racing_record_segment_points`, `racing_finish_segment_and_advance`, `racing_load_segments` | `opponent_create_driver_path`, `racing_save_segments`, `racing_game_init` | - |
+| +0x78 | speed | H | `racing_optimal_segment_ctor`, `racing_record_segment_points`, `racing_load_segments`, `racing_create_segments` | `opponent_create_driver_path`, `racing_save_segments` | - |
+| +0xa0 | count | H | `racing_optimal_segment_ctor`, `racing_finish_segment_and_advance`, `racing_game_init`, `racing_load_segments`, `racing_create_segments` | `racing_record_segment_points`, `racing_save_segments`, `opponent_create_driver_path`, `racing_create_segments` | - |
 | +0xa4 | time_ms | H | `racing_optimal_segment_ctor`, `racing_finish_segment_and_advance`, `racing_game_init`, `racing_load_segments` | `racing_finish_segment_and_advance`, `racing_save_segments` | - |
+
+### 2j. `S_segment_bank`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | alloc | H | `gif_vector_ctor` | - | - |
+| +0x04 | begin | H | `gif_vector_ctor`, `racing_create_segments`, `racing_load_segments` | `racing_game_init`, `racing_clear_segments`, `racing_save_segments`, `racing_load_segments`, `racing_game_done`, `racing_finish_segment_and_advance`, `opponent_create_driver_path` | - |
+| +0x08 | end | H | `gif_vector_ctor`, `racing_clear_segments`, `racing_create_segments`, `racing_load_segments`, `racing_game_done` | `racing_clear_segments`, `racing_create_segments`, `racing_save_segments`, `racing_load_segments`, `racing_game_done`, `racing_finish_segment_and_advance`, `opponent_create_driver_path` | `racing_clear_segments` / `racing_game_done` set it to `begin` |
+| +0x0c | cap | H | `gif_vector_ctor`, `racing_create_segments`, `racing_load_segments` | - | - |
+
+### 2k. `S_standing`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | opponent | H | `racing_fill_champ_results`, `racing_set_current_champ` | `championship_get_position`, `championship_get_results`, `gui_race_champ_launch_ctor`, `gui_race_champ_launch_on_close_child`, `racing_end_race`, `racing_fill_champ_results`, `racing_set_current_champ` | - |
+| +0x04 | points | H | `racing_fill_champ_results`, `racing_set_current_champ` | `championship_get_results`, `gui_race_champ_launch_ctor`, `racing_fill_champ_results` | - |
 
 ## 3. Method family
 
@@ -727,7 +769,7 @@ g_racing  (0x006f958c)  ->  C_racing                     the singleton; in retai
                              |     +-- vector<C_best_time*>    +0x54   the record table
                              |     +-- vector<C_web_node*>     +0xac   left racing line
                              |     +-- vector<C_web_node*>     +0xbc   right racing line
-                             |     +-- vector<race_cam*>       +0xcc   camera nodes + their 2 gates
+                             |     +-- vector<S_race_cam*>       +0xcc   camera nodes + their 2 gates
                              |
                              +-- vector<C_championship*>  +0x1c   one per championship (7 ship)
                              |     |

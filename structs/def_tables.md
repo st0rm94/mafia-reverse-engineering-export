@@ -1,6 +1,6 @@
 # The four global `.def` tables
 
-**Created** 2026-08-26 11:13 +0200 · **Modified** 2026-11-16 12:35 +0100
+**Created** 2026-08-26 11:13 +0200 · **Modified** 2026-12-24 13:51 +0100
 
 A translation unit, not a class. Two functions load and free the four global lookup tables the rest of the game indexes
 constantly: items, surface materials, particles and voices. Every one is a raw `.dta` read: the whole file into one heap
@@ -30,7 +30,7 @@ allocation.
 | `g_num_surface_materials` | `0x006efba8` | its record count | `data_load_def_tables`, `data_unload_def_tables` | 13 references |
 | `g_game_particle_table` | `0x006efb9c` | `tables\particles.def`, stride `0xa4`; §1a | `data_load_def_tables`, `data_unload_def_tables` | `car_load_particle_effects` |
 | `g_num_game_particles` | `0x006efba0` | its record count | `data_load_def_tables`, `data_unload_def_tables` | `car_load_particle_effects` |
-| `g_game_voice_table` | `0x006efb8c` | `tables\voices.def`, stride `0xa4`; column 0 is the speech priority, `structs/ai_talkman.md` §6 | `data_load_def_tables`, `data_unload_def_tables` | 21 references |
+| `g_game_voice_table` | `0x006efb8c` | `tables\voices.def`, stride `0xa4`; §1b | `data_load_def_tables`, `data_unload_def_tables` | 21 references |
 | `g_num_game_voices` | `0x006efb90` | its record count | `data_load_def_tables`, `data_unload_def_tables` | 11 references |
 
 The reference counts are of the decomp's named uses. **The stride is the record layout's only witness in this unit**: nothing
@@ -44,7 +44,7 @@ The shipped file is `3772` bytes = **23 records**. The field names state what is
 
 ```c
 typedef struct S_particle_def_record {
-    /* +0x00 */ char model_name[0x20]; // [H] the model file name; record 0 is all zero
+    /* +0x00 */ char model_name[32];   // [H] the model file name; record 0 is all zero
     /* +0x20 */ int32_t emitter_param_0x00; // [M] value of SetParam index 0x00; shipped 5..150
     /* +0x24 */ int32_t emitter_param_0x01; // [M] value of SetParam index 0x01; shipped 0, 50, 60
     /* +0x28 */ int32_t emitter_param_0x02; // [M] value of SetParam index 0x02; shipped 800..12000
@@ -80,6 +80,21 @@ typedef struct S_particle_def_record {
 `model_name` is `0x20` bytes because the next field starts at `+0x20`; the shipped names fit, the longest being 19 characters.
 `emitter_param_0x1d` and `emitter_param_0x1e` hold three floats each because the game passes only their address and the next
 field lies `0xc` bytes on (the second ends the record); every shipped component is in 0..1.0.
+
+### 1b. `S_voice_def_record` — one `tables\voices.def` record, `0xa4` bytes
+
+The shipped file is `33948` bytes = **207 records**. A record is one line of speech or one scream; the number that callers pass is
+the record's index + 2.
+
+```c
+typedef struct S_voice_def_record {
+    /* +0x00 */ int32_t priority; // [H] a line replaces a running one only when its priority is higher; shipped 0..96
+    /* +0x04 */ int32_t line_id[40]; // [H] sound file number per voice (`C_human.voice_id`); 0 = no line
+} S_voice_def_record;
+```
+
+`line_id` is an array because the code indexes it with the human's voice; the file is `%08lu.wav` of the number. The shipped records
+fill the voices 0 to 34 only.
 
 ## 2. Field evidence
 
@@ -119,6 +134,13 @@ field lies `0xc` bytes on (the second ends the record); every shipped component 
 | +0x98 | `emitter_param_0x1e[3]` | M | `data_load_def_tables` | `car_load_particle_effects` | index `0x1e`, by pointer; shipped 0..1.0 |
 
 `data_load_def_tables` writes the whole record by `dtaRead`, so it is every field's only writer.
+
+### 2b. `S_voice_def_record`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x0 | `priority` | H | `data_load_def_tables` | `ai_talkman_say`, `human_new_scream` | compared with `C_human.scream_priority`; the talk manager uses it to choose the slot it gives up (`structs/ai_talkman.md` §6) |
+| +0x4 | `line_id[40]` | H | `data_load_def_tables` | `human_do_throw_occupant_from_car`, `human_new_scream`, `pedestrian_manager_play_pedestrian_scream` | indexed by the voice; 0 plays nothing |
 
 ## 3. Method family
 

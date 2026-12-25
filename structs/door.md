@@ -1,6 +1,6 @@
 # `C_door` — the hinged door
 
-**Created** 2026-08-13 12:57 +0200 · **Modified** 2026-10-28 18:41 +0100
+**Created** 2026-08-13 12:57 +0200 · **Modified** 2026-12-25 19:42 +0100
 
 A door leaf on a hinge, driven by a single angle. `door_set_open_angle` places the leaf at a
 fraction of its maximum swing and rebuilds the collision proxy from it; `door_ai` ramps that
@@ -29,7 +29,9 @@ typedef struct C_door {                          // 0x1b8 bytes; PC offsets
     /* +0x000 */ C_actor            base;         // [H] the C_actor band (structs/actor.md)
     /* +0x070 */ int32_t            state;        // [H] 0 rest open, 1 rest closed, 2 opening, 3 closing
     /* +0x074 */ float              angle;        // [H] the current opening angle, 0..max_angle
-    /* +0x078 */ tDynamicCollObject coll;         // [H] the embedded collision proxy, 0x98 bytes
+    /* +0x078 */ tDynamicCollObject coll;         // [H] the embedded collision proxy (structs/collision_records.md §1e)
+    /* +0x0c0 */ S_matrix           inverse_world; // [H] inverse of the frame's world matrix; coll.inv_world points here
+    /* +0x100 */ S_quat             closed_rot;   // [H] the frame's rotation at GameInit, the closed pose
     /* +0x110 */ uint32_t           flags;        // [H] the flag word (§2a)
     /* +0x114 */ C_door            *leaf_next;    // [H] the linked leaf the state is pushed down to
     /* +0x118 */ C_door            *leaf_prev;    // [H] the linked leaf the walk-up follows
@@ -41,11 +43,11 @@ typedef struct C_door {                          // 0x1b8 bytes; PC offsets
     /* +0x125 */ uint8_t            locked;       // [H] refuses state 2 (§7c)
     /* +0x128 */ float              open_speed;   // [H] door_ai: angle += dt * this in state 2
     /* +0x12c */ float              close_speed;  // [H] door_ai: angle -= dt * this in state 3
-    /* +0x130 */ char               snd_open[16]; // [H] default `d_woodop.wav` (§5)
-    /* +0x140 */ char               snd_close[16];// [H] default `d_woodcl.wav`
-    /* +0x150 */ char               snd_locked[16];// [H] default `d_woodlo.wav`
+    /* +0x130 */ char             snd_open[16];   // [H] default `d_woodop.wav` (§5)
+    /* +0x140 */ char             snd_close[16];  // [H] default `d_woodcl.wav`
+    /* +0x150 */ char             snd_locked[16];  // [H] default `d_woodlo.wav`
     /* +0x160 */ uint32_t           last_sound_ms;// [H] the 1000 ms re-trigger gate
-    /* +0x164 */ uint8_t            hinge_locked; // [H] skips the opener-side test of §6 step 3
+    /* +0x164 */ uint8_t            in_omni_sector; // [H] 1 = the frame hangs below the omni sector and is not filed by position
     /* +0x168 */ S_vector           leaf_dir;     // [H] the leaf's unit width axis, world space
     /* +0x174 */ S_vector           edge_point;   // [H] the leaf's free edge, frame-local
     /* +0x180 */ S_using_object     uo;           // [H] the player action-menu record, 0x38 bytes
@@ -69,10 +71,12 @@ displacement census, kept where the receiver is a door.
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x000 | base | H | `door_ctor` (through `actor_ctor`; vtable, kind `+0x10` = 6) | the `C_actor` methods; `door_set_state` (the GUID `+0x18`), `door_on_act_state_change` (the act state `+0x1c`) | the inherited band |
-| +0x070 | state | H | `door_set_state` (2, 3), `door_ai` (0, 1), `door_game_init`, `door_save_game_load`, `door_set_open_angle` | `door_get_state`, `door_ai`, `door_net_apply_remote_state`, `door_game_init`, `door_save_game_save` | §7a; `door_get_state`'s four callers in §7b |
+| +0x000 | base | H | `door_ctor` (through `actor_ctor`; vtable, kind `+0x10` = 6) | the `C_actor` methods; `door_set_state` (the GUID `+0x18`), `door_on_act_state_change` (the act state `+0x1c`); `ai_path_find_spec_node_from_coll_list`, `ai_path_find_spec_node_from_plane`, `ai_path_find_spec_node_from_positions` (kind and frame of a door collider's owner; the plane and positions searches store the door's address in `last_blocker`); `ai_path_find_segment_for_node` (the frame), `entity_save_action_man`, `entity_load_action_man` | the inherited band |
+| +0x070 | state | H | `door_set_state` (2, 3), `door_ai` (0, 1), `door_game_init`, `door_save_game_load`, `door_set_open_angle` | `door_get_state`, `door_ai`, `door_net_apply_remote_state`, `door_game_init`, `door_save_game_save`, `ai_path_find_spec_node_from_coll_list`, `ai_path_find_spec_node_from_plane`, `dog_follow_path` | §7a; `door_get_state`'s four callers in §7b |
 | +0x074 | angle | H | `door_ai`, `door_game_init`, `door_save_game_load`, `door_set_open_angle` | `door_ai`, `door_save_game_save` | - |
 | +0x078 | coll | H | `door_game_init` (builds it), `door_ai`, `door_set_open_angle`, `door_save_game_load` (its centre `+0x88..+0x90`) | `collision_dyn_update` (`door_ai`), `collision_dyn_erase` (`door_game_done`, `door_on_act_state_change`), `door_game_init`, `door_set_open_angle` | erased while opening and at GameDone unless flag `0x2` |
+| +0x0c0 | inverse_world | H | `door_game_init`, `door_ai`, `door_set_open_angle`, `door_save_game_load` | the dynamic queries, through `coll.inv_world` | recomputed whenever the leaf turns |
+| +0x100 | closed_rot | H | `door_game_init` (`S_quat::Make` of the frame's matrix) | `door_ai`, `door_set_open_angle` | the swing is applied on top of it |
 | +0x110 | flags | H | `door_game_init`, `door_enable_using_object` (bit `0x40`), `door_save_game_load` | `door_set_state`, `door_ai`, `door_game_init`, `door_game_done`, `door_enable_using_object`, `door_save_game_save`, `door_save_game_load`, `door_set_open_angle`, `door_on_act_state_change` | §2a |
 | +0x114 | leaf_next | H | `door_game_init` | `door_set_state`, `door_game_init` | §6 step 5 |
 | +0x118 | leaf_prev | H | `door_game_init` | `door_set_state` | §6 step 1 |
@@ -88,7 +92,7 @@ displacement census, kept where the receiver is a door.
 | +0x140 | snd_close | H | `door_ctor`, `door_duplicate_from`, `door_load_data` | `door_set_state`, `door_save_data` | §5 |
 | +0x150 | snd_locked | H | `door_ctor`, `door_duplicate_from`, `door_load_data` | `door_set_state`, `door_save_data` | the only reader is the locked refusal (§7c) |
 | +0x160 | last_sound_ms | H | `door_game_init` (= 0), `door_set_state` | `door_set_state` | - |
-| +0x164 | hinge_locked | H | `door_ctor`, `door_duplicate_from` | `door_set_state`, `door_game_init`, `door_duplicate_from` | - |
+| +0x164 | in_omni_sector | H | `door_ctor`, `door_duplicate_from` | `door_set_state`, `door_game_init`, `door_duplicate_from` | set: `door_game_init` links the frame to `scene->omni_sector`, and `door_set_state` does not call `set_frame_sector_pos` for it |
 | +0x168 | leaf_dir | H | `door_game_init` | `door_set_state` | - |
 | +0x174 | edge_point | H | `door_game_init` | `door_get_bound_points_2d` | - |
 | +0x180 | uo | H | `door_ctor` (its defaults), `door_game_init`, `door_ai` (the action code `+0x1ac`) | `using_object_add_object`, `using_object_del_object` (through its address, from `door_enable_using_object`, `door_game_init`, `door_game_done`) | registered in `C_game`'s using-object list |
@@ -234,7 +238,8 @@ What this establishes:
    resting values only `door_ai` writes. The script command `door_getstate xx, yy` (dispatcher case
    `0x162`, gated `GetKind == 6`) returns this field; the Mafia Script Data Reference documents only
    **0 open / 1 closed**, so a script polling a door mid-swing observes 2 or 3, which the reference
-   does not cover.
+   does not cover. The enum `E_door_state` names the four values `DOOR_OPEN`, `DOOR_CLOSED`,
+   `DOOR_OPENING` and `DOOR_CLOSING`; `door_set_state` takes it.
 2. **`+0x128` / `+0x12c` are the angular speeds**, open and close, in radians per unit time against
    `max_angle`'s `π/2`. They are duplicated and saved because they are designer-set per door.
 3. **`+0x1ac` is inside the embedded `S_using_object`** (`uo` at `+0x180`, so `+0x2c` into it: the
@@ -441,7 +446,7 @@ write-up: `structs/net_event_msg.md`.
 ## 10. Related
 
 - `structs/actor.md` — the base.
-- `structs/entity_kind.md` — kind 6.
+- `basic/artifacts/actor_kind.md` — kind 6.
 - `structs/dog.md` — the previous unit.
 - `structs/using_object.md` — the `S_using_object` record and the using-object list.
 - `structs/program.md` — the script commands that drive a door.

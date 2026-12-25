@@ -1,6 +1,6 @@
 # `ai_action_manager` — the NPC action queue (what an AI person can be told to do)
 
-**Created** 2026-07-16 21:10 +0200 · **Modified** 2026-11-16 09:20 +0100
+**Created** 2026-07-16 21:10 +0200 · **Modified** 2026-12-22 16:29 +0100
 
 `ai_action_manager` owns an NPC's **action queue**, embedded in `C_entity`. It is the largest AI class in the game
 and the class the whole `ai_action` vocabulary hangs off: 35 factories that build a typed `ai_action`, three parallel
@@ -14,7 +14,7 @@ lists (jobs, idles, modifiers) they get filed into, and the machinery that advan
 | PC vtable | - |
 | PC base class | - |
 | PC instance size | `0x34`, embedded at `C_entity + 0x1164` |
-| PC constructor | - |
+| PC constructor | - (`entity_ctor` builds the three vector heads in place) |
 | PC translation unit | `[0x0040f700, 0x0043b000)`, the `C_entity` unit, hosted by `structs/entity.md` §8; this class is `[0x0042ef70, 0x004324d0)` inside it |
 | PS2 class | `ai_action_manager` (tag `17ai_action_manager`), 58 methods = 35 factories + 23 members |
 
@@ -121,14 +121,14 @@ No row: `ai_action_manager_get_top_job` and its siblings all branch on the count
 | 0x00430590 | `ai_action_new_barricade_fight` | `NewBarricadeFight__17ai_action_managerFP7C_actorP7C_actorffUi` | 0x0033cf70 | CONFIRMED | type `0x1f`, inner `0x1c`: fight from behind a barricade |
 | 0x00430650 | `ai_action_new_follow_in_rail` | `NewFollowInRail__17ai_action_managerFP7C_humanP7C_humanUi` | 0x0033d070 | CONFIRMED | type `0x20`, inner `0x14`: follow a human along a rail or track |
 | 0x00430710 | `ai_action_new_police_action` | `NewPoliceAction__17ai_action_managerFP7C_actorUifUiUi` | 0x0033d160 | CONFIRMED | type `0x21`, inner `0x60`: police: the fine or arrest action |
-| 0x00430810 | `ai_action_new_search` | `NewSearch__17ai_action_managerFP7C_actorfUiUi` | 0x0033d2c0 | CONFIRMED | type `0x22`, inner `0x34`: search for a lost target |
+| 0x00430810 | `ai_action_new_search` | `NewSearch__17ai_action_managerFP7C_actorfUiUi` | 0x0033d2c0 | CONFIRMED | type `0x22`, inner `0x34`: search the area around a position |
 | 0x004308e0 | `ai_action_new_kick_driver` | `NewKickDriver__17ai_action_managerFP7C_humanffUiP7ai_pathUi` | 0x0033d3d0 | CONFIRMED | type `0x23`, inner `0x28`: the carjack eject |
-| 0x004309d0 | `ai_action_new_hostile_coverage` | `NewHostileCoverage__17ai_action_managerFP7C_actorUiPQ23std46vector<P7C_actor,Q23std20allocator<P7C_actor>>Ui` | 0x0033d520 | CONFIRMED | type `0x24`, inner `0x84`: takes a vector of hostile actors |
+| 0x004309d0 | `ai_action_new_hostile_coverage` | `NewHostileCoverage__17ai_action_managerFP7C_actorUiPQ23std46vector<P7C_actor,Q23std20allocator<P7C_actor>>Ui` | 0x0033d520 | CONFIRMED | type `0x24`, inner `0x84`: look around, weighted towards a vector of hostile actors |
 | 0x00430cc0 | `ai_action_new_car_jump` | `NewCarJump__17ai_action_managerFUiUi` | 0x0033d820 | CONFIRMED | type `0x25`, inner `0x10`: jump out of the way of a car |
 | 0x00430d30 | `ai_action_new_car_stop` | `NewCarStop__17ai_action_managerFP7C_actorP5C_carUiR8S_vectorUi` | 0x0033d8d0 | CONFIRMED | type `0x26`, inner `0x20`: make a car stop |
-| 0x00430dc0 | `ai_action_new_car_aim` | `NewCarAim__17ai_action_managerFP7C_actorP5C_carUiR8S_vectorUi` | 0x0033d9b0 | CONFIRMED | type `0x27`, inner `0x20`: aim at or from a car |
+| 0x00430dc0 | `ai_action_new_car_aim` | `NewCarAim__17ai_action_managerFP7C_actorP5C_carUiR8S_vectorUi` | 0x0033d9b0 | CONFIRMED | type `0x27`, inner `0x20`: walk to a spot and aim at a car |
 | 0x00430e50 | `ai_action_new_police_call` | `NewPoliceCall__17ai_action_managerFUiUiUiP7ai_pathUi` | 0x0033da90 | CONFIRMED | type `0x28`, inner `0x30`: police: radio for backup |
-| 0x004312d0 | `ai_action_new_strafe_him` | `NewStrafeHim__17ai_action_managerFP7C_humanUiUi` | 0x0033dde0 | CONFIRMED | type `0x29`, inner `0x0c`: strafe relative to a human |
+| 0x004312d0 | `ai_action_new_strafe_him` | `NewStrafeHim__17ai_action_managerFP7C_humanUiUi` | 0x0033dde0 | CONFIRMED | type `0x29`, inner `0x0c`: make a human step aside |
 | 0x00431350 | `ai_action_new_strafe_beware` | `NewStrafeBeware__17ai_action_managerFP12ai_fire_areaUiUi` | 0x0033deb0 | CONFIRMED | type `0x2a`, inner `0x30`: strafe while avoiding a friendly line of fire |
 | 0x004313d0 | `ai_action_manager_add_job` | `AddJob__17ai_action_managerFP9ai_action` | 0x0033df80 | CONFIRMED | `push_back` onto jobs |
 | 0x00431580 | `ai_action_manager_new_job` | `NewJob__17ai_action_managerFP9ai_action` | 0x0033dfd0 | CONFIRMED | `ai_action_manager_clear_all(this, 0)`, then a push onto jobs |

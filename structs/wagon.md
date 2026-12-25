@@ -1,9 +1,9 @@
 # `C_wagon` — entity kind `0x1e`, the scriptable rail wagon
 
-**Created** 2026-08-18 21:09 +0200 · **Modified** 2026-11-09 18:19 +0100
+**Created** 2026-08-18 21:09 +0200 · **Modified** 2026-12-25 19:42 +0100
 
 A `C_actor` that drives itself along the rail web graph, brakes for stop nodes, waits and departs, and can
-raise a script event. `structs/entity_kind.md` §3 separates it from the tram system `C_railway`.
+raise a script event. `basic/artifacts/actor_kind.md` §3 separates it from the tram system `C_railway`.
 
 | | |
 |---|---|
@@ -24,7 +24,7 @@ Only the class's own band; `+0x00..+0x70` is the `C_actor` base. The class also 
 savegame GUID `+0x18`, the cached position `+0x24` and forward row `+0x30`, and the body frame `+0x68`.
 
 ```c
-typedef struct C_wagon {                      // 0x1a8 bytes; C_actor base +0x00..+0x70
+typedef struct C_wagon {                      // : C_actor, 0x1a8 bytes; base +0x00..+0x70
     /* +0x70 */ S_vector direction;           // [H] front bogie to the target node; the node-passed test, persisted
     /* +0x7c */ uint8_t  back_alloc;          // [H] allocator byte of the back path
     /* +0x80 */ uint32_t *back_begin;         // [H] back path: node indices behind the wagon
@@ -95,12 +95,12 @@ they are dropped from those rows.
 |---|---|---|---|---|---|
 | +0x70 | direction | H | `wagon_ai`, `wagon_game_init`, `wagon_save_game_load` | `wagon_ai`, `wagon_save_game_load`, `wagon_save_game_save` | the vector from the front bogie to the target node: `wagon_ai` seeds it when its length is under 1e-16, rewrites it when a node is passed, and tests `S_vector::AngleTo` against the fresh to-node vector, 90 degrees or more or closer than 0.1 meaning passed; persisted (§7) |
 | +0x7c | back_alloc | H | `wagon_ctor` | - | allocator byte |
-| +0x80 | back_begin | H | `wagon_ctor`, `wagon_dtor` | `wagon_ai`, `wagon_distance_to_next_stop`, `wagon_dtor`, `wagon_extend_back_node_path`, `wagon_find_point_on_back_path`, `wagon_game_done`, `wagon_get_last_stop_node_id`, `wagon_save_game_get_size`, `wagon_save_game_load`, `wagon_save_game_save` | §6 |
-| +0x84 | back_end | H | `wagon_ctor`, `wagon_dtor`, `wagon_game_done` | `wagon_ai`, `wagon_distance_to_next_stop`, `wagon_extend_back_node_path`, `wagon_find_point_on_back_path`, `wagon_game_done`, `wagon_get_last_stop_node_id`, `wagon_save_game_get_size`, `wagon_save_game_save` | - |
+| +0x80 | back_begin | H | `wagon_ctor`, `wagon_dtor` | `wagon_ai`, `wagon_distance_to_next_stop`, `wagon_dtor`, `wagon_extend_back_node_path`, `wagon_find_point_on_back_path`, `wagon_game_done`, `wagon_get_target_node_id`, `wagon_save_game_get_size`, `wagon_save_game_load`, `wagon_save_game_save` | §6 |
+| +0x84 | back_end | H | `wagon_ctor`, `wagon_dtor`, `wagon_game_done` | `wagon_ai`, `wagon_distance_to_next_stop`, `wagon_extend_back_node_path`, `wagon_find_point_on_back_path`, `wagon_game_done`, `wagon_get_target_node_id`, `wagon_save_game_get_size`, `wagon_save_game_save` | - |
 | +0x88 | back_cap | H | `wagon_ctor`, `wagon_dtor` | - | - |
 | +0x8c | back_path_radius | H | `wagon_game_init` | `wagon_ai`, `wagon_extend_back_node_path` | `(vagon_count + 1) × vagon_length + 30`; the stop condition of `wagon_extend_back_node_path` |
-| +0x90 | front_position | H | `wagon_ai` | `wagon_ai`, `wagon_distance_to_next_stop`, `wagon_game_init`, `wagon_save_game_load`, `wagon_save_game_save` | `+0x24 + forward × bogie_spacing / 2`; `wagon_distance_to_next_stop` measures from it |
-| +0x9c | rear_position | H | `wagon_ai` | `wagon_ai`, `wagon_game_init`, `wagon_save_game_load`, `wagon_save_game_save` | `+0x24 - forward × bogie_spacing / 2`; each frame the point `bogie_spacing` back along the path |
+| +0x90 | front_position | H | `wagon_ai`, `wagon_game_init`, `wagon_save_game_load` | `wagon_ai`, `wagon_distance_to_next_stop`, `wagon_game_init`, `wagon_save_game_load`, `wagon_save_game_save` | `+0x24 + forward × bogie_spacing / 2`; `wagon_distance_to_next_stop` measures from it |
+| +0x9c | rear_position | H | `wagon_ai`, `wagon_game_init`, `wagon_save_game_load` | `wagon_ai`, `wagon_game_init`, `wagon_save_game_load`, `wagon_save_game_save` | `+0x24 - forward × bogie_spacing / 2`; each frame the point `bogie_spacing` back along the path |
 | +0xa8 | forward_alloc | H | `wagon_ctor` | - | allocator byte |
 | +0xac | forward_begin | H | `wagon_ctor`, `wagon_dtor` | `wagon_ai`, `wagon_build_forward_node_path`, `wagon_distance_to_next_stop`, `wagon_dtor`, `wagon_game_done`, `wagon_game_init`, `wagon_save_game_get_size`, `wagon_save_game_load`, `wagon_save_game_save`, `wagon_update` | §6 |
 | +0xb0 | forward_end | H | `wagon_ctor`, `wagon_dtor`, `wagon_game_done` | `wagon_ai`, `wagon_distance_to_next_stop`, `wagon_game_done`, `wagon_game_init`, `wagon_save_game_get_size`, `wagon_save_game_load`, `wagon_save_game_save`, `wagon_update` | - |
@@ -115,13 +115,13 @@ they are dropped from those rows.
 | +0xd4 | speed | H | `wagon_ai`, `wagon_game_init`, `wagon_save_game_load` | `wagon_ai`, `wagon_apply_spring_sway`, `wagon_rebuild_all_forward_paths`, `wagon_save_game_save`, `wagon_update` | numerator of the braking distance; restarts from 0 on departure |
 | +0xd8 | halted | H | `wagon_ai`, `wagon_game_init`, `wagon_save_game_load` | `wagon_ai`, `wagon_save_game_save`, `wagon_update` | while set, `wagon_ai` counts `halt_ms` and departs after 10 000 ms |
 | +0xdc | halt_ms | H | `wagon_ai`, `wagon_game_init`, `wagon_save_game_load` | `wagon_ai`, `wagon_save_game_save` | - |
-| +0xe0 | coll | H | `wagon_game_init`, `wagon_update` | `wagon_ai`, `wagon_cb_collect_wheel_frames`, `wagon_ctor`, `wagon_game_init`, `wagon_save_game_load`, `wagon_update` | type `0x40`; `collision_dyn_insert` / `collision_dyn_erase` |
+| +0xe0 | coll | H | `wagon_game_init`, `wagon_update` | `wagon_ai`, `wagon_collect_wheel_frames`, `wagon_ctor`, `wagon_game_init`, `wagon_save_game_load`, `wagon_update` | type `0x40`; `collision_dyn_insert` / `collision_dyn_erase` |
 | +0x128 | inverse_world | H | `wagon_game_init`, `wagon_save_game_load`, `wagon_update` (by address, `S_matrix::Inverse`) | `wagon_game_init`, `wagon_save_game_load`, `wagon_update` | the frame's world matrix inverted |
 | +0x168 | forward_path_open | H | `wagon_build_forward_node_path`, `wagon_game_init`, `wagon_save_game_load` | `wagon_ai`, `wagon_build_forward_node_path`, `wagon_save_game_save` | `wagon_build_forward_node_path` clears it before each step, sets it when the node has an onward link that is not the way back, and returns when it stayed 0 (a dead end); `wagon_ai` extends the forward path only while it is set; `wagon_game_init` seeds 1 |
 | +0x16c | wheels_alloc | H | `wagon_ctor` | - | allocator byte |
-| +0x170 | wheels_begin | H | `wagon_cb_collect_wheel_frames`, `wagon_ctor`, `wagon_dtor` | `wagon_dtor`, `wagon_game_init`, `wagon_update` | the `kolo` frames, filled by `wagon_cb_collect_wheel_frames` |
-| +0x174 | wheels_end | H | `wagon_cb_collect_wheel_frames`, `wagon_ctor`, `wagon_dtor` | `wagon_update` | - |
-| +0x178 | wheels_cap | H | `wagon_cb_collect_wheel_frames`, `wagon_ctor`, `wagon_dtor` | - | - |
+| +0x170 | wheels_begin | H | `wagon_collect_wheel_frames`, `wagon_ctor`, `wagon_dtor` | `wagon_dtor`, `wagon_game_init`, `wagon_update` | the `kolo` frames, filled by `wagon_collect_wheel_frames` |
+| +0x174 | wheels_end | H | `wagon_collect_wheel_frames`, `wagon_ctor`, `wagon_dtor` | `wagon_update` | - |
+| +0x178 | wheels_cap | H | `wagon_collect_wheel_frames`, `wagon_ctor`, `wagon_dtor` | - | - |
 | +0x17c | wheel_inverse_radius | H | `wagon_game_init` | `wagon_update` | `1 / (bound height of the first wheel / 2)` |
 | +0x180 | vagon_count | H | `wagon_ctor` | `wagon_ai`, `wagon_game_done`, `wagon_game_init`, `wagon_update` | the ctor's 0 is its **only** writer, by a scan of every `[reg + 0x180]` store in `.text`; Open item 1 |
 | +0x184 | bogie_spacing | H | `wagon_ctor` | `wagon_ai`, `wagon_game_init` | ctor 5.2; the only writer |
@@ -138,7 +138,7 @@ they are dropped from those rows.
 
 23 of 23 PS2 methods mapped: 18 twins (17 own functions and the `Init` fold) and 5 base stubs. PC-only: the
 unit's CRT pair, the scalar deleting destructor, and the two script members `wagon_set_event` and
-`wagon_get_last_stop_node_id`, which live in the script dispatcher's address range (§8a).
+`wagon_get_target_node_id`, which live in the script dispatcher's address range (§8a).
 
 ### 3a. Construction & destruction
 
@@ -177,9 +177,9 @@ unit's CRT pair, the scalar deleting destructor, and the two script members `wag
 | 0x0053dca0 | `wagon_ai` | `AI__7C_wagonFUi` | 0x00271140 | CONFIRMED | slot 13; §8 |
 | 0x0053f360 | `wagon_update` | `Update__7C_wagonFUi` | 0x00272620 | CONFIRMED | slot 14; places the frames, spins the wheels, runs the countdown |
 | 0x0053f7d0 | `wagon_game_init` | `GameInit__7C_wagonFv` | 0x00272b60 | CONFIRMED | slot 25; allocates the vagon arrays, builds both paths, the sound and the collision record |
-| 0x00540590 | `wagon_cb_collect_wheel_frames` | `cbEnumFrame__Q27C_wagon21S_hlp$3866C_wagon_cppFP9I3D_frameRQ23std50vector<P9I3D_frame,Q23std22allocator<P9I3D_frame>>` | 0x00274010 | CONFIRMED | walks the frame tree and appends every `kolo` frame to the wheel vector |
+| 0x00540590 | `wagon_collect_wheel_frames` | `cbEnumFrame__Q27C_wagon21S_hlp$3866C_wagon_cppFP9I3D_frameRQ23std50vector<P9I3D_frame,Q23std22allocator<P9I3D_frame>>` | 0x00274010 | CONFIRMED | walks the frame tree and appends every `kolo` frame to the wheel vector |
 | 0x00540620 | `wagon_game_done` | `GameDone__7C_wagonFv` | 0x00274200 | CONFIRMED | slot 26; empties the paths, releases the sound and the vagons' frames, `collision_dyn_erase` |
-| 0x005c8cc0 | `wagon_get_last_stop_node_id` | - | - | - | the first back-path entry through the mission road-node table: the `wagon_getlastnode` command, from `program_process_command` |
+| 0x005c8cc0 | `wagon_get_target_node_id` | - | - | - | the id of the node ahead, the first back-path entry through the mission's road-node table: the `wagon_getlastnode` command, from `program_process_command` |
 
 ### 3d. Free helpers
 
@@ -228,7 +228,7 @@ pinned both vectors at once:
 | **forward path** (look-ahead; rebuilt over the braking distance) | `+0xac` / `+0xb0` |
 
 Both are capped at **100 entries**. The FIRST entry of the back path is the wagon's last stop, which is why
-`wagon_get_last_stop_node_id` and `wagon_rebuild_all_forward_paths` read only its first node.
+`wagon_get_target_node_id` and `wagon_rebuild_all_forward_paths` read only its first node.
 
 The node records live in the rail web-node table hanging off `g_act_mission+0x2c`, stride **`0x1e`**:
 
@@ -236,7 +236,7 @@ The node records live in the rail web-node table hanging off `g_act_mission+0x2c
 |---|---|
 | `+0x00`..`+0x08` | position (3 floats) |
 | `+0x0c` | flags; **bit 3 = this node is a stop** |
-| `+0x0e` | node id (read by `wagon_get_last_stop_node_id`) |
+| `+0x0e` | node id (read by `wagon_get_target_node_id`) |
 | `+0x18` | edge array (8-byte entries; the flag byte at `+2` marks a reverse edge) |
 | `+0x1d` | edge count |
 
@@ -288,7 +288,7 @@ rebuilds its look-ahead path (`structs/railway_switch.md` §5).
 | PC | What |
 |---|---|
 | `wagon_set_event` (`0x005c8ca0`) | the `wagon_setevent` command |
-| `wagon_get_last_stop_node_id` (`0x005c8cc0`) | the `wagon_getlastnode` command: the first element of `back_begin`, indexed into the mission road-node table (stride `0x1e`, id at `+0xe`) |
+| `wagon_get_target_node_id` (`0x005c8cc0`) | the `wagon_getlastnode` command: the first element of `back_begin`, indexed into the mission road-node table (stride `0x1e`, id at `+0xe`) |
 
 ### 8b. Code shared with `C_railway`
 
@@ -332,7 +332,7 @@ Two members are compiled from the same source as their `C_railway` namesakes (`s
 
 `structs/railway.md` (`C_railway`, the tram system) · `structs/railway_switch.md` (`C_turnout`, which triggers the
 global re-plan) · `structs/vehicle.md` §8 (the cluster map that ends at this class) and §12 (the
-`DoCollisionStatic` inlining) · `structs/recorder.md` (the unit immediately after) · `structs/entity_kind.md` §1-3
+`DoCollisionStatic` inlining) · `structs/recorder.md` (the unit immediately after) · `basic/artifacts/actor_kind.md` §1-3
 (the kind map).
 
 ## 12. Open items

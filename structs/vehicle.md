@@ -1,6 +1,6 @@
 # `C_Vehicle` — the vehicle physics / drivetrain object
 
-**Created** 2026-07-11 13:22 +0200 · **Modified** 2026-11-16 21:19 +0100
+**Created** 2026-07-11 13:22 +0200 · **Modified** 2026-12-25 17:48 +0100
 
 The physics and drivetrain half of a car: gears and the automatic gearbox, the pedal ramps, steering,
 handbrake, ignition, fuel, size and pivot geometry, wheels, the body-collision tree, deformation and
@@ -35,7 +35,7 @@ scope of the search in its comment.
 
 ```c
 typedef struct C_Vehicle {                         // 0x1f48 bytes; PC offsets
-    /*  +0x000 */ void       *vtable;                     // [H] g_vehicle_vt: one slot, vehicle_open_sound
+    /*  +0x000 */ C_Vehicle_vtbl *vtable;                 // [H] g_vehicle_vt: one slot, vehicle_open_sound (§1u)
     /*  +0x004 */ uint32_t    rest_ms;                    // [H] ms the root has stayed within 0.15 m of rest_anchor
     /*  +0x008 */ float       rest_anchor[3];             // [H] the root position the rest timer measures from
     /*  +0x014 */ uint16_t    burst_tyre_quiet_ms;        // [H] ms since a burst tyre last rolled on the ground
@@ -50,7 +50,7 @@ typedef struct C_Vehicle {                         // 0x1f48 bytes; PC offsets
     /*  +0x040 */ float       grip_bonus;                 // [H] added to both grips of every wheel on the ground
     /*  +0x044 */ float       drive_force_scale;          // [H] scales the clutch capacity and both motor forces
     /*  +0x048 */ uint8_t     body_hit_last_step;         // [H] the previous step's body-collision result
-    /*  +0x04c */ float       front_axle_mid[3];          // [H] midpoint of the first two wheels' rest positions
+    /*  +0x04c */ S_vector    front_axle_mid;             // [H] midpoint of the first two wheels' rest positions
     /*  +0x058 */ float       rear_axle_mid[3];           // [H] midpoint of the last two wheels' rest positions
     /*  +0x064 */ uint16_t    substep_count;              // [H] the frame's sub-step count
     /*  +0x066 */ uint16_t    substep_index;              // [H] the current sub-step
@@ -68,7 +68,7 @@ typedef struct C_Vehicle {                         // 0x1f48 bytes; PC offsets
     /*  +0x12c */ I3D_frame  *root_parent_frame;          // [H] the root frame's parent; every lamp is linked to it
     /*  +0x130 */ float       particle_velocity_scale;    // [H] scales the emitted particles' velocity; ctor 1.0
     /*  +0x134 */ uint32_t    sector_refresh_ms;          // [H] ms timer of the 300 ms particle_velocity_scale refresh
-    /*  +0x138 */ int32_t     gear_drive_state;           // [H] 0 / 2 = forward, 1 = reverse
+    /*  +0x138 */ int32_t     drive_kind;                 // [H] 0 / 2 = one drive force, 1 = two sides driven one by one
     /*  +0x13c */ uint8_t     handbrake_locks_wheels;     // [H] 1 = a handbrake wheel locks
     /*  +0x140 */ int32_t     lock_count;                 // [H] vehicle_lock +1 / -1
     /*  +0x144 */ float       lamp_damage_divisor;        // [H] the lamp hit is scaled by 1 / this
@@ -76,13 +76,13 @@ typedef struct C_Vehicle {                         // 0x1f48 bytes; PC offsets
     /*  +0x14c */ float       lamp_health_init;           // [H] every lamp record's +0x18 is reset to it
     /*  +0x150 */ float       lamp_break_health;          // [H] a lamp whose health falls below it breaks
     /*  +0x154 */ float       lamp_damage_resist;         // [H] lamp hit reduction, percent
-    /*  +0x158 */ std_vector  strips_left;                // [H] {alloc +0x158, begin +0x15c, end +0x160, cap +0x164}; 0xc elements
-    /*  +0x168 */ std_vector  strips_right;               // [H] {alloc +0x168, begin +0x16c, end +0x170, cap +0x174}; 0xc elements
+    /*  +0x158 */ std::vector<S_STRIP> strips_left;  // [H] the left strips (§1q)
+    /*  +0x168 */ std::vector<S_STRIP> strips_right;  // [H] the right strips (§1q)
     /*  +0x178 */ uint32_t    net_damage_dirty;           // [H] network damage-dirty bits 0x1..0x8
-    /*  +0x17c */ std_vector  lights;                     // [H] {alloc +0x17c, begin +0x180, end +0x184, cap +0x188}; 0x20 records (§7)
-    /*  +0x18c */ std_vector  special_projectors;         // [H] {alloc +0x18c, begin +0x190, end +0x194, cap +0x198}; 0x1c records (§7)
-    /*  +0x19c */ uint32_t    light_state;                // [H] one bit per lamp or mode (§2a)
-    /*  +0x1a0 */ uint32_t    light_state_prev;           // [H] light_state of the previous frame
+    /*  +0x17c */ std::vector<S_LIGHT> lights;           // [H] the lamps (§1e)
+    /*  +0x18c */ std::vector<S_LPROJECTOR> special_projectors;  // [H] the special projectors (§1f)
+    /*  +0x19c */ E_light_state light_state;              // [H] one bit per lamp or mode (§2a)
+    /*  +0x1a0 */ E_light_state light_state_prev;         // [H] light_state of the previous frame
     /*  +0x1a4 */ float       blink_lit_s;                // [H] lit half of the indicator blink; ctor 0.4
     /*  +0x1a8 */ float       blink_dark_s;               // [H] dark half; ctor 0.3
     /*  +0x1ac */ float       blink_timer_s;              // [H] frame time since the last blink toggle
@@ -123,41 +123,41 @@ typedef struct C_Vehicle {                         // 0x1f48 bytes; PC offsets
     /*  +0x254 */ int32_t     smoke_particle_light;       // [H] particle id of the light smoke
     /*  +0x258 */ int32_t     smoke_particle_heavy;       // [H] particle id of the heavy smoke
     /*  +0x25c */ uint32_t    smoke_emit_ms;              // [H] ms since the last motor-smoke particle
-    /*  +0x260 */ float       engine_point[3];            // [H] the SMOKE_MOTOR frame in BODY space
+    /*  +0x260 */ S_vector    engine_point;               // [H] the SMOKE_MOTOR frame in BODY space
     /*  +0x26c */ float       gearbox_damage;             // [H] gearbox pool, current (car.md §4b channel 0)
     /*  +0x270 */ float       gearbox_damage_max;         // [H] gearbox pool, maximum
     /*  +0x274 */ float       gearbox_damage_resist;      // [H] hit reduction, percent
     /*  +0x278 */ float       gearbox_damage_divisor;     // [H] the hit is scaled by max / this
     /*  +0x27c */ float       gearbox_damage_threshold;   // [H] hits below it are ignored
     /*  +0x280 */ int32_t     gear_sound_variant;         // [H] which of the two gear sounds plays
-    /*  +0x284 */ std_vector  deform_zones_pristine;      // [H] {alloc +0x284, begin +0x288, end +0x28c, cap +0x290}; 0x34 records
-    /*  +0x294 */ std_vector  deform_zones;               // [H] {alloc +0x294, begin +0x298, end +0x29c, cap +0x2a0}; 0x34 records (§7)
+    /*  +0x284 */ std::vector<S_DEFORM_ZONE> deform_zones_pristine;  // [H] the zones' pristine copies (§1i)
+    /*  +0x294 */ std::vector<S_DEFORM_ZONE> deform_zones;   // [H] the deformable zones (§1i)
     /*  +0x2a4 */ int32_t     traction_cap_gear;          // [H] from this gear up, the drive force is capped to the grip
     /*  +0x2a8 */ uint8_t     brake_grip_cap;             // [H] 1 = a wheel's brake force is capped at its grip
     /*  +0x2a9 */ uint8_t     yaw_stability_brake;        // [H] 1 = one wheel brakes against the yaw
-    /*  +0x2ac */ S_dyn_coll_record dyn_coll_record;            // [H] the body's dynamic-collision record, mask 0x201 (§7)
-    /*  +0x2f4 */ S_dyn_coll_record dyn_coll_record_2;          // [H] a second body record, mask 0x202, box floor lowered by 0.5 (§7)
+    /*  +0x2ac */ tDynamicCollObject dyn_coll_record;     // [H] the body's dynamic-collision record, mask 0x201 (§7)
+    /*  +0x2f4 */ tDynamicCollObject dyn_coll_record_2;   // [H] a second body record, mask 0x202, box floor lowered by 0.5 (§7)
     /*  +0x33c */ int32_t     skid_mark_pairs;            // [H] skid-mark model pairs per wheel; ctor 50
     /*  +0x340 */ uint8_t     has_driver;                 // [H] a driver sits in the car; = car+0x3b0
     /*  +0x344 */ float       unread_344[4];              // [U] CARINIT [0x184]..[0x187]; no reader (class census)
     /*  +0x354 */ float       head_pos[3];                // [H] the driver's head position
     /*  +0x360 */ uint8_t     in_camera_sector;           // [H] copy of C_actor +0x5f; 1 = the full visual pass
-    /*  +0x364 */ void       *callbacks[14];              // [H] the owner callback bank +0x364..+0x398 (§10)
+    /*  +0x364 */ S_vehicle_callbacks callbacks;          // [H] the owner callback bank +0x364..+0x398 (§1v, §10)
     /*  +0x39c */ float       root_pos[3];                // [H] the root frame's world position
-    /*  +0x3a8 */ std_vector  axle_frames;                // [H] {alloc +0x3a8, begin +0x3ac, end +0x3b0, cap +0x3b4}; 0x18 records
-    /*  +0x3b8 */ std_vector  axle_side_frames;           // [H] {alloc +0x3b8, begin +0x3bc, end +0x3c0, cap +0x3c4}; 0x18 records
-    /*  +0x3c8 */ I3D_frame  *root_frame;                 // [H] the model's root frame
+    /*  +0x3a8 */ std::vector<S_AXLE> axle_frames;  // [H] the axle frames (§1r)
+    /*  +0x3b8 */ std::vector<S_AXLE> axle_side_frames;  // [H] the side axle frames (§1r)
+    /*  +0x3c8 */ I3D_model  *root_frame;                 // [H] the model's root frame
     /*  +0x3cc */ float       turn_radius;                // [M] the frame's turning radius; no reader (class census)
     /*  +0x3d0 */ float       turn_radius_min;            // [H] the smallest turning radius
     /*  +0x3d4 */ float       velocity_dir[3];            // [H] the velocity normalised
     /*  +0x3e0 */ float       centre_box_min[3];          // [H] the CENTRE frame's bounding box minimum, vehicle space
     /*  +0x3ec */ float       centre_box_max[3];          // [H] the CENTRE frame's bounding box maximum
-    /*  +0x3f8 */ float       steering_wheel_axis[3];     // [H] the SWHEEL frame's normalised axis
+    /*  +0x3f8 */ S_vector    steering_wheel_axis;        // [H] the SWHEEL frame's normalised axis
     /*  +0x404 */ float       top_speed;                  // [H] top-gear speed at maximum revs (§6)
     /*  +0x408 */ float       own_friction;               // [H] the body's friction while own_body_friction is set
     /*  +0x40c */ float       own_impulse_factor;         // [H] the body's impulse factor while own_body_friction is set
     /*  +0x410 */ uint8_t     driven_wheel_down;          // [H] a driven wheel touched the ground this step
-    /*  +0x414 */ float       centre_of_mass[3];          // [H] world centre of mass
+    /*  +0x414 */ S_vector    centre_of_mass;             // [H] world centre of mass
     /*  +0x420 */ float       throttle;                   // [H] the engine throttle (§4)
     /*  +0x424 */ float       throttle_reverse;           // [H] the second throttle channel (§4)
     /*  +0x428 */ float       gear_speed_factor;          // [H] CARINIT GearSpeedFactor * 0.01
@@ -170,13 +170,13 @@ typedef struct C_Vehicle {                         // 0x1f48 bytes; PC offsets
     /*  +0x444 */ float       pedal_ramp_max;             // [H] pedal ramp denominator (§4)
     /*  +0x448 */ float       pedal_ramp_accum;           // [H] pedal ramp accumulator
     /*  +0x44c */ float       downforce_factors[4];       // [H] two pairs from CARINIT [0x37]..[0x3a]
-    /*  +0x45c */ float       downforce_point_front[3];   // [H] where the front downforce acts
-    /*  +0x468 */ float       downforce_point_rear[3];    // [H] where the rear downforce acts
-    /*  +0x474 */ float       centre_of_mass_model[3];    // [H] the centre of mass in model space
-    /*  +0x480 */ float       centre_of_mass_base[3];     // [H] the CENTRE box min + size * com_box_fraction
-    /*  +0x48c */ float       weight_force[3];            // [H] (0, -body_mass * weight_gravity, 0)
+    /*  +0x45c */ S_vector    downforce_point_front;      // [H] where the front downforce acts
+    /*  +0x468 */ S_vector    downforce_point_rear;       // [H] where the rear downforce acts
+    /*  +0x474 */ S_vector    centre_of_mass_model;       // [H] the centre of mass in model space
+    /*  +0x480 */ S_vector    centre_of_mass_base;        // [H] the CENTRE box min + size * com_box_fraction
+    /*  +0x48c */ S_vector    weight_force;               // [H] (0, -body_mass * weight_gravity, 0)
     /*  +0x498 */ float       engine_inertia;             // [H] CARINIT [0xc]
-    /*  +0x49c */ float       angular_velocity[3];        // [H] world angular velocity
+    /*  +0x49c */ S_vector    angular_velocity;           // [H] world angular velocity
     /*  +0x4a8 */ float       driven_wheel_count;         // [H] the number of driven wheels, as a float
     /*  +0x4ac */ uint8_t     horn_on;                    // [H] the horn sounds
     /*  +0x4ad */ uint8_t     siren_on;                   // [H] the siren sounds
@@ -184,7 +184,7 @@ typedef struct C_Vehicle {                         // 0x1f48 bytes; PC offsets
     /*  +0x4b0 */ float       handbrake_out;              // [H] (ramp_accum / ramp_max) * handbrake_force
     /*  +0x4b4 */ float       inertia_inv[3];             // [H] the effective inverse inertia, per axis
     /*  +0x4c0 */ float       inertia_inv_base[3];        // [H] 1 / CARINIT [0x174], [0x172], [0x173]
-    /*  +0x4cc */ std_vector  exhausts;                   // [H] {alloc +0x4cc, begin +0x4d0, end +0x4d4, cap +0x4d8}; 0x18 records
+    /*  +0x4cc */ std::vector<S_EXHAUST> exhausts;  // [H] the exhaust outlets (§1s)
     /*  +0x4dc */ int32_t     exhaust_particle;           // [H] particle id of the exhaust
     /*  +0x4e0 */ uint32_t    exhaust_emit_ms;            // [H] ms since the last exhaust particle
     /*  +0x4e4 */ float       exhaust_speed_max;          // [H] no exhaust above this speed
@@ -208,14 +208,14 @@ typedef struct C_Vehicle {                         // 0x1f48 bytes; PC offsets
     /*  +0x525 */ uint8_t     accel_analog;               // [H] 1 = accelerator input is analog (§2c)
     /*  +0x526 */ uint8_t     brake_analog;               // [H] 1 = brake input is analog: no pedal ramp (§2c)
     /*  +0x527 */ uint8_t     clutch_analog;              // [H] 1 = clutch input is analog (§2c)
-    /*  +0x528 */ std_vector  body_coll_heads;            // [H] {alloc +0x528, begin +0x52c, end +0x530, cap +0x534}; S_COLBODY_HEAD, 0x74 (§7)
+    /*  +0x528 */ std::vector<S_COLBODY_HEAD> body_coll_heads;  // [H] the body-collision tree's top nodes (§1g)
     /*  +0x538 */ char       *root_name;                  // [H] a heap copy of the root frame's name
     /*  +0x53c */ int32_t     axle_count;                 // [H] wheel_count / 2
     /*  +0x540 */ int32_t     wheel_count;                // [H] length of the wheel array +0xcb4
     /*  +0x544 */ float       ramp_rate;                  // [H] per-call step of the pedal and handbrake ramps
     /*  +0x548 */ uint8_t     automatic_gearbox;          // [H] 1 = automatic, 0 = manual; = car+0x5b8
-    /*  +0x54c */ float       upshift_revs[12];           // [H] per gear, index gear + 1
-    /*  +0x57c */ float       downshift_revs[12];         // [H] per gear, index gear + 1
+    /*  +0x54c */ float      upshift_revs[12];            // [H] per gear, index gear + 1
+    /*  +0x57c */ float      downshift_revs[12];          // [H] per gear, index gear + 1
     /*  +0x5ac */ float       engine_power;               // [H] CARINIT Power * 1000 * gear_speed_factor
     /*  +0x5b0 */ uint32_t    unused_5b0;                 // [U] no access; no reader (class census)
     /*  +0x5b4 */ float       drag_factor_a;              // [H] CARINIT [0x35], 0.029..1.331
@@ -231,7 +231,7 @@ typedef struct C_Vehicle {                         // 0x1f48 bytes; PC offsets
     /*  +0x5dc */ int32_t     gear_selected;              // [H] the gear asked for
     /*  +0x5e0 */ float       redline_revs;               // [H] CARINIT RedLineRPM / 60
     /*  +0x5e4 */ int32_t     gear_count;                 // [H] CARINIT GEARS, clamped to 1..10
-    /*  +0x5e8 */ float       gear_ratio[12];             // [H] index gear + 1: reverse, neutral (= 1st), 1st..10th
+    /*  +0x5e8 */ float      gear_ratio[12];              // [H] index gear + 1: reverse, neutral (= 1st), 1st..10th
     /*  +0x618 */ float       speed;                      // [H] the scalar speed; = car+0x688
     /*  +0x61c */ float       speed_prev;                 // [H] the previous speed
     /*  +0x620 */ float       speed_along_wheels;         // [H] the speed along the wheels' summed direction
@@ -352,53 +352,54 @@ typedef struct C_Vehicle {                         // 0x1f48 bytes; PC offsets
     /*  +0xca4 */ I3D_frame  *steering_wheel_frame;       // [H] the SWHEEL frame, 0 when absent
     /*  +0xca8 */ uint8_t     engine_on;                  // [H] the engine runs
     /*  +0xcac */ float       fuel;                       // [H] a start is refused at 0.02 or below
-    /*  +0xcb0 */ void       *wheel_node_list;            // [H] head of the wheel-record linked list
-    /*  +0xcb4 */ void      **wheels;                     // [H] wheel record pointers (§7)
-    /*  +0xcb8 */ float       axis_forward[3];            // [H] world forward: row 2 of +0xd64
-    /*  +0xcc4 */ float       axis_right[3];              // [H] world right: row 0 of +0xd64
-    /*  +0xcd0 */ float       axis_up[3];                 // [H] world up: row 1 of +0xd64
+    /*  +0xcb0 */ S_WHEEL    *wheel_node_list;            // [H] head of the wheel-record linked list (§1a)
+    /*  +0xcb4 */ S_WHEEL   **wheels;                     // [H] wheel record pointers (§1a)
+    /*  +0xcb8 */ S_vector    axis_forward;               // [H] world forward: row 2 of +0xd64
+    /*  +0xcc4 */ S_vector    axis_right;                 // [H] world right: row 0 of +0xd64
+    /*  +0xcd0 */ S_vector    axis_up;                    // [H] world up: row 1 of +0xd64
     /*  +0xcdc */ uint8_t     wake_request;               // [H] set by every function that changes the motion or the mass
     /*  +0xce0 */ float       velocity_heading_angle;     // [H] angle between axis_forward and the velocity
     /*  +0xce4 */ uint32_t    feature_flags;              // [H] bit map in §2b; ctor 0xdfff
     /*  +0xce8 */ uint32_t    feature_flags_prev;         // [H] feature_flags of the previous frame
     /*  +0xcec */ uint32_t    build_flags;                // [H] bit 0x1 no tyre width or skid marks, 0x2 missing parts accepted
     /*  +0xcf0 */ C_car      *owner_car;                  // [H] the owning C_car; the ECX of every bank callback
-    /*  +0xcf4 */ uint32_t    unread_cf4[10];             // [U] 0 by vehicle_game_init; no reader (.text scan)
-    /*  +0xd1c */ std_vector  seats;                      // [H] {alloc +0xd1c, begin +0xd20, end +0xd24, cap +0xd28}; S_SEAT 0x24 (§7)
-    /*  +0xd2c */ std_vector  door_windows;               // [H] {alloc +0xd2c, begin +0xd30, end +0xd34, cap +0xd38}; 0x58 records (§7)
-    /*  +0xd3c */ std_vector  ballast;                    // [H] {alloc +0xd3c, begin +0xd40, end +0xd44, cap +0xd48}; S_BALLAST 0x1c (§7)
+    /*  +0xcf4 */ uint32_t   unread_cf4[10];              // [U] 0 by vehicle_game_init; no reader (.text scan)
+    /*  +0xd1c */ std::vector<S_SEAT> seats;             // [H] the seats (§1b)
+    /*  +0xd2c */ std::vector<S_DOOR> door_windows;      // [H] the doors and their windows (§1c)
+    /*  +0xd3c */ std::vector<S_BALLAST> ballast;        // [H] the ballast points (§1d)
     /*  +0xd4c */ float       ext_force_sum[3];           // [H] the accumulated external force
     /*  +0xd58 */ float       ext_torque_sum[3];          // [H] the accumulated external torque
     /*  +0xd64 */ S_matrix    world_matrix;               // [H] the cached body matrix
     /*  +0xda4 */ S_matrix    world_matrix_inv;           // [H] its inverse
     /*  +0xde4 */ I3D_frame  *body_frame;                 // [H] the BODY frame
     /*  +0xde8 */ S_CARINIT   init;                       // [H] 0x1124 bytes: the per-car tuning block
-    /* +0x1f0c */ float       velocity[3];                // [H] world velocity; = car+0x1f7c
+    /* +0x1f0c */ S_vector    velocity;                   // [H] world velocity; = car+0x1f7c
     /* +0x1f18 */ float       max_revs;                   // [H] CARINIT maximum rpm / 60
     /* +0x1f1c */ float       fuel_capacity;              // [H] tank capacity
     /* +0x1f20 */ float       odometer;                   // [H] distance along wheel 0's rolling direction
     /* +0x1f24 */ uint8_t     engine_cut_request;         // [H] 1 = the engine is held off
     /* +0x1f25 */ uint8_t     engine_on_saved;            // [H] engine_on saved by the cut-out
     /* +0x1f26 */ uint8_t     special_dyn_colls;          // [H] 1 = the +0x1f38 records replace +0x2ac
-    /* +0x1f28 */ std_vector  special_coll_boxes;         // [H] {alloc +0x1f28, begin +0x1f2c, end +0x1f30, cap +0x1f34}; S_vector pairs
-    /* +0x1f38 */ std_vector  special_dyn_coll_records;   // [H] {alloc +0x1f38, begin +0x1f3c, end +0x1f40, cap +0x1f44}; 0x48 records
+    /* +0x1f28 */ std::vector<undefined>  special_coll_boxes;         // [H] {alloc +0x1f28, begin +0x1f2c, end +0x1f30, cap +0x1f34}; S_vector pairs
+    /* +0x1f38 */ std::vector<tDynamicCollObject> special_dyn_coll_records;  // [H] one record per SPECCOLL* box (§7)
 } C_Vehicle;
 ```
 
 `std_vector` is the 16-byte MSVC vector object: an allocator byte at `+0x0`, then begin, end and
-capacity pointers. `S_matrix` is a 4 x 4 float matrix (`0x40` bytes).
+capacity pointers. `S_matrix` is a 4 x 4 float matrix (`0x40` bytes). `S_vector` is three floats x, y, z
+(`0xc` bytes).
 
 **Why these array sizes.**
 
 | Field | Count | What each entry is |
 |---|---|---|
-| `rest_anchor`, `steer_to_point`, `front_axle_mid`, `rear_axle_mid`, `step_start_pos`, `step_start_forward`, `step_start_up`, `step_start_right`, `size_world`, `size_model`, `pivot_world`, `pivot_model`, `engine_point`, `head_pos`, `root_pos`, `velocity_dir`, `centre_box_min`, `centre_box_max`, `steering_wheel_axis`, `centre_of_mass`, `downforce_point_front`, `downforce_point_rear`, `centre_of_mass_model`, `centre_of_mass_base`, `weight_force`, `angular_velocity`, `inertia_inv`, `inertia_inv_base`, `com_box_fraction`, `axis_forward`, `axis_right`, `axis_up`, `ext_force_sum`, `ext_torque_sum`, `velocity` | 3 | x, y, z |
+| `rest_anchor`, `steer_to_point`, `rear_axle_mid`, `step_start_pos`, `step_start_forward`, `step_start_up`, `step_start_right`, `size_world`, `size_model`, `pivot_world`, `pivot_model`, `head_pos`, `root_pos`, `velocity_dir`, `centre_box_min`, `centre_box_max`, `inertia_inv`, `inertia_inv_base`, `com_box_fraction`, `ext_force_sum`, `ext_torque_sum` | 3 | x, y, z |
 | `wheel_coll_masks`, `body_coll_masks` | 2 | the last two mask arguments of the collision test, in order |
-| `callbacks` | 14 | `+0x364`..`+0x398`, one function pointer per slot: 13 slots with a setter and `+0x384`, which has none (§10) |
+| `callbacks` | - | `+0x364`..`+0x398`: the struct `S_vehicle_callbacks` (§1v), fourteen named slots |
 | `upshift_revs`, `downshift_revs`, `gear_ratio` | 12 | one per gear, indexed `gear + 1` for gears -1..10: reverse, neutral, then 1st..10th. `vehicle_apply_carinit_params` clamps the CARINIT `GEARS` count to 1..10 and fills entries 2..11 from the record; the neutral ratio is a copy of 1st. Each array ends where the next begins |
 | `steer_lock` | 2 | the lock at standstill, then at top speed (§6) |
 | `steer_rate` | 4 | turn-in at standstill, return at standstill, turn-in at top speed, return at top speed (§6) |
-| `dyn_coll_record`, `dyn_coll_record_2` | 1 | one `0x48`-byte `S_dyn_coll_record` each (§7) |
+| `dyn_coll_record`, `dyn_coll_record_2` | 1 | one `0x48`-byte `tDynamicCollObject` each (§7) |
 | `unread_344` | 4 | CARINIT `[0x184]`..`[0x187]` in order |
 | `downforce_factors` | 4 | two pairs from CARINIT `[0x37]`..`[0x3a]`: the front term, then the rear term |
 | `launch_revs` | 3 | CARINIT `[0x10]`, `[0x11]`, `[0x12]`, rpm / 60 |
@@ -417,15 +418,514 @@ uses it for left and right: the seat swap of `entity_action_tick` negates it per
 `car_update` takes the sign of its slip angle from it. The wheel contact point is
 `hub - radius * up`.
 
+### 1a. `S_WHEEL` — one wheel, 0x1d4 bytes
+
+`vehicle_cb_enum_objects` allocates one per `WH*` frame and links it into `wheel_node_list`; `vehicle_init` orders them into `wheels` (`+0xcb4`), two per axle, left then right. Our name. The flag word `+0x120` is decoded in §6.
+
+```c
+typedef struct S_WHEEL {                         // 0x1d4 bytes
+    /* +0x000 */ char       *name;                // [H] heap copy of the wheel frame's name
+    /* +0x004 */ I3D_frame  *frame;               // [H] the WH* wheel frame
+    /* +0x008 */ I3D_frame  *hub_frame;           // [H] the wheel frame's parent, <root>dwhl / dwhr
+    /* +0x00c */ float       lateral_offset;      // [H] the wheel frame's local x: offset of the line test
+    /* +0x010 */ S_vector    rest_pos;            // [H] the hub frame's local position; y = the top stop
+    /* +0x01c */ S_vector    world_pos;           // [H] world hub position
+    /* +0x028 */ uint8_t     unk_028[36];         // [U] not decoded
+    /* +0x04c */ S_vector    contact_velocity;    // [H] velocity of the contact point
+    /* +0x058 */ S_vector    roll_dir;            // [H] the rolling direction
+    /* +0x064 */ uint8_t     unk_064[36];         // [U] not decoded
+    /* +0x088 */ float       spring_rate;         // [H] CARINIT, times 0.001
+    /* +0x08c */ float       spring_length;       // [H] the spring's free length
+    /* +0x090 */ float       load;                // [H] the suspension load; negative = off the ground
+    /* +0x094 */ float       compression;         // [H] the hub's distance below its top stop
+    /* +0x098 */ float       damping_compress;    // [H] damping while the spring compresses
+    /* +0x09c */ float       damping_extend;      // [H] damping while it extends
+    /* +0x0a0 */ float       forward_grip;        // [H] the step's forward grip
+    /* +0x0a4 */ float       side_grip;           // [H] the step's side grip
+    /* +0x0a8 */ int32_t     tyre_id;               // [H] the CARINIT tyre id; -1 = not in the tyre list, no contact is taken
+    /* +0x0ac */ int32_t     tyre_index;            // [H] its S_TYRE list index; 0 = the wheel's own grip values below
+    /* +0x0b0 */ int32_t     surface_index;         // [H] position of material_id in the tyre's surface list, -1 = none
+    /* +0x0b4 */ surface_material_32 material_id; // [H] the struck surface material (`def-files-docs/materialy.md`)
+    /* +0x0b8 */ float       own_grip_cap;          // [H] own grip set: both grips are clamped to it
+    /* +0x0bc */ float       slip_limit;            // [H] own grip set: slip angle limit
+    /* +0x0c0 */ float       own_slide_grip_factor; // [H] own grip set: both grips times it while sliding or locked
+    /* +0x0c4 */ float       own_spin_speed_range;  // [H] wheelspin speed of a full spin ramp, every tyre
+    /* +0x0c8 */ float       spin_ramp;             // [H] the wheelspin ramp, 0..1
+    /* +0x0cc */ float       spin_ramp_rate;        // [H] rise of spin_ramp per second; vehicle_game_init 0.7
+    /* +0x0d0 */ float       own_forward_grip_spin_drop; // [H] own grip set: forward grip lost at a full spin ramp
+    /* +0x0d4 */ float       own_forward_grip;      // [H] own grip set: forward grip per load
+    /* +0x0d8 */ float       own_side_grip_spin_drop; // [H] own grip set: side grip lost at a full spin ramp
+    /* +0x0dc */ float       own_side_grip;         // [H] own grip set: side grip per load
+    /* +0x0e0 */ float       own_rolling_resistance; // [H] own grip set: rolling resistance
+    /* +0x0e4 */ float       burst_grip_cap;        // [H] own burst set: grip_cap while the tyre is burst
+    /* +0x0e8 */ float       burst_slip_limit;      // [H] own burst set: slip angle limit
+    /* +0x0ec */ float       burst_slide_grip_factor; // [H] own burst set: slide grip factor
+    /* +0x0f0 */ float       burst_spin_speed_range; // [U] own burst set: spin speed range; no reader located
+    /* +0x0f4 */ float       burst_forward_grip_spin_drop; // [H] own burst set: forward grip spin drop
+    /* +0x0f8 */ float       burst_forward_grip;    // [H] own burst set: forward grip per load
+    /* +0x0fc */ float       burst_side_grip_spin_drop; // [H] own burst set: side grip spin drop
+    /* +0x100 */ float       burst_side_grip;       // [H] own burst set: side grip per load
+    /* +0x104 */ float       burst_rolling_resistance; // [H] own burst set: rolling resistance
+    /* +0x108 */ float       slip;                // [H] the step's slip value
+    /* +0x10c */ float       radius;              // [H] half the wheel frame's box height
+    /* +0x110 */ float       burst_radius;        // [H] 0.8 * radius, while the tyre is burst
+    /* +0x114 */ uint32_t    unk_114;             // [U] not decoded
+    /* +0x118 */ float       forward_force_cap;   // [H] percent of C_Vehicle wheel_force_base
+    /* +0x11c */ uint32_t    unk_11c;             // [U] not decoded
+    /* +0x120 */ uint32_t    flags;               // [H] role, runtime and drop-out bits (§6)
+    /* +0x124 */ void       *contact;             // [H] the contact record; its flag 0x10000 ends the skid mark
+    /* +0x128 */ std::vector<S_skid_slot> skid_ring; // [H] the skid-mark ring (§2d)
+    /* +0x138 */ uint32_t    unk_138;             // [U] not decoded
+    /* +0x13c */ float       skid_segment[12];    // [H] the open skid segment: two edges, direction, last point
+    /* +0x16c */ uint32_t    skid_cursor;         // [H] the ring cursor
+    /* +0x170 */ float       skid_slip_limit;     // [H] slip above it sets the skidding bit
+    /* +0x174 */ uint8_t     unk_174[20];         // [U] not decoded
+    /* +0x188 */ float       damage_wobble;       // [H] the damage wobble
+    /* +0x18c */ float       health;              // [H] wheel health
+    /* +0x190 */ float       health_max;          // [H] its repair value
+    /* +0x194 */ float       damage_resist;       // [H] hit reduction, percent
+    /* +0x198 */ float       damage_divisor;      // [H] the hit is scaled by 1 / this
+    /* +0x19c */ float       damage_threshold;    // [H] hits below it are ignored
+    /* +0x1a0 */ uint32_t    unk_1a0;             // [U] not decoded
+    /* +0x1a4 */ float       own_bump[5];         // [H] replace the surface material's +0x04..+0x14
+    /* +0x1b8 */ uint8_t     unk_1b8[8];          // [U] not decoded
+    /* +0x1c0 */ float       bump_height;         // [H] added to the radius
+    /* +0x1c4 */ uint32_t    unk_1c4;             // [U] not decoded
+    /* +0x1c8 */ float       bump_distance;       // [H] distance since the last bump
+    /* +0x1cc */ uint32_t    unk_1cc;             // [U] not decoded
+    /* +0x1d0 */ S_WHEEL    *next;                // [H] the next node of wheel_node_list
+} S_WHEEL;
+```
+
+### 1b. `S_SEAT` — one seat, 0x24 bytes
+
+One per `SEAT*` frame in `seats` (`+0xd1c`), built by `vehicle_init` (§9); the developers' name (§12).
+
+```c
+typedef struct S_SEAT {                          // 0x24 bytes
+    /* +0x00 */ S_vector    pos;                  // [H] the SEAT* frame's position, vehicle space
+    /* +0x0c */ S_vector    dir;                  // [M] the frame's axis, vehicle space; no reader located
+    /* +0x18 */ float       occupant_mass;        // [H] the seated mass
+    /* +0x1c */ uint32_t    unread_1c;            // [U] saved and restored; no other access located
+    /* +0x20 */ S_DOOR     *door;                 // [H] the seat's door / window record
+} S_SEAT;
+```
+
+### 1c. `S_DOOR` — one door and its window, 0x58 bytes
+
+One per `DOOR*` frame in `door_windows` (`+0xd2c`), built by `vehicle_init`; seat `i` points at record `i`. The developers' name (§12).
+
+```c
+typedef struct S_DOOR {                          // 0x58 bytes
+    /* +0x00 */ I3D_frame  *frame;                // [H] the DOOR* frame
+    /* +0x04 */ S_quat      closed_rot;           // [H] the frame's rotation when closed
+    /* +0x14 */ S_vector    pos;                  // [H] the frame's position; x picks the hinge side
+    /* +0x20 */ float       angle;                // [H] current angle
+    /* +0x24 */ float       target_angle;         // [H] fraction * max_angle
+    /* +0x28 */ float       max_angle;            // [H] maximum angle; vehicle_init 1.25
+    /* +0x2c */ float       open_speed;           // [H] angle per second; vehicle_init 1.45
+    /* +0x30 */ uint16_t    flags;                // [H] 0x2 moving, 0x4 / 0x8 axis variants
+    /* +0x34 */ I3D_frame  *window_frame;         // [H] the door's WINDOW* child, 0 when absent
+    /* +0x38 */ S_vector    window_closed_pos;    // [H] the window frame's closed position
+    /* +0x44 */ float       window_x;             // [H] the window's current x
+    /* +0x48 */ float       window_y;             // [H] the window's current y
+    /* +0x4c */ float       window_lowest_y;      // [H] closed y - 0.5
+    /* +0x50 */ float       window_speed;         // [H] per second; vehicle_init 0.3
+    /* +0x54 */ uint16_t    window_zone;          // [H] index of the deform zone of the window frame
+    /* +0x56 */ uint8_t     window_moving;        // [H] the window is moving
+    /* +0x57 */ uint8_t     window_open;          // [H] the requested state: 1 = lowered
+} S_DOOR;
+```
+
+### 1d. `S_BALLAST` — one ballast point, 0x1c bytes
+
+One per `BALLAST*` frame in `ballast` (`+0xd3c`), built by `vehicle_init` (§9); the developers' name (§12).
+
+```c
+typedef struct S_BALLAST {                       // 0x1c bytes
+    /* +0x00 */ S_vector    pos;                  // [H] the BALLAST* frame's position, vehicle space
+    /* +0x0c */ S_vector    dir;                  // [M] the frame's axis, vehicle space; no reader located
+    /* +0x18 */ float       mass;                 // [H] the point mass; only the zero fill writes it
+} S_BALLAST;
+```
+
+### 1e. `S_LIGHT` — one lamp, 0x20 bytes
+
+One per `LIGHTRE*`, `LIGHTIN*`, `LIGHTBI*`, `LIGHTLI*`, `LIGHTBR*` and `LIGHTBA*` frame in `lights` (`+0x17c`), built by `vehicle_init_lights` (§5); the developers' name (§12).
+
+```c
+typedef struct S_LIGHT {                         // 0x20 bytes
+    /* +0x00 */ I3D_frame  *frame;                // [H] the LIGHT* frame
+    /* +0x04 */ I3D_frame  *glow;                 // [H] its BILLBOARD child, 0 when absent
+    /* +0x08 */ I3D_projector *projector;            // [H] the projector visual
+    /* +0x0c */ I3D_light  *light;                // [H] the light frame
+    /* +0x10 */ E_lamp_type type;                 // [H] lamp type 1..9 (§2ac, §5)
+    /* +0x12 */ int16_t     zone;                 // [H] deform-zone index, -1 = none
+    /* +0x14 */ uint32_t    flags;                // [H] 0x1 broken, 0x80000000 has a special projector
+    /* +0x18 */ float       health;               // [H] lamp health
+    /* +0x1c */ uint16_t    special_projector;    // [H] index into special_projectors
+} S_LIGHT;
+```
+
+### 1f. `S_LPROJECTOR` — one special projector, 0x1c bytes
+
+One per `PROJECTOR` frame with two `LIGHT` children, in `special_projectors` (`+0x18c`), built by `vehicle_create_special_light_projector`; the developers' name (§12).
+
+```c
+typedef struct S_LPROJECTOR {                    // 0x1c bytes
+    /* +0x00 */ I3D_frame  *frame;                // [H] the PROJECTOR frame
+    /* +0x04 */ I3D_projector *projector;            // [H] the projector visual
+    /* +0x08 */ I3D_light  *light;                // [H] the light frame
+    /* +0x0c */ ITexture   *texture_intact;       // [H] the first texture
+    /* +0x10 */ ITexture   *texture_2;            // [H] texture for state bit 0x2
+    /* +0x14 */ ITexture   *texture_1;            // [H] texture for state bit 0x1
+    /* +0x18 */ uint16_t    state;                // [H] 0x1 / 0x2 texture select, 0x80 in use this frame
+} S_LPROJECTOR;
+```
+
+### 1g. `S_COLBODY_HEAD` — one node of the body-collision tree, 0x74 bytes
+
+One per `BODYCOL*` frame; `vehicle_cb_enum_body_colls` builds the tree in `body_coll_heads` (`+0x528`), a node under its parent's node. The developers' name (§12).
+
+```c
+typedef struct S_COLBODY_HEAD {                  // 0x74 bytes
+    /* +0x00 */ std::vector<S_COLBODY_SPHERE> spheres;  // [H] the node's spheres
+    /* +0x10 */ std::vector<S_COLBODY_HEAD> children;   // [H] the child nodes
+    /* +0x20 */ I3D_frame  *frame;                // [H] the BODYCOL* frame; 0 once baked
+    /* +0x24 */ S_vector    centre_model;         // [H] the centre, model space
+    /* +0x30 */ S_vector    sweep;                // [H] the centre's sweep over the step
+    /* +0x3c */ S_vector    add_track;            // [H] written only as zero
+    /* +0x48 */ S_vector    centre_world;         // [H] the centre, world space
+    /* +0x54 */ float       radius;               // [H] half the frame box's height, scaled
+    /* +0x58 */ uint8_t     is_box;               // [H] 1 = the moving-box test
+    /* +0x5c */ I3D_bbox    box;                  // [H] the frame's box, scaled
+} S_COLBODY_HEAD;
+```
+
+### 1h. `S_COLBODY_SPHERE` — one sphere of a node, 0x3c bytes
+
+One per child frame of a node frame that is not itself a `BODYCOL*` frame, appended by `vehicle_cb_enum_coll_sphere`. Our name.
+
+```c
+typedef struct S_COLBODY_SPHERE {                // 0x3c bytes
+    /* +0x00 */ I3D_frame  *frame;                // [H] the sphere frame; 0 once baked
+    /* +0x04 */ S_vector    centre_model;         // [H] the centre, model space
+    /* +0x10 */ S_vector    sweep;                // [H] the centre's sweep over the step
+    /* +0x1c */ S_vector    add_track;            // [H] written only as zero
+    /* +0x28 */ S_vector    centre_world;         // [H] the centre, world space
+    /* +0x34 */ float       radius;               // [H] half the frame box's height, scaled
+    /* +0x38 */ uint32_t    impact_ms;            // [H] ms since its last impact particle
+} S_COLBODY_SPHERE;
+```
+
+### 1i. `S_DEFORM_ZONE` — one deformable zone, 0x34 bytes
+
+One per model frame tagged `[DEFORM BODY]` .. `[DEFORM ROOF]` in `deform_zones` (`+0x294`); `deform_zones_pristine` (`+0x284`) holds a copy of each with a cloned mesh. The developers' name (§12).
+
+```c
+typedef struct S_DEFORM_ZONE {                   // 0x34 bytes
+    /* +0x00 */ I3D_object *frame;                // [H] the zone frame, an `'OBJ_'` visual
+    /* +0x04 */ I3D_mesh_object *mesh;            // [H] its mesh; the pristine copy holds a clone
+    /* +0x08 */ I3D_material *glass_material;     // [H] the cracked-glass material of a type-3 zone
+    /* +0x0c */ int16_t     type;                 // [H] 1..9, [DEFORM BODY] .. [DEFORM ROOF]
+    /* +0x0e */ uint16_t    flags;                // [H] 0x1 broken, 0x2 hit since the last visual pass
+    /* +0x10 */ float       damage_divisor;       // [H] km/h times mass
+    /* +0x14 */ float       damage_threshold;     // [H] km/h times mass
+    /* +0x18 */ float       health_max;           // [H] the health scale and the repair value
+    /* +0x1c */ float       glass_crack_health;   // [H] below it the cracked material is swapped in
+    /* +0x20 */ float       health;               // [H] zone health
+    /* +0x24 */ float       damage_resist;        // [H] hit reduction, percent
+    /* +0x28 */ float       displacement_limit[3];  // [H] per-axis limit of a vertex's displacement
+} S_DEFORM_ZONE;
+```
+
+### 1j. `S_engine_sound_bank` — one five-sound engine bank, 0xa8 bytes
+
+The on-load and coast banks, `+0x768`, `+0x810`, `+0xa5c` and `+0xb04`; entry `k` of each array belongs to sound `k` of the bank (§8e). Our name.
+
+```c
+typedef struct S_engine_sound_bank {             // 0xa8 bytes
+    /* +0x00 */ float       pitch_min[5];         // [H] pitch at the lowest audible revs
+    /* +0x14 */ float       pitch_max[5];         // [H] pitch at the highest audible revs
+    /* +0x28 */ float       revs_min[5];          // [H] audible band start, percent of idle..max revs
+    /* +0x3c */ float       revs_max[5];          // [H] audible band end
+    /* +0x50 */ float       revs_fade_in_end[5];  // [H] the fade-in ends here
+    /* +0x64 */ float       revs_fade_out_start[5];  // [H] the fade-out starts here
+    /* +0x78 */ float       volume_load[5];       // [H] volume p6, 0..1
+    /* +0x8c */ float       volume_coast[5];      // [H] volume p7, 0..1
+    /* +0xa0 */ uint8_t     mute_in_neutral[5];   // [H] 1 = silent in neutral
+} S_engine_sound_bank;
+```
+
+### 1k. `S_engine_sound_bank_nomute` — the reverse engine bank, 0xa0 bytes
+
+The reverse banks, `+0x8b8` and `+0xbac`: the eight float arrays of `S_engine_sound_bank` at the same offsets, no mute bytes. Our name.
+
+```c
+typedef struct S_engine_sound_bank_nomute {       // 0xa0 bytes
+    /* +0x00 */ float       pitch_min[5];         // [H] pitch at the lowest audible revs
+    /* +0x14 */ float       pitch_max[5];         // [H] pitch at the highest audible revs
+    /* +0x28 */ float       revs_min[5];          // [H] audible band start, percent of idle..max revs
+    /* +0x3c */ float       revs_max[5];          // [H] audible band end
+    /* +0x50 */ float       revs_fade_in_end[5];  // [H] the fade-in ends here
+    /* +0x64 */ float       revs_fade_out_start[5];  // [H] the fade-out starts here
+    /* +0x78 */ float       volume_load[5];       // [H] volume p6, 0..1
+    /* +0x8c */ float       volume_coast[5];      // [H] volume p7, 0..1
+} S_engine_sound_bank_nomute;
+```
+
+### 1l. `S_TYRE` — one tyre type, 0x28 bytes
+
+The tyre list at `g_vehicle_tyre_list_begin` (§8a): `vehicle_set_tyres` puts a `"user"` entry with id 0 and no surface records first, then copies the tyres `car_load_tyre_surfaces` reads from `tables\tyres.bin` (§1n). A wheel's `tyre_index` points into it; index 0 makes the wheel use its own grip set (§1a). The developers' name (§12).
+
+```c
+typedef struct S_TYRE {                          // 0x28 bytes
+    /* +0x00 */ int32_t     id;                   // [H] the tyre id the CARINIT axle record names; 0 = the "user" entry
+    /* +0x04 */ char        name[32];             // [M] the tyres.bin name; no reader located
+    /* +0x24 */ std::vector<S_TYRE_SURFACE> *surfaces;  // [H] heap vector of the surface records (§1m); NULL on entry 0
+} S_TYRE;
+```
+
+### 1m. `S_TYRE_SURFACE` — one tyre on one surface material, 0x5c bytes
+
+One per surface material of a tyre, in `S_TYRE.surfaces`. A normal half `+0x04`..`+0x2c` and a burst-tyre half `+0x30`..`+0x58` of the same shape; `vehicle_move` takes the burst half while wheel bit `0x80000000` is set. A wheel's `surface_index` is the position of its struck material in the list. Our name (§12).
+
+```c
+typedef struct S_TYRE_SURFACE {                  // 0x5c bytes
+    /* +0x00 */ uint32_t    material_id;          // [H] the surface material the record applies to
+    /* +0x04 */ float       grip_cap;             // [H] both grips are clamped to it
+    /* +0x08 */ float       slip_limit;           // [H] slip angle limit, radians
+    /* +0x0c */ float       slide_grip_factor;    // [H] both grips times it while the wheel slides or is locked
+    /* +0x10 */ float       spin_speed_range;     // [U] no reader: vehicle_move takes the wheel's own range
+    /* +0x14 */ float       forward_grip_spin;    // [H] forward grip per load at a full spin ramp
+    /* +0x18 */ float       forward_grip;         // [H] forward grip per load
+    /* +0x1c */ float       forward_grip_spin_drop;  // [H] forward_grip - forward_grip_spin
+    /* +0x20 */ float       side_grip_spin;       // [H] side grip per load at a full spin ramp
+    /* +0x24 */ float       side_grip;            // [H] side grip per load
+    /* +0x28 */ float       side_grip_spin_drop;  // [H] side_grip - side_grip_spin
+    /* +0x2c */ float       rolling_resistance;   // [H] over the radius times the load, along the rolling direction
+    /* +0x30 */ float       burst_grip_cap;       // [H] grip_cap of a burst tyre
+    /* +0x34 */ float       burst_slip_limit;     // [H] slip_limit of a burst tyre
+    /* +0x38 */ float       burst_slide_grip_factor;  // [H] slide_grip_factor of a burst tyre
+    /* +0x3c */ float       burst_spin_speed_range;   // [U] no reader, as +0x10
+    /* +0x40 */ float       burst_forward_grip_spin;  // [H] forward_grip_spin of a burst tyre
+    /* +0x44 */ float       burst_forward_grip;   // [H] forward_grip of a burst tyre
+    /* +0x48 */ float       burst_forward_grip_spin_drop;  // [H] burst_forward_grip - burst_forward_grip_spin
+    /* +0x4c */ float       burst_side_grip_spin; // [H] side_grip_spin of a burst tyre
+    /* +0x50 */ float       burst_side_grip;      // [H] side_grip of a burst tyre
+    /* +0x54 */ float       burst_side_grip_spin_drop;  // [H] burst_side_grip - burst_side_grip_spin
+    /* +0x58 */ float       burst_rolling_resistance;   // [H] rolling_resistance of a burst tyre
+} S_TYRE_SURFACE;
+```
+
+### 1n. `S_TYRE_SURFACE_FILE` — one surface entry of `tables\tyres.bin`, 0x4c bytes
+
+`car_convert_tyre_surface` turns it into the `S_TYRE_SURFACE` fields `+0x04`..`+0x58`: two values times 1000, two from degrees to radians, the rest copied, and the three drops computed. Our name (§12).
+
+```c
+typedef struct S_TYRE_SURFACE_FILE {             // 0x4c bytes
+    /* +0x00 */ float       grip_cap;             // [H] S_TYRE_SURFACE +0x04, times 1000
+    /* +0x04 */ float       slip_limit_deg;       // [H] +0x08, degrees to radians
+    /* +0x08 */ float       slide_grip_factor;    // [H] +0x0c
+    /* +0x0c */ float       spin_speed_range;     // [H] +0x10
+    /* +0x10 */ float       forward_grip_spin;    // [H] +0x14; with +0x14 it gives +0x1c
+    /* +0x14 */ float       forward_grip;         // [H] +0x18
+    /* +0x18 */ float       side_grip_spin;       // [H] +0x20; with +0x1c it gives +0x28
+    /* +0x1c */ float       side_grip;            // [H] +0x24
+    /* +0x20 */ float       rolling_resistance;   // [H] +0x2c
+    /* +0x24 */ float       burst_grip_cap;       // [H] +0x30, times 1000
+    /* +0x28 */ float       burst_slip_limit_deg; // [H] +0x34, degrees to radians
+    /* +0x2c */ float       burst_slide_grip_factor;  // [H] +0x38
+    /* +0x30 */ float       burst_spin_speed_range;   // [H] +0x3c
+    /* +0x34 */ float       burst_forward_grip_spin;  // [H] +0x40; with +0x38 it gives +0x48
+    /* +0x38 */ float       burst_forward_grip;   // [H] +0x44
+    /* +0x3c */ float       burst_side_grip_spin; // [H] +0x4c; with +0x40 it gives +0x54
+    /* +0x40 */ float       burst_side_grip;      // [H] +0x50
+    /* +0x44 */ float       burst_rolling_resistance;  // [H] +0x58
+    /* +0x48 */ float       unread_48;            // [U] not converted; shipped 0
+} S_TYRE_SURFACE_FILE;
+```
+
+**`tables\tyres.bin`.** A version dword (1) and a tyre count, then per tyre: a dword with the byte size of the rest of the tyre block, the 32-byte name, the id and a surface count; per surface: the material id, a size dword (76) and one `S_TYRE_SURFACE_FILE`. `car_load_tyre_surfaces` skips the block size, refuses any other version and appends each tyre with its surface vector to a list it hands to `vehicle_set_tyres`. The shipped file holds four tyres, `michellin` (id 42), `Normal` (18468), `Racing` (6335) and `Semi racing` (26501), with 44 surface records each, listed in descending material id order; the lookup by `material_id` makes the order irrelevant.
+
+### 1o. `S_VEH_MATERIAL` — the vehicle block of one surface material, 0x30 bytes
+
+One per surface material in the material list (§8a), built by `car_load_materials` from `tables\materials.def`; `def-files-docs/materialy.md` §1a maps every field to its file offset and gives the clamps and shipped values. Readers reach a record through `g_vehicle_material_index_by_id[material id]`. The developers' name (§12).
+
+```c
+typedef struct S_VEH_MATERIAL {                  // 0x30 bytes
+    /* +0x00 */ uint32_t    material_id;          // [H] the surface material id; the key of g_vehicle_material_index_by_id
+    /* +0x04 */ float       bump_gap_min;         // [H] shortest flat stretch between two wheel bumps
+    /* +0x08 */ float       bump_gap_max;         // [H] longest flat stretch
+    /* +0x0c */ float       bump_length_min;      // [H] shortest wheel bump
+    /* +0x10 */ float       bump_length_max;      // [H] longest wheel bump
+    /* +0x14 */ float       bump_height_max;      // [H] largest bump height, applied with a random sign
+    /* +0x18 */ float       body_friction;        // [H] friction of a car body sliding on the surface
+    /* +0x1c */ float       body_impulse_factor;  // [H] impulse factor of a car body striking it; 1 = no bounce
+    /* +0x20 */ int32_t     wheel_particle_moving;  // [H] wheel particle above 3 m/s
+    /* +0x24 */ int32_t     wheel_particle_skid;  // [H] wheel particle while wheel bits 0x10000a0 are set
+    /* +0x28 */ int32_t     body_particle;        // [H] body-impact particle; negative also scatters debris
+    /* +0x2c */ uint8_t     skid_sound;           // [H] tyre screech allowed
+    /* +0x2d */ uint8_t     skid_marks;           // [H] skid marks allowed
+} S_VEH_MATERIAL;
+```
+
+### 1p. `S_VEH_PARTICLE` — one particle emitter, 0x1c bytes
+
+One per `tables\particles.def` record in the particle list (§8a), built by `car_load_particle_effects`; the four emitters `vehicle_update_motor_particles`, `vehicle_update_wheel_particles`, `vehicle_update_exhaust_particles` and `vehicle_emit_body_collision_particles` select one by id. The developers' name (§12).
+
+```c
+typedef struct S_VEH_PARTICLE {                  // 0x1c bytes
+    /* +0x00 */ I3D_emitor *emitter;              // [H] the emitter frame (frame type 17); NULL in the default record
+    /* +0x04 */ S_vector    base_velocity;        // [H] SetParam 0x0d..0x0f minus the emitting point's velocity
+    /* +0x10 */ S_vector    base_velocity_2;      // [H] SetParam 0x10..0x12 minus 0.1 x that velocity
+} S_VEH_PARTICLE;
+```
+
+### 1q. `S_STRIP` — one strip frame, 0xc bytes
+
+One per `STRIP*` frame in `strips_left` / `strips_right`, built by `vehicle_init_parts_and_defaults`; `vehicle_update_strips` stretches the wheel-bound ones every frame. The developers' name (§12).
+
+```c
+typedef struct S_STRIP {                         // 0xc bytes
+    /* +0x00 */ I3D_frame  *frame;                // [H] the STRIP* frame
+    /* +0x04 */ float       rest_length;          // [H] the frame box's z extent; scale z = span / it
+    /* +0x08 */ uint16_t    wheel_index;          // [H] axle * 2, + 1 on the right
+    /* +0x0a */ uint16_t    kind;                 // [H] 0x1 stretched to the wheels; 0x2 / 0x4 one end at the frame (§2t)
+} S_STRIP;
+```
+
+### 1r. `S_AXLE` — one axle frame, 0x18 bytes
+
+One per `AXIS_<n>0` frame in `axle_frames` and per `AXIS_<n>L` / `AXIS_<n>R` frame in `axle_side_frames`, built by `vehicle_init_axes`; `vehicle_update_axis` places and stretches them. The developers' name (§12).
+
+```c
+typedef struct S_AXLE {                          // 0x18 bytes
+    /* +0x00 */ I3D_frame  *frame;                // [H] the AXIS_* frame
+    /* +0x04 */ int32_t     axle;                 // [H] the axle number in the frame name
+    /* +0x08 */ S_vector    offset;               // [H] the frame name's [x y z] times 0.01; x negated on R
+    /* +0x14 */ uint8_t     left;                 // [H] 1 = AXIS_<n>L: stretched toward the left wheel
+    /* +0x15 */ uint8_t     aims_wheels;          // [H] 1 = also aims the steered wheel frames
+} S_AXLE;
+```
+
+### 1s. `S_EXHAUST` — one exhaust outlet, 0x18 bytes
+
+One per `EXHAUST*` frame in `exhausts`, built by `vehicle_init`. The developers' name (§12).
+
+```c
+typedef struct S_EXHAUST {                       // 0x18 bytes
+    /* +0x00 */ S_vector    pos;                  // [H] the EXHAUST* frame's position, vehicle space
+    /* +0x0c */ S_vector    dir;                  // [H] the frame's z axis, vehicle space; the smoke leaves along minus it
+} S_EXHAUST;
+```
+
+### 1t. `S_COL_POM` — the body-collision enumeration context, 0xc bytes
+
+A stack record `vehicle_init` builds for the `BODYCOL*` enumeration and `vehicle_collect_coll_spheres`
+rebuilds for each recursion; the enumeration callbacks receive its address as their context. The
+developers' name (§12).
+
+```c
+typedef struct S_COL_POM {                       // 0xc bytes
+    /* +0x00 */ int32_t     name_skip;            // [H] the callbacks compare each frame name from this offset
+    /* +0x04 */ I3D_frame  *root_frame;           // [M] vehicle_init stores the model's root frame
+    /* +0x08 */ void       *list;                 // [H] the list the pass fills or walks (§2w)
+} S_COL_POM;
+```
+
+### 1u. `C_Vehicle_vtbl` — the one virtual
+
+`vehicle_sound_slot_init` opens each vehicle sound through slot 0 with the vehicle in ECX; the function
+in the slot, `vehicle_open_sound`, does not read ECX and forwards to `i3d_cache_sound_open`.
+
+```c
+typedef struct C_Vehicle_vtbl {              // 1 slot, `g_vehicle_vt` @ `0x0063cf7c`
+    /* +0x00 */ C_Vehicle_vt_open_sound *open_sound; // [H] slot 0: (I3D_sound *, char *file_name, uint flags) -> int
+} C_Vehicle_vtbl;
+```
+
+### 1v. `S_vehicle_callbacks` — the owner callback bank, 0x38 bytes
+
+The fourteen slots of `C_Vehicle+0x364` (§10). Each slot type is the prototype of the function `car_init` installs, called with the owning `C_car` in ECX (`__thiscall`); `+0x20` has no setter, and its type is read off its one call (§10b).
+
+```c
+typedef struct S_vehicle_callbacks {        // 0x38 bytes, embedded at C_Vehicle + 0x364
+    /* +0x00 */ C_Vehicle_cb_collision *collision;               // [H] installed: car_react_to_and_report_collision
+    /* +0x04 */ C_Vehicle_cb_collision_quiet *collision_quiet;   // [H] installed: car_react_to_collision
+    /* +0x08 */ C_Vehicle_cb_collision_info *collision_info;     // [H] installed: car_get_collision_info
+    /* +0x0c */ C_Vehicle_cb_actor_filter *actor_filter;         // [H] installed: car_collision_filter_actor
+    /* +0x10 */ C_Vehicle_cb_was_collision *was_collision;       // [H] installed: car_on_collision_apply_damage
+    /* +0x14 */ C_Vehicle_cb_prepare_dropout *prepare_dropout;   // [H] installed: car_prepare_body_part_dropout
+    /* +0x18 */ C_Vehicle_cb_prepare_dropout *prepare_wheel_dropout; // [H] installed: car_prepare_wheel_dropout
+    /* +0x1c */ C_Vehicle_cb_break_glass *break_glass;           // [H] installed: car_break_glass
+    /* +0x20 */ C_Vehicle_cb_init_hook *init_hook;               // [H] no setter; called (owner_car, frame) (§10b)
+    /* +0x24 */ C_Vehicle_cb_owner *wake_up;                     // [H] installed: car_wake_up
+    /* +0x28 */ C_Vehicle_cb_body_collision_filter *body_collision_filter; // [H] installed: car_on_body_surface_contact
+    /* +0x2c */ C_Vehicle_cb_wheel_collision_filter *wheel_collision_filter; // [H] installed: car_collision_filter_wheel
+    /* +0x30 */ C_Vehicle_cb_deform_part *deform_part;           // [H] installed: car_add_deform_scratch
+    /* +0x34 */ C_Vehicle_cb_owner *repair;                      // [H] installed: car_clear_damage_decals
+} S_vehicle_callbacks;
+```
+
+### 1w. `S_skid_slot` — one skid mark of a wheel's ring, 0x14 bytes
+
+```c
+typedef struct S_skid_slot { // 0x14 bytes
+    /* +0x00 */ I3D_frame *start_frame; // [H] placed at the start of the mark
+    /* +0x04 */ I3D_frame *start_mark;  // [H] scaled to the tyre width
+    /* +0x08 */ I3D_frame *body_frame;  // [H] shown once the mark is started
+    /* +0x0c */ I3D_frame *body_mark;   // [M] the fourth frame
+    /* +0x10 */ uint8_t active;         // [H] the slot shows a mark
+    /* +0x11 */ uint8_t started;        // [H] the first segment was placed
+    /* +0x12 */ uint8_t body_shown;     // [H] body_frame is on
+} S_skid_slot;
+```
+
+The first pair of frames draws the start of a mark, the second pair its running body.
+
+### 1x. `U_vector_or_vector_i3d_frame_ptr` — a stack slot `vehicle_init_lights` shares, 16 bytes
+
+`vehicle_init_lights` multiplies a lamp frame's world position by a matrix into a 16-byte stack slot
+(an `S_vector`, the destination of `S_vector::operator*`) and, in a later loop, collects a frame's
+objects in the same slot (the frame vector that `enum_frames` with
+`vehicle_cb_enum_object_list` fills). Both temporaries start at the slot's base, so the slot is a
+union and the decompiler picks the member per access.
+
+```c
+typedef union U_vector_or_vector_i3d_frame_ptr { // 16 bytes; a stack slot two temporaries share
+    /* +0x00 */ S_vector position;                // [H] the lamp frame's position times the matrix
+    /* +0x00 */ std::vector<I3D_frame *> frames;  // [H] the objects under the lamp frame
+} U_vector_or_vector_i3d_frame_ptr;
+```
+
+### 1y. `S_vehicle_zone_save` — one deform zone in the vehicle save state, 0x12 bytes + codes
+
+`vehicle_save_state` writes one per deform zone after the light rows; `moved_lod0` + `moved_lod1`
+packed vertex codes (one dword each, 6 bits per axis) follow the record, so the next record starts
+`0x12 + 4 * (moved_lod0 + moved_lod1)` bytes later. `vehicle_load_state` walks them the same way.
+
+```c
+typedef struct S_vehicle_zone_save {         // 0x12 bytes, packed
+    /* +0x00 */ uint32_t part_tag;           // [H] vehicle_get_part_name_tag of the zone
+    /* +0x04 */ uint16_t flags;              // [H] S_DEFORM_ZONE flags
+    /* +0x06 */ float health;                // [H] S_DEFORM_ZONE health
+    /* +0x0a */ int32_t moved_lod0;          // [H] moved vertices of LOD 0
+    /* +0x0e */ int32_t moved_lod1;          // [H] moved vertices of LOD 1
+} S_vehicle_zone_save;
+```
+
 ## 2. Field evidence
 
-Writers and readers are the class's own functions (a census of `this`-relative accesses, plus a
-displacement census of `vehicle_init`, which reaches `this` through a stack slot), and the external
-accesses read in the bodies named; the external users not read are Open item 6.
+Writers and readers are every function whose typed decompilation accesses the field: the class's
+own functions (a census of `this`-relative accesses, plus a displacement census of `vehicle_init`,
+which reaches `this` through a stack slot) and the external users. Code outside the class reaches a
+`C_Vehicle` field through its `C_car`; `(as car+0xNNN)` gives that spelling. Accesses the typed code
+does not resolve to the field are Open item 6.
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| `+0x000` | `vtable` | H | `vehicle_ctor`, `vehicle_dtor` | the virtual call of `vehicle_open_sound` | the PS2 vtable also has one method, `OpenSnd` |
+| `+0x000` | `vtable` | H | `vehicle_ctor`, `vehicle_dtor`, `car_ctor`, `car_dtor`, `car_extended_ctor`, `car_extended_dtor` (all as car+0x70) | the virtual call of `vehicle_open_sound`, `vehicle_sound_slot_init`, `vehicle_create_special_light_projector` | the PS2 vtable also has one method, `OpenSnd` |
 | `+0x004` | `rest_ms` | H | `vehicle_game_init`, `vehicle_tick_drivetrain`, `vehicle_update_visuals` (0 on a contact latch) | `vehicle_tick_drivetrain` | past 4000 with `master_flags` `0x2`, bit `0x1` is cleared: the car sleeps |
 | `+0x008` | `rest_anchor[3]` | H | `vehicle_game_init`, `vehicle_tick_drivetrain` | `vehicle_tick_drivetrain` | reset to `+0x39c`, with `+0x04` = 0, once the root is 0.15 m or more away |
 | `+0x014` | `burst_tyre_quiet_ms` | H | `vehicle_game_init` (30000), `vehicle_reset` (30000 on a repair), `vehicle_update_visuals` | `vehicle_update_visuals` | + frame ms, 0 while any wheel has bits `0x80000000` and `0x8` and neither `0x20` nor `0x40000000`, held at 1000; below 1000 `vehicle_update_flat_tyre_sound(1)`, else `(0)` |
@@ -434,13 +934,13 @@ accesses read in the bodies named; the external users not read are Open item 6.
 | `+0x020` | `strip_phase_right` | H | `vehicle_game_init` (0), `vehicle_update_strips` | `vehicle_update_strips` | as `+0x01c` |
 | `+0x024` | `idle_throttle_floor` | H | `vehicle_apply_carinit_params` (`f / (f + +0x4f0)`, `f = idle_revs / max_revs * +0x638`) | `vehicle_tick_drivetrain`, `vehicle_compute_motor_force` | an asleep car whose throttles are both at or below it only turns its revs |
 | `+0x028` | `contact_latch` | H | `vehicle_game_init`, `vehicle_update_visuals`, `vehicle_wheel_contact_solve`, `vehicle_body_coll_resolve` | `vehicle_update_visuals` | 1 when a wheel's or the body's contact record has flag `0x10000`; `vehicle_update_visuals` copies it into bit `0x2000000` of `+0x224`, sets `master_flags` `0x1`, zeroes `+0x228` and `+0x04`, and clears it |
-| `+0x02c` | `bumps_enabled` | H | `vehicle_game_init` (1.0) | `vehicle_update_visuals` | the only store in the image (a scan of the class and of every `car_`, `driver_`, `pursuit_event_`, `traffic_`, `player_`, `police_` function) |
+| `+0x02c` | `bumps_enabled` | H | `vehicle_game_init` (1.0) | `vehicle_update_visuals`, `car_explosion` | the only store in the image (a scan of the class and of every `car_`, `driver_`, `pursuit_event_`, `traffic_`, `player_`, `police_` function) |
 | `+0x030` | `steer_to_point[3]` | H | `vehicle_game_init` (0), `driver_turn` (as car+0xa0) | `vehicle_move` | the driver's `+0xc4` point + 20 * its `+0xd0` direction; the angle to it / `+0x68c`, signed by the right axis and clamped to 1, goes through `vehicle_set_steer` |
 | `+0x03c` | `steer_to_point_on` | H | `vehicle_game_init`, `driver_turn` (1), `driver_tick` (0) (both as car+0xac), `vehicle_update_visuals` (0 every frame) | `vehicle_move` | - |
 | `+0x040` | `grip_bonus` | H | `vehicle_game_init` (0), `driver_tick` (0.3 in its state 2, as car+0xb0) | `vehicle_move` (2) | added to wheel `+0xa0` / `+0xa4` |
 | `+0x044` | `drive_force_scale` | H | `vehicle_game_init` (1.0), `car_update` (as car+0xb4 = car+0x201c, every frame) | `vehicle_tick_drivetrain` (5), `vehicle_update_motor_revs`, `vehicle_move` | 1.0 on the flat, raised on a slope (the forward axis' y between 0.17 and 0.29) while car `+0x2020` is below 3.4, never below car `+0x2018` |
 | `+0x048` | `body_hit_last_step` | H | `vehicle_game_init` (1), `vehicle_move` | `vehicle_move` | a hit in the previous step forces the next resolve |
-| `+0x04c` | `front_axle_mid[3]` | H | `vehicle_game_init` | `vehicle_wheel_contact_solve` | times the body matrix: the front probe point. With `feature_flags` `0x800` clear and the car moving, one vertical line test per axle gives a ground plane; a wheel whose rest z (`+0x18`) is above `+0x488` uses the front plane |
+| `+0x04c` | `front_axle_mid` | H | `vehicle_game_init` | `vehicle_wheel_contact_solve` | times the body matrix: the front probe point. With `feature_flags` `0x800` clear and the car moving, one vertical line test per axle gives a ground plane; a wheel whose rest z (`+0x18`) is above `+0x488` uses the front plane |
 | `+0x058` | `rear_axle_mid[3]` | H | `vehicle_game_init` | `vehicle_wheel_contact_solve` | the rear probe point; the other wheels use the rear plane |
 | `+0x064` | `substep_count` | H | `vehicle_substep_move` | `vehicle_move` | the body collision runs only on the last sub-step unless `feature_flags` `0x400` |
 | `+0x066` | `substep_index` | H | `vehicle_substep_move` (0), `vehicle_move` (+1) | `vehicle_move` | - |
@@ -453,44 +953,44 @@ accesses read in the bodies named; the external users not read are Open item 6.
 | `+0x118` | `dyn_colls_off` | H | `vehicle_game_init`, `vehicle_set_dynamic_colls_off` | `vehicle_save_state`, `vehicle_set_dynamic_colls_off`, `vehicle_set_special_dynamic_colls`, `vehicle_update_visuals` | `vehicle_set_dynamic_colls_off` changes it only on a change and then inserts (0) or erases (1) `+0x2ac` or the `+0x1f38` records |
 | `+0x119` | `has_roof` | H | `vehicle_ctor` (1), `vehicle_apply_carinit_params` (CARINIT byte `+0x5fc`) | `car_on_collision_apply_damage` (as car+0x189) | the hit-from-above occupant damage applies only to cars without it (`def-files-docs/vehicles-bin.md` §4c) |
 | `+0x11a` | `has_strips` | H | `vehicle_game_init` | `vehicle_tick_drivetrain`, `vehicle_update_visuals`, `vehicle_move` | the drive force is shared by each driven wheel's grip `+0xa0` against its side's sum instead of being divided per wheel; with `+0x410` it lets the automatic shift run |
-| `+0x11c` | `wheel_coll_masks[2]` | H | `vehicle_ctor` | `vehicle_wheel_contact_solve` (3 each) | the last two arguments of `collision_test_line_vertical_thunk` |
-| `+0x124` | `body_coll_masks[2]` | H | `vehicle_ctor` | `vehicle_body_coll_resolve` (3 each) | the last two arguments of `collision_test_sphere_swept_thunk` and of the moving-box test |
-| `+0x12c` | `root_parent_frame` | H | `vehicle_reset_from_frame`, `vehicle_reset`, `vehicle_game_init`, `vehicle_update_visuals` (every frame) | `vehicle_reset_from_frame`, `vehicle_reset`, `vehicle_apply_light_state` | frame `+0x120`; every lamp and special-projector object is linked to it (vtable `+0x2c`) |
+| `+0x11c` | `wheel_coll_masks[2]` | H | `vehicle_ctor`, `car_update` (as car+0x18c) | `vehicle_wheel_contact_solve` (3 each) | the last two arguments of `collision_test_line_vertical_thunk` |
+| `+0x124` | `body_coll_masks[2]` | H | `vehicle_ctor`, `car_update` (as car+0x194) | `vehicle_body_coll_resolve` (3 each) | the last two arguments of `collision_test_sphere_swept_thunk` and of the moving-box test |
+| `+0x12c` | `root_parent_frame` | H | `vehicle_reset_from_frame`, `vehicle_reset`, `vehicle_game_init`, `vehicle_update_visuals` (every frame), `car_reset`, `car_reset_seats_and_routes` (both as car+0x19c) | `vehicle_reset_from_frame`, `vehicle_reset`, `vehicle_apply_light_state`, `car_update` (as car+0x19c) | frame `+0x120`; every lamp and special-projector object is linked to it (vtable `+0x2c`) |
 | `+0x130` | `particle_velocity_scale` | H | `vehicle_ctor`, `vehicle_game_init`, `vehicle_update_visuals` | `vehicle_emit_body_collision_particles`, `vehicle_update_exhaust_particles`, `vehicle_update_motor_particles`, `vehicle_update_wheel_particles` | `vehicle_update_visuals` stores the scene's slot `+0x68` value at the centre of mass every 300 ms (`+0x134`) while `+0x360` is set |
 | `+0x134` | `sector_refresh_ms` | H | `vehicle_ctor`, `vehicle_game_init` (0), `vehicle_update_visuals` | `vehicle_update_visuals` | - |
-| `+0x138` | `gear_drive_state` | H | `vehicle_apply_carinit_params`, `vehicle_ctor` | `vehicle_move`, `vehicle_set_brake`, `vehicle_set_gear`, `vehicle_set_power`, `vehicle_tick_drivetrain`, `vehicle_update_motor_revs`, `vehicle_update_visuals` | `vehicle_set_gear` refuses a reverse gear while it is 1 |
+| `+0x138` | `drive_kind` | H | `vehicle_apply_carinit_params`, `vehicle_ctor` | `vehicle_move`, `vehicle_set_brake`, `vehicle_set_gear`, `vehicle_set_power`, `vehicle_tick_drivetrain`, `vehicle_update_motor_revs`, `vehicle_update_visuals` | kind of drive: 0 = one drive force, steered wheels; 2 = the same with the steered hubs held straight (`vehicle_update_steering_wheels`); 1 = each side has its own force (`throttle`, `throttle_reverse`), `vehicle_set_gear` refuses a reverse gear; no code on the PC writes 1 |
 | `+0x13c` | `handbrake_locks_wheels` | H | `vehicle_game_init`, `vehicle_load_state`, `pursuit_event_dispatch_pursuit_vehicle`, `pursuit_event_dispatch_escape_vehicle`, `pursuit_event_remove_vehicle`, `pursuit_event_save_game_load` (as car+0x1ac) | `vehicle_move`, `vehicle_save_state` | set: a handbrake wheel's force is minus its grip along its slip and it gets wheel bit `0x20`; clear: the handbrake adds `+0x4b0` along the rolling direction. Set on every car a chase record takes |
-| `+0x140` | `lock_count` | H | `vehicle_game_init`, `vehicle_load_state`, `vehicle_lock` | `vehicle_lock`, `vehicle_save_state`, `vehicle_tick_drivetrain` | bit `0x10000000` of `+0x224` follows it |
+| `+0x140` | `lock_count` | H | `vehicle_game_init`, `vehicle_load_state`, `vehicle_lock`, `car_reset` (as car+0x1b0) | `vehicle_lock`, `vehicle_save_state`, `vehicle_tick_drivetrain` | bit `0x10000000` of `+0x224` follows it |
 | `+0x144` | `lamp_damage_divisor` | H | `vehicle_apply_carinit_params` (CARINIT `[0x1bf]` km/h to m/s, times `+0x670`) | `vehicle_deform` | `lamp+0x18 -= ((F - F * +0x154 / 100) / +0x144) * +0x14c` for every unbroken lamp within the impact radius whose zone is not type 5 |
 | `+0x148` | `lamp_damage_threshold` | H | `vehicle_apply_carinit_params` (CARINIT `[0x1c0]` km/h to m/s, times `+0x670`) | `vehicle_deform` | the lamp loss runs only above it or with argument bit `0x1`, never with argument bit `0x2` |
 | `+0x14c` | `lamp_health_init` | H | `vehicle_apply_carinit_params` | `vehicle_deform`, `vehicle_init_damage` | read per lamp by `vehicle_init_damage`; `vehicle_deform` also scales the lamp loss by it (`+0x144`) |
 | `+0x150` | `lamp_break_health` | H | `vehicle_apply_carinit_params` (CARINIT `[0x1c2]`) | `vehicle_deform` (2) | sets lamp `+0x14` bit `0x1`, also when a type-5 zone passes its health to its lamps |
 | `+0x154` | `lamp_damage_resist` | H | `vehicle_apply_carinit_params` (CARINIT `[0x1c3]`) | `vehicle_deform` | `+0x144`..`+0x154` are the lamp damage block, in the shape and formula of the engine and gearbox pools; a type-5 zone takes the same words |
-| `+0x158` | `strips_left` | H | `vehicle_ctor`, `vehicle_init_strip_and_smoke_emitters` (through `stl_insert_n_shift_stride_0xc`) | `vehicle_game_init` (count), `vehicle_apply_carinit_params`, `vehicle_update_strips` | one element per `STRIPL*`, `STRIPML*`, `STRIPFL*`, `STRIPBL*` frame: `+0x00` frame, `+0x04` rest length (scale z = span / it), `+0x08` ushort wheel index (axle * 2), `+0x0a` ushort kind (bit `0x1` processed; `0x2` / `0x4` one end at the frame's own position; else between wheel `i` and `i + 2`) |
-| `+0x168` | `strips_right` | H | `vehicle_ctor`, `vehicle_init_strip_and_smoke_emitters` (through `stl_insert_n_shift_stride_0xc`) | `vehicle_game_init` (count), `vehicle_apply_carinit_params`, `vehicle_update_strips` | as `+0x158`, from `STRIPR*`, `STRIPMR*`, `STRIPFR*`, `STRIPBR*` (wheel index axle * 2 + 1); a wheel with a kind-`0x1` element gets wheel bit `0x200` |
-| `+0x178` | `net_damage_dirty` | H | `vehicle_game_init`, `vehicle_load_state`, `vehicle_deform` (`0x1`, `0x2`), `vehicle_apply_damage` (`0x4`, `0x8`), `vehicle_update_visuals` (clears `0x2`, `0x4`, `0x8`), `car_hit` (`0x2`, `0x4`, `0x8`), `car_on_collision_apply_damage` (clears `0x1`) (both as car+0x1e8) | `vehicle_apply_damage`, `vehicle_update_visuals`, `vehicle_save_state`, `car_on_collision_apply_damage`, `car_post_dirty_net_event_msgs` (as car+0x1e8) | `0x1` a zone mesh moved (in session state 7 `car_on_collision_apply_damage` calls `car_queue_collision_damage_record`), `0x2` zone or wheel damage applied, `0x4` engine pool drained, `0x8` gearbox pool drained; `0x2` / `0x4` / `0x8` post the messages `0x28` / `0x29` / `0x2a`; each drain runs only while its bit is clear |
+| `+0x158` | `strips_left` | H | `vehicle_ctor`, `vehicle_init_parts_and_defaults` (through `stl_insert_n_shift_stride_0xc`) | `vehicle_game_init` (count), `vehicle_apply_carinit_params`, `vehicle_update_strips`, `vehicle_dtor` | one `S_STRIP` (§1q, §2t) per `STRIPL*`, `STRIPML*`, `STRIPFL*`, `STRIPBL*` frame |
+| `+0x168` | `strips_right` | H | `vehicle_ctor`, `vehicle_init_parts_and_defaults` (through `stl_insert_n_shift_stride_0xc`) | `vehicle_game_init` (count), `vehicle_apply_carinit_params`, `vehicle_update_strips`, `vehicle_dtor` | one `S_STRIP` per `STRIPR*`, `STRIPMR*`, `STRIPFR*`, `STRIPBR*` frame; a wheel with a kind-`0x1` element gets wheel bit `0x200` |
+| `+0x178` | `net_damage_dirty` | H | `vehicle_game_init`, `vehicle_load_state`, `vehicle_deform` (`0x1`, `0x2`), `vehicle_apply_damage` (`0x4`, `0x8`), `vehicle_update_visuals` (clears `0x2`, `0x4`, `0x8`), `car_hit` (`0x2`, `0x4`, `0x8`), `car_on_collision_apply_damage` (clears `0x1`) (both as car+0x1e8), `event_msg_car_damage_deserialize` | `vehicle_apply_damage`, `vehicle_update_visuals`, `vehicle_save_state`, `car_on_collision_apply_damage`, `car_post_dirty_net_event_msgs` (as car+0x1e8), `event_msg_car_damage_deserialize` | `0x1` a zone mesh moved (in session state 7 `car_on_collision_apply_damage` calls `car_queue_collision_damage_record`), `0x2` zone or wheel damage applied, `0x4` engine pool drained, `0x8` gearbox pool drained; `0x2` / `0x4` / `0x8` post the messages `0x28` / `0x29` / `0x2a`; each drain runs only while its bit is clear |
 | `+0x17c` | `lights` | H | `vehicle_ctor`, `vehicle_dtor`, `vehicle_init_lights` | `vehicle_add_projector_lights_to_sectors`, `vehicle_apply_light_state`, `vehicle_deactivate`, `vehicle_deform`, `vehicle_dtor`, `vehicle_get_save_state_size`, `vehicle_init_damage`, `vehicle_init_lights`, `vehicle_load_state`, `vehicle_remove_projector_lights_from_sectors`, `vehicle_reset`, `vehicle_reset_from_frame`, `vehicle_save_state`, `vehicle_set_projector_size`, `vehicle_light_at` (the vector as this) | - |
-| `+0x18c` | `special_projectors` | H | `vehicle_ctor`, `vehicle_dtor`, `vehicle_init_lights` | `vehicle_add_projector_lights_to_sectors`, `vehicle_apply_light_state`, `vehicle_deactivate`, `vehicle_dtor`, `vehicle_init_damage`, `vehicle_remove_projector_lights_from_sectors`, `vehicle_reset`, `vehicle_reset_from_frame`, `vehicle_switch_special_projector_texture`, `vehicle_special_projector_at` (the vector as this) | - |
-| `+0x19c` | `light_state` | H | `vehicle_apply_light_state`, `vehicle_game_done`, `vehicle_game_init`, `vehicle_load_state`, `vehicle_set_auto_indicators_from_steering`, `vehicle_set_emergency_lights`, `vehicle_set_headlights`, `vehicle_set_left_indicator`, `vehicle_set_light_script_override`, `vehicle_set_right_indicator`, `car_update`, `car_deactivate`, `car_unpack_light_state` (as car+0x20c) | `vehicle_apply_light_state`, `vehicle_get_light_script_override`, `vehicle_save_state`, `vehicle_set_auto_indicators_from_steering`, `vehicle_set_emergency_lights`, `vehicle_set_headlights`, `vehicle_set_left_indicator`, `vehicle_set_light_script_override`, `vehicle_set_right_indicator`, `vehicle_update_visuals`, `car_update`, `car_pack_light_state` (as car+0x20c) | - |
+| `+0x18c` | `special_projectors` | H | `vehicle_ctor`, `vehicle_dtor`, `vehicle_init_lights`, `vehicle_create_special_light_projector` | `vehicle_add_projector_lights_to_sectors`, `vehicle_apply_light_state`, `vehicle_deactivate`, `vehicle_dtor`, `vehicle_init_damage`, `vehicle_remove_projector_lights_from_sectors`, `vehicle_reset`, `vehicle_reset_from_frame`, `vehicle_switch_special_projector_texture`, `vehicle_special_projector_at` (the vector as this), `vehicle_create_special_light_projector` | - |
+| `+0x19c` | `light_state` | H | `vehicle_apply_light_state`, `vehicle_game_done`, `vehicle_game_init`, `vehicle_load_state`, `vehicle_set_auto_indicators_from_steering`, `vehicle_set_emergency_lights`, `vehicle_set_headlights`, `vehicle_set_left_indicator`, `vehicle_set_light_script_override`, `vehicle_set_right_indicator`, `car_update`, `car_deactivate`, `car_unpack_light_state`, `car_explosion`, `car_game_init`, `driver_do_lights`, `driver_reset`, `driver_tick`, `human_intern_use_car`, `human_put_in_car_at_seat`, `police_manager_deploy_vehicle_from_pool`, `traffic_car_activate_elements`, `traffic_car_change_state`, `traffic_car_deactivate_element` (all as car+0x20c); `traffic_car_ai`, `police_manager_acquire_from_pool_by_name`, `police_manager_try_dispatch_pursuit_for_target`, `police_manager_spawn_patrol_car_reinforcements_at_radius`, `traffic_car_activate_or_spawn_pursuit_vehicles`, `traffic_car_registry_set_hidden`, `traffic_car_spawn_mafia_pursuit_car`, `traffic_car_take_over_cruising_car` | `vehicle_apply_light_state`, `vehicle_get_light_script_override`, `vehicle_save_state`, `vehicle_set_auto_indicators_from_steering`, `vehicle_set_emergency_lights`, `vehicle_set_headlights`, `vehicle_set_left_indicator`, `vehicle_set_light_script_override`, `vehicle_set_right_indicator`, `vehicle_update_visuals`, `car_update`, `car_pack_light_state` (as car+0x20c); `traffic_car_ai`, `police_manager_acquire_from_pool_by_name`, `police_manager_try_dispatch_pursuit_for_target`, `police_manager_spawn_patrol_car_reinforcements_at_radius`, `traffic_car_activate_or_spawn_pursuit_vehicles`, `traffic_car_registry_set_hidden`, `traffic_car_spawn_mafia_pursuit_car`, `traffic_car_take_over_cruising_car` | - |
 | `+0x1a0` | `light_state_prev` | H | `vehicle_apply_light_state`, `vehicle_game_init`, `vehicle_load_state` | `vehicle_apply_light_state`, `vehicle_save_state` | `vehicle_apply_light_state` copies `+0x19c` into it on exit and tests its bit `0x80` |
 | `+0x1a4` | `blink_lit_s` | H | `vehicle_ctor`, `vehicle_load_state` | `vehicle_apply_light_state`, `vehicle_save_state` | §5 |
 | `+0x1a8` | `blink_dark_s` | H | `vehicle_ctor`, `vehicle_load_state` | `vehicle_apply_light_state`, `vehicle_save_state` | §5 |
 | `+0x1ac` | `blink_timer_s` | H | `vehicle_apply_light_state`, `vehicle_ctor`, `vehicle_load_state` | `vehicle_apply_light_state`, `vehicle_save_state` | §5 |
-| `+0x1b0` | `auto_indicator_steer_min` | H | `vehicle_ctor`, `vehicle_load_state` | `vehicle_apply_light_state`, `vehicle_save_state` | compared with `+0x6a4` while bit `0x8` of `+0x19c` is set |
+| `+0x1b0` | `auto_indicator_steer_min` | H | `vehicle_ctor`, `vehicle_load_state`, `car_ai_tick` (as car+0x220) | `vehicle_apply_light_state`, `vehicle_save_state` | compared with `+0x6a4` while bit `0x8` of `+0x19c` is set |
 | `+0x1b4` | `light_bar_period_s` | H | `vehicle_ctor`, `vehicle_load_state` | `vehicle_apply_light_state`, `vehicle_save_state` | §5 |
 | `+0x1b8` | `light_bar_timer_s` | H | `vehicle_apply_light_state`, `vehicle_ctor`, `vehicle_load_state` | `vehicle_apply_light_state`, `vehicle_save_state` | §5 |
 | `+0x1bc` | `own_body_friction` | H | `vehicle_ctor` (0), `vehicle_apply_carinit_params` (CARINIT byte `+0x5e4`) | `vehicle_body_coll_resolve` (2) | `+0x408` / `+0x40c` replace the struck material's `+0x18` / `+0x1c` |
 | `+0x1bd` | `own_bump_ranges` | H | `vehicle_ctor` (0), `vehicle_apply_carinit_params` (CARINIT byte `+0x620`) | `vehicle_update_visuals` | wheel `+0x1a4`..`+0x1b4` instead of the surface material's `+0x04`..`+0x14` |
 | `+0x1c0` | `unread_1c0` | U | `vehicle_game_init`, `vehicle_load_state`, `vehicle_update_visuals` | `vehicle_save_state` | every other `+0x1c0` load in the class is a wheel's bump height |
 | `+0x1c4` | `side_force_sum` | H | `vehicle_game_init`, `vehicle_load_state`, `vehicle_move` | `vehicle_move`, `vehicle_save_state`, `driver_fill_start_values` (as car+0x234) | `vehicle_move` zeroes it and adds `wheel+0xa4` per wheel |
-| `+0x1c8` | `forward_force_sum` | H | `vehicle_game_init`, `vehicle_load_state`, `vehicle_move` | `vehicle_move`, `vehicle_save_state`, `driver_fill_start_values` (as car+0x238) | `vehicle_move` adds `min(wheel+0xa0, wheel+0x118)` per wheel |
+| `+0x1c8` | `forward_force_sum` | H | `vehicle_game_init`, `vehicle_load_state`, `vehicle_move` | `vehicle_move`, `vehicle_save_state`, `driver_fill_start_values`, `car_ai_tick` (all as car+0x238) | `vehicle_move` adds `min(wheel+0xa0, wheel+0x118)` per wheel |
 | `+0x1cc` | `forward_force_cap` | H | `vehicle_apply_carinit_params` | `car_ai_tick` (3), `car_is_possible_collision`, `driver_fill_start_values` (as car+0x23c) | `car_ai_tick` brakes by `min(+0x1c8, +0x1cc) * 0.7 / +0x1cc * 0.4`; `car_is_possible_collision` returns at once below 0.0001 |
 | `+0x1d0` | `unread_1d0` | U | `vehicle_game_init`, `vehicle_load_state` | `vehicle_save_state` | Open item 3 |
 | `+0x1d4` | `handbrake_sound_latch` | H | `vehicle_game_init`, `vehicle_play_handbrake_sound`, `vehicle_reset`, `vehicle_reset_from_frame`, `vehicle_tick_drivetrain` | `vehicle_play_handbrake_sound` | - |
-| `+0x1d8` | `size_world[3]` | H | `vehicle_init` | `vehicle_get_size` | `vehicle_get_size(0)` |
-| `+0x1e4` | `size_model[3]` | H | `vehicle_init` | `vehicle_decode_position`, `vehicle_get_size` | `vehicle_get_size(1)`; `vehicle_encode_position` / `vehicle_decode_position` |
-| `+0x1f0` | `pivot_world[3]` | H | `vehicle_init` | `vehicle_get_pivot_pos` | `vehicle_get_pivot_pos(0)`; `vehicle_init` writes the root frame's scale times `+0x1fc` |
-| `+0x1fc` | `pivot_model[3]` | H | `vehicle_init` | `vehicle_decode_position`, `vehicle_get_pivot_pos` | `vehicle_get_pivot_pos(1)`; decode = `(q / max) * +0x1e4 - +0x1fc` per axis = the bound-box minimum plus a fraction of the size |
+| `+0x1d8` | `size_world[3]` | H | `vehicle_init` | `vehicle_get_size`, `car_game_init` (as car+0x248) | `vehicle_get_size(0)` |
+| `+0x1e4` | `size_model[3]` | H | `vehicle_init` | `vehicle_decode_position`, `vehicle_get_size`, `car_get_navigation_corners`, `car_net_apply_remote_state`, `car_net_snapshot_state` (all as car+0x254), `vehicle_encode_position` | `vehicle_get_size(1)`; `vehicle_encode_position` / `vehicle_decode_position` |
+| `+0x1f0` | `pivot_world[3]` | H | `vehicle_init` | `vehicle_get_pivot_pos`, `car_update` (as car+0x260) | `vehicle_get_pivot_pos(0)`; `vehicle_init` writes the root frame's scale times `+0x1fc` |
+| `+0x1fc` | `pivot_model[3]` | H | `vehicle_init` | `vehicle_decode_position`, `vehicle_get_pivot_pos`, `car_get_navigation_corners`, `car_net_apply_remote_state` (both as car+0x26c), `vehicle_encode_position` | `vehicle_get_pivot_pos(1)`; decode = `(q / max) * +0x1e4 - +0x1fc` per axis = the bound-box minimum plus a fraction of the size |
 | `+0x208` | `skid_spin_speed_min` | H | `vehicle_apply_carinit_params` (CARINIT `[0x1ea]` km/h to m/s) | `vehicle_update_skid_sound` | a spinning driven wheel adds `(wheel surface speed - (speed + +0x208)) / +0x20c` to the skid level |
 | `+0x20c` | `skid_spin_speed_range` | H | `vehicle_apply_carinit_params` (CARINIT `[0x1eb]` km/h to m/s, at least `[0x1ea]`) | `vehicle_update_skid_sound` | as `+0x208` |
 | `+0x210` | `skid_volume_rate` | H | `vehicle_apply_carinit_params` (CARINIT `[0x1ec]`) | `vehicle_update_skid_sound` | - |
@@ -498,13 +998,13 @@ accesses read in the bodies named; the external users not read are Open item 6.
 | `+0x218` | `steer_linearity` | H | `vehicle_ctor`, `vehicle_load_state`, `vehicle_set_steering_linearity` | `vehicle_save_state`, `vehicle_set_steer` | - |
 | `+0x21c` | `clutch_linearity` | H | `vehicle_ctor`, `vehicle_load_state` | `vehicle_save_state`, `vehicle_set_clutch` | - |
 | `+0x220` | `unread_220` | U | `vehicle_load_state` | `vehicle_save_state` | Open item 3 |
-| `+0x224` | `master_flags` | H | `vehicle_compute_motor_force`, `vehicle_game_init`, `vehicle_load_state`, `vehicle_lock`, `vehicle_move`, `vehicle_reset`, `vehicle_set_brake`, `vehicle_set_power`, `vehicle_settle`, `vehicle_tick_drivetrain`, `vehicle_update_visuals` | `vehicle_compute_motor_force`, `vehicle_is_unstable`, `vehicle_lock`, `vehicle_move`, `vehicle_save_state`, `vehicle_set_brake`, `vehicle_set_power`, `vehicle_settle`, `vehicle_tick_drivetrain`, `vehicle_update_visuals`, `vehicle_wheel_contact_solve`, `human_find_blocking_drawbridge` (as car+0x294) | - |
+| `+0x224` | `master_flags` | H | `vehicle_compute_motor_force`, `vehicle_game_init`, `vehicle_load_state`, `vehicle_lock`, `vehicle_move`, `vehicle_reset`, `vehicle_set_brake`, `vehicle_set_power`, `vehicle_settle`, `vehicle_tick_drivetrain`, `vehicle_update_visuals` | `vehicle_compute_motor_force`, `vehicle_is_unstable`, `vehicle_lock`, `vehicle_move`, `vehicle_save_state`, `vehicle_set_brake`, `vehicle_set_power`, `vehicle_settle`, `vehicle_tick_drivetrain`, `vehicle_update_visuals`, `vehicle_wheel_contact_solve`, `human_find_blocking_drawbridge`, `traffic_car_deactivate_element` (all as car+0x294) | - |
 | `+0x228` | `asleep_ms` | H | `vehicle_game_init`, `vehicle_load_state`, `vehicle_tick_drivetrain`, `vehicle_update_visuals` (0 on a contact latch) | `vehicle_tick_drivetrain`, `vehicle_save_state` | zeroed by `+0xcdc`; past 1000 with no driver it sets `master_flags` `0x2`; at the end of a tick with bit `0x2`, past 1000 (or `+0x04` past 4000) bit `0x1` is cleared |
-| `+0x22c` | `engine_damage_floor` | H | `vehicle_apply_carinit_params` | `vehicle_apply_damage` | - |
+| `+0x22c` | `engine_damage_floor` | H | `vehicle_apply_carinit_params` | `vehicle_apply_damage`, `car_hit` (as car+0x29c) | - |
 | `+0x230` | `motor_force_factor` | H | `vehicle_apply_damage`, `vehicle_init_damage`, `vehicle_load_state`, `car_hit` (as car+0x2a0) | `vehicle_compute_motor_force`, `vehicle_save_state` | `vehicle_compute_motor_force` multiplies by it |
-| `+0x234` | `engine_damage` | H | `vehicle_apply_damage`, `vehicle_init_damage`, `vehicle_load_state`, `car_hit` (as car+0x2a4) | `vehicle_apply_damage`, `vehicle_save_state`, `vehicle_set_engine_on`, `vehicle_update_motor_particles` | `vehicle_set_engine_on` refuses a start at 0 or below while `+0xce4` bit `0x4000` is set |
-| `+0x238` | `engine_damage_max` | H | `vehicle_apply_carinit_params` | `vehicle_apply_damage`, `vehicle_init_damage` | - |
-| `+0x23c` | `engine_damage_resist` | H | `vehicle_apply_carinit_params` | `vehicle_apply_damage` | - |
+| `+0x234` | `engine_damage` | H | `vehicle_apply_damage`, `vehicle_init_damage`, `vehicle_load_state`, `car_hit`, `car_apply_net_event_msg`, `car_explosion` (all as car+0x2a4) | `vehicle_apply_damage`, `vehicle_save_state`, `vehicle_set_engine_on`, `vehicle_update_motor_particles`, `car_get_condition_fraction`, `car_is_usable`, `car_post_dirty_net_event_msgs`, `car_update` (all as car+0x2a4) | `vehicle_set_engine_on` refuses a start at 0 or below while `+0xce4` bit `0x4000` is set |
+| `+0x238` | `engine_damage_max` | H | `vehicle_apply_carinit_params` | `vehicle_apply_damage`, `vehicle_init_damage`, `car_get_condition_fraction`, `car_hit` (both as car+0x2a8) | - |
+| `+0x23c` | `engine_damage_resist` | H | `vehicle_apply_carinit_params` | `vehicle_apply_damage`, `car_hit` (as car+0x2ac) | - |
 | `+0x240` | `engine_damage_divisor` | H | `vehicle_apply_carinit_params` | `vehicle_apply_damage` | - |
 | `+0x244` | `engine_damage_threshold` | H | `vehicle_apply_carinit_params` | `vehicle_apply_damage` | - |
 | `+0x248` | `smoke_damage_light` | H | `vehicle_apply_carinit_params` (CARINIT `[0x193]`) | `vehicle_update_motor_particles` | gated by `feature_flags` `0x200`; smoke while `engine_damage` < `+0x248` and `speed` < `+0x250`, emitted only while `+0x360` is set |
@@ -513,41 +1013,41 @@ accesses read in the bodies named; the external users not read are Open item 6.
 | `+0x254` | `smoke_particle_light` | H | `vehicle_apply_carinit_params` (CARINIT `[0x196]`) | `vehicle_update_motor_particles` | - |
 | `+0x258` | `smoke_particle_heavy` | H | `vehicle_apply_carinit_params` (CARINIT `[0x197]`) | `vehicle_update_motor_particles` | - |
 | `+0x25c` | `smoke_emit_ms` | H | `vehicle_reset_from_frame`, `vehicle_reset`, `vehicle_game_init` (0), `vehicle_update_motor_particles` | `vehicle_update_motor_particles` | sums frame ms up to the particle's period, then 0 |
-| `+0x260` | `engine_point[3]` | H | `vehicle_init_strip_and_smoke_emitters` | `vehicle_update_motor_particles`, `vehicle_sound_slot_init` | zero when the frame is absent, which is then unlinked; the motor smoke and every sound opened with the slot's last flag set (the engine group) sit there |
-| `+0x26c` | `gearbox_damage` | H | `vehicle_apply_damage`, `vehicle_init_damage`, `vehicle_load_state` | `vehicle_apply_damage`, `vehicle_save_state`, `vehicle_set_gear`, `vehicle_tick_drivetrain`, `vehicle_update_visuals` | under damage an empty pool refuses every gear change |
-| `+0x270` | `gearbox_damage_max` | H | `vehicle_apply_carinit_params` | `vehicle_apply_damage`, `vehicle_init_damage` | - |
-| `+0x274` | `gearbox_damage_resist` | H | `vehicle_apply_carinit_params` | `vehicle_apply_damage` | - |
+| `+0x260` | `engine_point` | H | `vehicle_init_parts_and_defaults` | `vehicle_update_motor_particles`, `vehicle_sound_slot_init` | zero when the frame is absent, which is then unlinked; the motor smoke and every sound opened with the slot's last flag set (the engine group) sit there |
+| `+0x26c` | `gearbox_damage` | H | `vehicle_apply_damage`, `vehicle_init_damage`, `vehicle_load_state`, `car_apply_net_event_msg`, `car_explosion`, `car_hit` (all as car+0x2dc) | `vehicle_apply_damage`, `vehicle_save_state`, `vehicle_set_gear`, `vehicle_tick_drivetrain`, `vehicle_update_visuals`, `car_get_condition_fraction`, `car_is_usable`, `car_post_dirty_net_event_msgs` (all as car+0x2dc) | under damage an empty pool refuses every gear change |
+| `+0x270` | `gearbox_damage_max` | H | `vehicle_apply_carinit_params` | `vehicle_apply_damage`, `vehicle_init_damage`, `car_get_condition_fraction` (as car+0x2e0) | - |
+| `+0x274` | `gearbox_damage_resist` | H | `vehicle_apply_carinit_params` | `vehicle_apply_damage`, `car_hit` (as car+0x2e4) | - |
 | `+0x278` | `gearbox_damage_divisor` | H | `vehicle_apply_carinit_params` | `vehicle_apply_damage` | - |
 | `+0x27c` | `gearbox_damage_threshold` | H | `vehicle_apply_carinit_params` | `vehicle_apply_damage` | - |
 | `+0x280` | `gear_sound_variant` | H | `vehicle_ctor`, `vehicle_game_init` (0), `vehicle_play_gear_change_sound` | `vehicle_play_gear_change_sound` | `rand() % 100 > 79` picks 0 or 1 |
 | `+0x284` | `deform_zones_pristine` | H | `vehicle_ctor`, `vehicle_dtor`, `vehicle_prepare_deform_zone` | `vehicle_apply_carinit_params`, `vehicle_deform`, `vehicle_dtor`, `vehicle_get_save_state_size`, `vehicle_init_deform`, `vehicle_load_state`, `vehicle_prepare_deform_zone`, `vehicle_save_state` | the copy `vehicle_init_deform` restores the meshes from (§7) |
-| `+0x294` | `deform_zones` | H | `vehicle_ctor`, `vehicle_dtor`, `vehicle_cb_enum_deform_zones` (from `vehicle_init`'s frame walk) | `vehicle_animate_windows`, `vehicle_apply_carinit_params`, `vehicle_deform`, `vehicle_deform_glass`, `vehicle_dtor`, `vehicle_encode_part_position`, `vehicle_find_part_at_encoded_position`, `vehicle_find_part_by_name_tag`, `vehicle_get_part_name_tag`, `vehicle_get_save_state_size`, `vehicle_init_deform`, `vehicle_init_deform_glass_texture`, `vehicle_init_lights`, `vehicle_init_strip_and_smoke_emitters`, `vehicle_is_window_open`, `vehicle_load_state`, `vehicle_prepare_deform_zone`, `vehicle_save_state`, `vehicle_update_visuals` | - |
-| `+0x2a4` | `traction_cap_gear` | H | `vehicle_apply_carinit_params` (CARINIT int `+0x5f0`), `vehicle_load_state` | `vehicle_move`, `vehicle_save_state` | a driven wheel's drive force is capped to the grip its side force leaves (`sqrt((a² s² - a² f²) / s²)`); the shipped 20 is above every gear |
+| `+0x294` | `deform_zones` | H | `vehicle_ctor`, `vehicle_dtor`, `vehicle_cb_enum_deform_zones` (from `vehicle_init`'s frame walk), `car_apply_net_event_msg`, `car_explosion` (both as car+0x304) | `vehicle_animate_windows`, `vehicle_apply_carinit_params`, `vehicle_deform`, `vehicle_deform_glass`, `vehicle_dtor`, `vehicle_encode_part_position`, `vehicle_find_part_at_encoded_position`, `vehicle_find_part_by_name_tag`, `vehicle_get_part_name_tag`, `vehicle_get_save_state_size`, `vehicle_init_deform`, `vehicle_init_deform_glass_texture`, `vehicle_init_lights`, `vehicle_init_parts_and_defaults`, `vehicle_is_window_open`, `vehicle_load_state`, `vehicle_prepare_deform_zone`, `vehicle_save_state`, `vehicle_update_visuals`, `car_break_glass`, `car_get_condition_fraction`, `car_get_surface_material_id`, `car_hit`, `car_post_break_glass_net_event_msg`, `car_prepare_body_part_dropout`, `car_set_transparency`, `car_track_spawn_dropout_part` (all as car+0x304), `event_msg_car_damage_deserialize`, `event_msg_car_damage_serialize` | - |
+| `+0x2a4` | `traction_cap_gear` | H | `vehicle_apply_carinit_params` (CARINIT int `+0x5f0`), `vehicle_load_state`, `driver_tick` (as car+0x314) | `vehicle_move`, `vehicle_save_state` | a driven wheel's drive force is capped to the grip its side force leaves (`sqrt((a² s² - a² f²) / s²)`); the shipped 20 is above every gear |
 | `+0x2a8` | `brake_grip_cap` | H | `vehicle_apply_carinit_params` (CARINIT byte `+0x5f4`), `vehicle_load_state`, `vehicle_move` | `vehicle_move`, `vehicle_save_state` | also forced for the step while the speed is within 2.8 above `+0x520` (the brake then 1.0); the cap is the grip `+0xa0` minus 0.7 * the wheel's other force; restored at the end of the step |
-| `+0x2a9` | `yaw_stability_brake` | H | `vehicle_apply_carinit_params` (CARINIT byte `+0x5f5`) | `vehicle_move` (`0x00530026`) | with the body-space yaw rate above 0 and the second-last wheel's slip `+0x108` above its limit `+0xbc` + 1 degree, wheel 1 gets the whole brake and loses its other force; at or below 0 the same for wheel 0 against the last wheel. Not in the save block |
-| `+0x2ac` | `dyn_coll_record` | H | `vehicle_ctor` (zero), `vehicle_game_init` (fills it), `vehicle_reset_from_frame`, `vehicle_reset`, `vehicle_set_special_dynamic_colls`, `vehicle_update_visuals` (the centre `+0x2bc`) | `vehicle_ctor`, `vehicle_deactivate`, `vehicle_game_done`, `vehicle_game_init`, `vehicle_reset`, `vehicle_reset_from_frame`, `vehicle_set_dynamic_colls_off`, `vehicle_set_special_dynamic_colls`, `vehicle_update_visuals`, `vehicle_body_coll_resolve` (2) | passed by address to `collision_dyn_insert` / `_update`; `vehicle_update_visuals` moves its centre to `+0x39c` while `master_flags` `0x1` unless `+0x118`; `vehicle_body_coll_resolve` passes it to `collision_dyn_set_next_owner` around each sphere and box test, so the car's own record is skipped (§7) |
+| `+0x2a9` | `yaw_stability_brake` | H | `vehicle_apply_carinit_params` (CARINIT byte `+0x5f5`), `driver_tick` (as car+0x319) | `vehicle_move` (`0x00530026`) | with the body-space yaw rate above 0 and the second-last wheel's slip `+0x108` above its limit `+0xbc` + 1 degree, wheel 1 gets the whole brake and loses its other force; at or below 0 the same for wheel 0 against the last wheel. Not in the save block |
+| `+0x2ac` | `dyn_coll_record` | H | `vehicle_ctor` (zero), `vehicle_game_init` (fills it), `vehicle_reset_from_frame`, `vehicle_reset`, `vehicle_set_special_dynamic_colls`, `vehicle_update_visuals` (the centre `+0x2bc`) | `vehicle_ctor`, `vehicle_deactivate`, `vehicle_game_done`, `vehicle_game_init`, `vehicle_reset`, `vehicle_reset_from_frame`, `vehicle_set_dynamic_colls_off`, `vehicle_set_special_dynamic_colls`, `vehicle_update_visuals`, `vehicle_body_coll_resolve` (2), `car_net_apply_remote_state`, `human_can_enter_car`, `human_can_exit_car_at_seat`, `human_has_throw_out_space` (its address: the owner the collision query skips), `ai_path_find_spec_node_from_coll_list`, `ai_path_find_spec_node_from_plane`, `ai_path_find_spec_node_from_positions` (the bounding radius `+0x2c8` of a car blocker and of a recorded car) | passed by address to `collision_dyn_insert` / `_update`; `vehicle_update_visuals` moves its centre to `+0x39c` while `master_flags` `0x1` unless `+0x118`; `vehicle_body_coll_resolve` passes it to `collision_dyn_set_next_owner` around each sphere and box test, so the car's own record is skipped (§7) |
 | `+0x2f4` | `dyn_coll_record_2` | H | `vehicle_ctor` (zero), `vehicle_game_init` (fills it), `vehicle_reset_from_frame`, `vehicle_reset` (centre), `vehicle_update_visuals` (centre `+0x304`, every frame) | `vehicle_deactivate`, `vehicle_game_done` (both erase it unconditionally), `vehicle_update_visuals` | inserted on every reset, whatever `+0x1f26` says |
 | `+0x33c` | `skid_mark_pairs` | H | `vehicle_ctor` (50) | `vehicle_game_init` | `shlaif01.i3d` / `shlaif02.i3d` pairs created into each wheel's ring `+0x12c` |
 | `+0x340` | `has_driver` | H | `vehicle_game_init`, `vehicle_load_state`, `car_set_has_driver`, `car_set_owner` (as car+0x3b0) | `vehicle_save_state`, `vehicle_tick_drivetrain`, `vehicle_update_visuals` | `car_set_owner` clears it when the driver seat is vacated; all 7 callers of `car_set_has_driver` pass 1 |
 | `+0x344` | `unread_344[4]` | U | `vehicle_apply_carinit_params` | - | shipped `+0x607`..`+0x613`: 0, 3, -4, 2 (`def-files-docs/vehicles-bin.md` §4c); Open item 3 |
 | `+0x354` | `head_pos[3]` | H | `vehicle_init`, `vehicle_init` | `vehicle_get_head_pos`, `vehicle_init`, `camera_tick`, `camera_begin_mode` (through `vehicle_get_head_pos`) | - |
 | `+0x360` | `in_camera_sector` | H | `vehicle_ctor` (1), `vehicle_load_state`, `car_update` (as car+0x3d0, every frame) | `vehicle_update_visuals` (2), `vehicle_update_motor_particles`, `vehicle_save_state` | set: steering wheel, wheel and exhaust particles, axes, strips, wheel rotation, the `+0x130` refresh and the motor smoke; clear: `vehicle_update_axis` only when `+0xce4` differs from `+0xce8` (`structs/actor.md` §2) |
-| `+0x364` | `callbacks[14]` | H | `vehicle_ctor`, `vehicle_set_callback_actor_filter`, `vehicle_set_callback_body_collision_filter`, `vehicle_set_callback_break_glass`, `vehicle_set_callback_collision`, `vehicle_set_callback_collision_info`, `vehicle_set_callback_collision_quiet`, `vehicle_set_callback_deform_part`, `vehicle_set_callback_prepare_dropout`, `vehicle_set_callback_prepare_wheel_dropout`, `vehicle_set_callback_repair`, `vehicle_set_callback_wake_up`, `vehicle_set_callback_was_collision`, `vehicle_set_callback_wheel_collision_filter`, the 13 setters of §3b | `vehicle_apply_external_force`, `vehicle_apply_external_impulse`, `vehicle_deform`, `vehicle_deform_glass`, `vehicle_do_collision`, `vehicle_init`, `vehicle_init_deform`, `vehicle_open_door`, `vehicle_set_angular_velocity`, `vehicle_set_emergency_lights`, `vehicle_set_headlights`, `vehicle_set_left_indicator`, `vehicle_set_light_script_override`, `vehicle_set_right_indicator`, `vehicle_set_velocity`, `vehicle_settle`, `vehicle_wheel_contact_solve` | 13 slots have a setter; `+0x384` has none (§10b) |
-| `+0x39c` | `root_pos[3]` | H | `vehicle_init_strip_and_smoke_emitters` (its local position), `vehicle_reset_from_frame`, `vehicle_reset`, `vehicle_game_init`, `vehicle_update_cached_transform` | `vehicle_set_special_dynamic_colls`, `vehicle_tick_drivetrain`, `vehicle_update_visuals`, `vehicle_save_state` | the centre of `dyn_coll_record` and of the `+0x1f38` records; the rest anchor `+0x08` |
-| `+0x3a8` | `axle_frames` | H | `vehicle_init_axes` (through `stl_insert_n_stride_0x18`), `vehicle_dtor` (frees it) | `vehicle_update_axis`, `vehicle_dtor` | one record per `AXIS_<n>0` frame: `+0x00` the frame, placed and stretched (scale z = distance) between the two wheels of axle `+0x04`, offset `+0x08`..`+0x10` (the frame name * 0.01); a record with `+0x15` set also aims both wheels' steered frames |
-| `+0x3b8` | `axle_side_frames` | H | `vehicle_init_axes`, `vehicle_dtor` (frees it) | `vehicle_init_axes`, `vehicle_update_axis`, `vehicle_dtor` | one record per `AXIS_<n>L` / `AXIS_<n>R` frame (x negated on R): stretched toward wheel `axle * 2` when the left byte `+0x14` is set, else `axle * 2 + 1`; `+0x15` = the only record of its side on that axle, which also aims that wheel's steered frame |
-| `+0x3c8` | `root_frame` | H | `vehicle_ctor`, `vehicle_init` | `vehicle_dtor`, `vehicle_encode_part_position`, `vehicle_find_part_at_encoded_position`, `vehicle_game_init`, `vehicle_init`, `vehicle_init_axes`, `vehicle_init_lights`, `vehicle_init_strip_and_smoke_emitters`, `vehicle_load_state`, `vehicle_move`, `vehicle_reset`, `vehicle_reset_from_frame`, `vehicle_save_state`, `vehicle_sound_slot_init`, `vehicle_update_cached_transform`, `vehicle_update_visuals` | `vehicle_encode_part_position` walks a part's chain up to it |
+| `+0x364` | `callbacks[14]` | H | `vehicle_ctor`, `vehicle_set_callback_actor_filter`, `vehicle_set_callback_body_collision_filter`, `vehicle_set_callback_break_glass`, `vehicle_set_callback_collision`, `vehicle_set_callback_collision_info`, `vehicle_set_callback_collision_quiet`, `vehicle_set_callback_deform_part`, `vehicle_set_callback_prepare_dropout`, `vehicle_set_callback_prepare_wheel_dropout`, `vehicle_set_callback_repair`, `vehicle_set_callback_wake_up`, `vehicle_set_callback_was_collision`, `vehicle_set_callback_wheel_collision_filter`, the 13 setters of §3b | `vehicle_apply_external_force`, `vehicle_apply_external_impulse`, `vehicle_deform`, `vehicle_deform_glass`, `vehicle_do_collision`, `vehicle_init`, `vehicle_init_deform`, `vehicle_open_door`, `vehicle_set_angular_velocity`, `vehicle_set_emergency_lights`, `vehicle_set_headlights`, `vehicle_set_left_indicator`, `vehicle_set_light_script_override`, `vehicle_set_right_indicator`, `vehicle_set_velocity`, `vehicle_settle`, `vehicle_wheel_contact_solve`, `vehicle_body_coll_resolve`, `car_deactivate`, `car_explosion`, `car_game_init`, `car_unpack_light_state`, `car_update`, `driver_do_lights`, `human_intern_use_car`, `human_put_in_car_at_seat`, `opponent_game_init`, `police_manager_deploy_vehicle_from_pool`, `pursuit_event_save_game_load`, `traffic_car_activate_elements`, `traffic_car_change_state`, `traffic_car_deactivate_element`, `traffic_car_game_init`, `traffic_car_spawn_mafia_pursuit_car`, `traffic_car_take_over_cruising_car` (all as car+0x3d4); `traffic_car_ai`, `police_manager_acquire_from_pool_by_name`, `police_manager_try_dispatch_pursuit_for_target`, `police_manager_spawn_patrol_car_reinforcements_at_radius`, `traffic_car_registry_set_hidden` | 13 slots have a setter; `+0x384` has none (§10b) |
+| `+0x39c` | `root_pos[3]` | H | `vehicle_init_parts_and_defaults` (its local position), `vehicle_reset_from_frame`, `vehicle_reset`, `vehicle_game_init`, `vehicle_update_cached_transform`, `vehicle_move`, `car_game_init`, `car_net_apply_remote_state`, `car_track_apply_pose_at_clock` (all as car+0x40c) | `vehicle_set_special_dynamic_colls`, `vehicle_tick_drivetrain`, `vehicle_update_visuals`, `vehicle_save_state`, `vehicle_substep_move`, `car_update` (as car+0x40c) | the centre of `dyn_coll_record` and of the `+0x1f38` records; the rest anchor `+0x08` |
+| `+0x3a8` | `axle_frames` | H | `vehicle_init_axes` (through `vehicle_ctor`, `stl_insert_n_stride_0x18`), `vehicle_dtor` (frees it) | `vehicle_update_axis`, `vehicle_dtor` | one `S_AXLE` (§1r, §2u) per `AXIS_<n>0` frame, placed and stretched between the two wheels of its axle |
+| `+0x3b8` | `axle_side_frames` | H | `vehicle_init_axes`, `vehicle_dtor` (frees it), `vehicle_ctor` | `vehicle_init_axes`, `vehicle_update_axis`, `vehicle_dtor` | one `S_AXLE` per `AXIS_<n>L` / `AXIS_<n>R` frame, stretched toward one wheel of its axle |
+| `+0x3c8` | `root_frame` | H | `vehicle_ctor`, `vehicle_init`, `car_game_done` (as car+0x438) | `vehicle_dtor`, `vehicle_encode_part_position`, `vehicle_find_part_at_encoded_position`, `vehicle_game_init`, `vehicle_init`, `vehicle_init_axes`, `vehicle_init_lights`, `vehicle_init_parts_and_defaults`, `vehicle_load_state`, `vehicle_move`, `vehicle_reset`, `vehicle_reset_from_frame`, `vehicle_save_state`, `vehicle_sound_slot_init`, `vehicle_update_cached_transform`, `vehicle_update_visuals`, `vehicle_body_coll_resolve`, `car_explosion`, `car_game_init`, `car_get_inverse_model_matrix`, `car_hit`, `car_init`, `car_net_apply_remote_state`, `car_repair_position_on_ground`, `car_set_shadow_receiver_frames`, `car_set_transparency`, `car_update` (all as car+0x438) | `vehicle_encode_part_position` walks a part's chain up to it; a model: `vehicle_prepare_body_colls` calls its `delete_frame` (`+0x5c`) on each collision frame it removes |
 | `+0x3cc` | `turn_radius` | M | `vehicle_ctor`, `vehicle_game_init` (0), `vehicle_apply_carinit_params` (1e8 when neither end wheel steers), `vehicle_load_state`, `vehicle_substep_move` | `vehicle_substep_move`, `vehicle_save_state` | the frame distance `+0x630` / the heading change, signed by the steering; at low speed with steering and a near-zero radius it takes `+0x3d0`. No reader outside the class: the car `+0x43c` hits are `C_human`'s `+0x43c` (Open item 3) |
-| `+0x3d0` | `turn_radius_min` | H | `vehicle_apply_carinit_params`, `vehicle_load_state`, `vehicle_substep_move` | `vehicle_substep_move`, `vehicle_save_state` | 1.0, or with three wheels or more `wheelbase / tan(steer_lock[0])` (halved when both end wheels steer) * 1.1; `vehicle_substep_move` lowers it while no wheel has bits `0x90` |
+| `+0x3d0` | `turn_radius_min` | H | `vehicle_apply_carinit_params`, `vehicle_load_state`, `vehicle_substep_move` | `vehicle_substep_move`, `vehicle_save_state`, `driver_reduce_speed_in_corner` (as car+0x440) | 1.0, or with three wheels or more `wheelbase / tan(steer_lock[0])` (halved when both end wheels steer) * 1.1; `vehicle_substep_move` lowers it while no wheel has bits `0x90` |
 | `+0x3d4` | `velocity_dir[3]` | H | `vehicle_reset`, `vehicle_game_init`, `vehicle_apply_external_impulse`, `vehicle_do_collision`, `vehicle_update_cached_transform`, `vehicle_load_state`, `vehicle_move` | `vehicle_move`, `vehicle_update_visuals` | at zero length one axis is set to +1 or -1; the drag acts along minus it, and the odometer `+0x1f20` uses it |
 | `+0x3e0` | `centre_box_min[3]` | H | `vehicle_init`, `vehicle_game_init` (lowers `+0x3e4` by 0.5 and restores it) | `vehicle_game_init`, `vehicle_apply_carinit_params` | the box of both collision records; it gives `+0x45c`..`+0x470` and `+0x480`..`+0x488` |
 | `+0x3ec` | `centre_box_max[3]` | H | `vehicle_init` | `vehicle_game_init`, `vehicle_apply_carinit_params` | as `+0x3e0` |
-| `+0x3f8` | `steering_wheel_axis[3]` | H | `vehicle_init_strip_and_smoke_emitters` | `vehicle_update_visuals` | its rotation's third row; `steering_wheel_frame` turns about it |
-| `+0x404` | `top_speed` | H | `vehicle_apply_carinit_params` | `vehicle_apply_carinit_params`, `vehicle_update_steering_wheels` | - |
+| `+0x3f8` | `steering_wheel_axis` | H | `vehicle_init_parts_and_defaults` | `vehicle_update_visuals` | its rotation's third row; `steering_wheel_frame` turns about it |
+| `+0x404` | `top_speed` | H | `vehicle_apply_carinit_params` | `vehicle_apply_carinit_params`, `vehicle_update_steering_wheels`, `opponent_create_driver_path`, `racing_get_segment_bank_for_car` | - |
 | `+0x408` | `own_friction` | H | `vehicle_apply_carinit_params` (CARINIT `[0x17a]`, at least 0) | `vehicle_body_coll_resolve` | `def-files-docs/vehicles-bin.md` §4c |
 | `+0x40c` | `own_impulse_factor` | H | `vehicle_apply_carinit_params` (CARINIT `[0x17b]`, at least 1) | `vehicle_body_coll_resolve` | as `+0x408` |
 | `+0x410` | `driven_wheel_down` | H | `vehicle_reset_from_frame`, `vehicle_reset`, `vehicle_game_init` (0), `vehicle_move` (0 per step, 1 per driven wheel down) | `vehicle_tick_drivetrain`, `vehicle_update_visuals`, `vehicle_move`, `vehicle_body_coll_resolve` | `vehicle_body_coll_resolve` passes it to `vehicle_play_crash_sound`: the tier mute bytes act only while it is set |
-| `+0x414` | `centre_of_mass[3]` | H | `vehicle_game_init`, `vehicle_move`, `vehicle_reset`, `vehicle_reset_from_frame`, `vehicle_update_cached_transform` | `vehicle_apply_external_force`, `vehicle_apply_external_impulse`, `vehicle_deform`, `vehicle_do_collision`, `vehicle_emit_body_collision_particles`, `vehicle_get_contact_impulse_terms`, `vehicle_move`, `vehicle_update_exhaust_particles`, `vehicle_update_motor_particles`, `vehicle_update_visuals`, `vehicle_wheel_contact_solve` | - |
+| `+0x414` | `centre_of_mass` | H | `vehicle_game_init`, `vehicle_move`, `vehicle_reset`, `vehicle_reset_from_frame`, `vehicle_update_cached_transform` | `vehicle_apply_external_force`, `vehicle_apply_external_impulse`, `vehicle_deform`, `vehicle_do_collision`, `vehicle_emit_body_collision_particles`, `vehicle_get_contact_impulse_terms`, `vehicle_move`, `vehicle_update_exhaust_particles`, `vehicle_update_motor_particles`, `vehicle_update_visuals`, `vehicle_wheel_contact_solve`, `vehicle_body_coll_resolve`, `car_explosion`, `car_hit`, `car_is_possible_collision`, `car_net_apply_remote_state`, `car_on_body_surface_contact`, `car_on_collision_with_actor`, `car_repair_position_on_ground`, `car_update`, `driver_reduce_speed_in_corner`, `driver_tick`, `pursuit_event_dispatch_move_to_vehicle`, `pursuit_event_tick` (all as car+0x484), `camera_tick`, `traffic_car_activate_or_spawn_pursuit_vehicles`, `game_scratch_add` | - |
 | `+0x420` | `throttle` | H | `vehicle_game_init`, `vehicle_reset`, `vehicle_reset_from_frame`, `vehicle_set_brake`, `vehicle_set_engine_on`, `vehicle_set_power`, `vehicle_tick_drivetrain` | `vehicle_move`, `vehicle_tick_drivetrain` | zeroed by `vehicle_set_engine_on` when the engine stops |
 | `+0x424` | `throttle_reverse` | H | `vehicle_game_init`, `vehicle_reset`, `vehicle_reset_from_frame`, `vehicle_set_brake`, `vehicle_set_engine_on`, `vehicle_set_power`, `vehicle_tick_drivetrain` | `vehicle_move`, `vehicle_tick_drivetrain` | - |
 | `+0x428` | `gear_speed_factor` | H | `vehicle_apply_carinit_params` (CARINIT `[2]`) | `vehicle_apply_carinit_params` | feeds `+0x5ac` |
@@ -560,96 +1060,96 @@ accesses read in the bodies named; the external users not read are Open item 6.
 | `+0x444` | `pedal_ramp_max` | H | `vehicle_apply_carinit_params` | `vehicle_apply_carinit_params`, `vehicle_set_brake`, `vehicle_set_power` | - |
 | `+0x448` | `pedal_ramp_accum` | H | `vehicle_game_init`, `vehicle_load_state`, `vehicle_reset`, `vehicle_set_brake`, `vehicle_set_power`, `vehicle_substep_move` | `vehicle_save_state`, `vehicle_set_brake`, `vehicle_set_power` | - |
 | `+0x44c` | `downforce_factors[4]` | H | `vehicle_apply_carinit_params` | `vehicle_substep_move` | a value in 0.029..1.331, then one at least 0, per pair; each product times v² * 0.65 is a downforce term passed to `vehicle_move` |
-| `+0x45c` | `downforce_point_front[3]` | H | `vehicle_apply_carinit_params` (`+0x480`, `+0x484`, box max z `+0x3f4`) | `vehicle_move` | with `feature_flags` `0x8` each downforce term acts along minus up at one of the two points |
-| `+0x468` | `downforce_point_rear[3]` | H | `vehicle_apply_carinit_params` (`+0x480`, `+0x484`, box min z `+0x3e8`) | `vehicle_move` | as `+0x45c` |
-| `+0x474` | `centre_of_mass_model[3]` | H | `vehicle_apply_carinit_params` (= `+0x480`), `vehicle_set_seat_mass`, `vehicle_load_state` | `vehicle_reset_from_frame`, `vehicle_reset`, `vehicle_game_init`, `vehicle_update_cached_transform`, `vehicle_save_state` | the world matrix times it is `centre_of_mass` `+0x414`; `vehicle_set_seat_mass` moves it toward the seats' and ballast points' mass centre by `m / (m + +0x674)` |
-| `+0x480` | `centre_of_mass_base[3]` | H | `vehicle_apply_carinit_params` | `vehicle_apply_carinit_params`, `vehicle_set_seat_mass` | - |
-| `+0x48c` | `weight_force[3]` | H | `vehicle_apply_carinit_params` | `vehicle_move` | added to the step's force sum before `velocity += dt / +0x670 * F`; also transformed in the below-3 m/s hold |
+| `+0x45c` | `downforce_point_front` | H | `vehicle_apply_carinit_params` (`+0x480`, `+0x484`, box max z `+0x3f4`) | `vehicle_move` | with `feature_flags` `0x8` each downforce term acts along minus up at one of the two points |
+| `+0x468` | `downforce_point_rear` | H | `vehicle_apply_carinit_params` (`+0x480`, `+0x484`, box min z `+0x3e8`) | `vehicle_move` | as `+0x45c` |
+| `+0x474` | `centre_of_mass_model` | H | `vehicle_apply_carinit_params` (= `+0x480`), `vehicle_set_seat_mass`, `vehicle_load_state` | `vehicle_reset_from_frame`, `vehicle_reset`, `vehicle_game_init`, `vehicle_update_cached_transform`, `vehicle_save_state`, `vehicle_move` | the world matrix times it is `centre_of_mass` `+0x414`; `vehicle_set_seat_mass` moves it toward the seats' and ballast points' mass centre by `m / (m + +0x674)` |
+| `+0x480` | `centre_of_mass_base` | H | `vehicle_apply_carinit_params` | `vehicle_apply_carinit_params`, `vehicle_set_seat_mass`, `vehicle_update_steering_wheels`, `vehicle_wheel_contact_solve`, `car_update` (as car+0x4f0) | - |
+| `+0x48c` | `weight_force` | H | `vehicle_apply_carinit_params` | `vehicle_move` | added to the step's force sum before `velocity += dt / +0x670 * F`; also transformed in the below-3 m/s hold |
 | `+0x498` | `engine_inertia` | H | `vehicle_apply_carinit_params` | `vehicle_update_motor_revs` | `revs += torque * dt / (+0x498 * 2 pi)` |
-| `+0x49c` | `angular_velocity[3]` | H | `vehicle_apply_external_impulse`, `vehicle_do_collision`, `vehicle_game_init`, `vehicle_load_state`, `vehicle_move`, `vehicle_reset`, `vehicle_set_angular_velocity`, `vehicle_settle`, `vehicle_deactivate`, `vehicle_reset_from_frame` | `vehicle_apply_external_impulse`, `vehicle_deform`, `vehicle_do_collision`, `vehicle_emit_body_collision_particles`, `vehicle_get_contact_impulse_terms`, `vehicle_move`, `vehicle_save_state`, `vehicle_update_exhaust_particles`, `vehicle_update_motor_particles`, `vehicle_wheel_contact_solve` | `vehicle_deactivate` and `vehicle_reset_from_frame` scale it in place (`operator*=` on its address) |
+| `+0x49c` | `angular_velocity` | H | `vehicle_apply_external_impulse`, `vehicle_do_collision`, `vehicle_game_init`, `vehicle_load_state`, `vehicle_move`, `vehicle_reset`, `vehicle_set_angular_velocity`, `vehicle_settle`, `vehicle_deactivate`, `vehicle_reset_from_frame`, `vehicle_body_coll_resolve`, `car_explosion`, `car_update`, `traffic_car_spawn_mafia_pursuit_car`, `traffic_car_take_over_cruising_car` (all as car+0x50c) | `vehicle_apply_external_impulse`, `vehicle_deform`, `vehicle_do_collision`, `vehicle_emit_body_collision_particles`, `vehicle_get_contact_impulse_terms`, `vehicle_move`, `vehicle_save_state`, `vehicle_update_exhaust_particles`, `vehicle_update_motor_particles`, `vehicle_wheel_contact_solve`, `car_hit`, `car_post_state_net_event_msg`, `driver_turn` (all as car+0x50c), `traffic_car_activate_or_spawn_pursuit_vehicles` | `vehicle_deactivate` and `vehicle_reset_from_frame` scale it in place (`operator*=` on its address) |
 | `+0x4a8` | `driven_wheel_count` | H | `vehicle_apply_carinit_params` | `vehicle_move` | in gear state 0 without strips the drive force is divided by `+0x4a8 / 2` |
-| `+0x4ac` | `horn_on` | H | `vehicle_game_init`, `vehicle_reset`, `vehicle_reset_from_frame`, `vehicle_set_horn`, `driver_do_sounds` (as car+0x51c) | `vehicle_update_visuals` | while `+0x4ae` is set, `vehicle_update_visuals` passes it to `vehicle_play_horn_sound` every frame (`0x0052d51d`) |
+| `+0x4ac` | `horn_on` | H | `vehicle_game_init`, `vehicle_reset`, `vehicle_reset_from_frame`, `vehicle_set_horn`, `driver_do_sounds`, `car_set_owner`, `driver_tick`, `player_ai_drive`, `pursuit_event_remove_vehicle` (all as car+0x51c); `traffic_car_ai`, `player_do_action_button_in_car` | `vehicle_update_visuals`, `car_update` (as car+0x51c) | while `+0x4ae` is set, `vehicle_update_visuals` passes it to `vehicle_play_horn_sound` every frame (`0x0052d51d`) |
 | `+0x4ad` | `siren_on` | H | `vehicle_game_init`, `vehicle_reset`, `vehicle_reset_from_frame`, `police_board_create_and_engage` (1), `police_action_tick`, `police_action_dispatch_officer_commands`, `police_action_disband` (0; all as car+0x51d) | `vehicle_get_siren`, `vehicle_update_visuals`, `car_update` (as car+0x51d) | while `+0x4ae` is set, `vehicle_update_visuals` passes it to `vehicle_play_siren_sound` every frame (`0x0052d52b`); while it is set `car_update` keeps the car's sounds on out to distance 110 instead of 60 |
-| `+0x4ae` | `sounds_enabled` | H | `vehicle_ctor`, `vehicle_enable_sounds`, `vehicle_load_state`, `vehicle_open_door` | `vehicle_ctor`, `vehicle_enable_sounds`, `vehicle_open_door`, `vehicle_play_door_sound`, `vehicle_play_tyre_burst_sound`, `vehicle_save_state`, `vehicle_set_engine_on`, `vehicle_tick_drivetrain`, `vehicle_update_engine_sound`, `vehicle_update_motor_revs`, `vehicle_update_visuals`, `vehicle_wheel_contact_solve` | `vehicle_enable_sounds(0)` stops every sound |
+| `+0x4ae` | `sounds_enabled` | H | `vehicle_ctor`, `vehicle_enable_sounds`, `vehicle_load_state`, `vehicle_open_door` | `vehicle_ctor`, `vehicle_enable_sounds`, `vehicle_open_door`, `vehicle_play_door_sound`, `vehicle_play_tyre_burst_sound`, `vehicle_save_state`, `vehicle_set_engine_on`, `vehicle_tick_drivetrain`, `vehicle_update_engine_sound`, `vehicle_update_motor_revs`, `vehicle_update_visuals`, `vehicle_wheel_contact_solve`, `vehicle_body_coll_resolve`, `game_tick_car_sound_manager` | `vehicle_enable_sounds(0)` stops every sound |
 | `+0x4b0` | `handbrake_out` | H | `vehicle_game_init`, `vehicle_load_state`, `vehicle_reset`, `vehicle_set_handbrake` | `vehicle_move`, `vehicle_save_state`, `vehicle_tick_drivetrain` | applied to the handbrake wheels only (§6) |
-| `+0x4b4` | `inertia_inv[3]` | H | `vehicle_apply_carinit_params` (= `+0x4c0`), `vehicle_set_seat_mass` (`1 / (1 / base + r^2 m)`), `vehicle_load_state` | `vehicle_apply_external_impulse`, `vehicle_do_collision`, `vehicle_get_contact_impulse_terms`, `vehicle_move`, `vehicle_save_state` | scales the inverse body matrix before a torque turns into angular velocity |
+| `+0x4b4` | `inertia_inv[3]` | H | `vehicle_apply_carinit_params` (= `+0x4c0`), `vehicle_set_seat_mass` (`1 / (1 / base + r^2 m)`), `vehicle_load_state` | `vehicle_apply_external_impulse`, `vehicle_do_collision`, `vehicle_get_contact_impulse_terms`, `vehicle_move`, `vehicle_save_state`, `vehicle_wheel_contact_solve` | scales the inverse body matrix before a torque turns into angular velocity |
 | `+0x4c0` | `inertia_inv_base[3]` | H | `vehicle_apply_carinit_params` | `vehicle_set_seat_mass` | - |
-| `+0x4cc` | `exhausts` | H | `vehicle_init` (through `std_vector18_insert_at`), `vehicle_dtor` (frees it) | `vehicle_update_exhaust_particles`, `vehicle_dtor` | one record per `EXHAUST*` frame: a point `+0x00` and a direction `+0x0c`, both transformed |
+| `+0x4cc` | `exhausts` | H | `vehicle_init` (through `vehicle_ctor`, `std_vector18_insert_at`), `vehicle_dtor` (frees it) | `vehicle_update_exhaust_particles`, `vehicle_dtor` | one `S_EXHAUST` (§1s, §2v) per `EXHAUST*` frame |
 | `+0x4dc` | `exhaust_particle` | H | `vehicle_apply_carinit_params` (CARINIT int `[0x180]`) | `vehicle_update_exhaust_particles` | emitted with the engine on, `feature_flags` `0x200` and `speed` below `+0x4e4` |
 | `+0x4e0` | `exhaust_emit_ms` | H | `vehicle_reset_from_frame`, `vehicle_reset`, `vehicle_game_init` (0), `vehicle_update_exhaust_particles` | `vehicle_update_exhaust_particles` | - |
 | `+0x4e4` | `exhaust_speed_max` | H | `vehicle_apply_carinit_params` (CARINIT `[0x181]` km/h to m/s) | `vehicle_update_exhaust_particles` | - |
 | `+0x4e8` | `exhaust_exit_speed_min` | H | `vehicle_apply_carinit_params` (CARINIT `[0x182]`) | `vehicle_update_exhaust_particles` | exit speed `+0x4e8 + (+0x4ec - +0x4e8) * revs / max revs` |
 | `+0x4ec` | `exhaust_exit_speed_max` | H | `vehicle_apply_carinit_params` (CARINIT `[0x183]`, at least `[0x182]`) | `vehicle_update_exhaust_particles` | as `+0x4e8` |
 | `+0x4f0` | `torque_idle` | H | `vehicle_apply_carinit_params` (CARINIT `[7]`) | `vehicle_compute_moment`, `vehicle_apply_carinit_params` | the curve runs `+0x4f0` to `+0x4f4` from idle to `+0x500`, flat to `+0x504`, to `+0x4f8` at `+0x508`, to `+0x4fc` at max revs |
-| `+0x4f4` | `torque_peak` | H | `vehicle_apply_carinit_params` (CARINIT `[6]`) | `vehicle_compute_moment`, `vehicle_apply_carinit_params` | also scales `+0x6bc` |
+| `+0x4f4` | `torque_peak` | H | `vehicle_apply_carinit_params` (CARINIT `[6]`) | `vehicle_compute_moment`, `vehicle_apply_carinit_params`, `car_game_init`, `car_set_model_level` (both as car+0x564) | also scales `+0x6bc` |
 | `+0x4f8` | `torque_redline` | H | `vehicle_apply_carinit_params` (`+0x5ac / (redline rps * 2 pi)`) | `vehicle_compute_moment` | - |
 | `+0x4fc` | `torque_max_revs` | H | `vehicle_apply_carinit_params` (CARINIT `[8]`) | `vehicle_compute_moment` | - |
 | `+0x500` | `torque_peak_from_revs` | H | `vehicle_apply_carinit_params` (CARINIT `[9]` rpm / 60) | `vehicle_compute_moment`, `vehicle_tick_drivetrain` | `idle <= [9] <= [10] < redline`; with `+0x504` it also bounds the launch clutch |
 | `+0x504` | `torque_peak_to_revs` | H | `vehicle_apply_carinit_params` (CARINIT `[10]` rpm / 60) | `vehicle_compute_moment`, `vehicle_tick_drivetrain` | as `+0x500` |
 | `+0x508` | `torque_redline_revs` | H | `vehicle_apply_carinit_params` (CARINIT `[3]` rpm / 60) | `vehicle_compute_moment` | equals `redline_revs` `+0x5e0` |
-| `+0x50c` | `camera_inside_request` | H | `vehicle_ctor` (0), `vehicle_load_state`, `human_intern_use_car`, `human_update`, `human_put_in_vehicle_at_seat`, `player_ai` (as car+0x57c) | `vehicle_update_engine_sound` (3), `vehicle_update_engine_pitch` (2), `vehicle_save_state` | each writer copies `C_game +0x6e`, the camera's `camera_inside` (`structs/camera.md` §2), when the player enters a car or presses the camera-change key; both sound functions copy it into `+0x50d` (§8e) |
+| `+0x50c` | `camera_inside_request` | H | `vehicle_ctor` (0), `vehicle_load_state`, `human_intern_use_car`, `human_update`, `human_put_in_car_at_seat`, `player_ai` (as car+0x57c) | `vehicle_update_engine_sound` (3), `vehicle_update_engine_pitch` (2), `vehicle_save_state` | each writer copies `C_game +0x6e`, the camera's `camera_inside` (`structs/camera.md` §2), when the player enters a car or presses the camera-change key; both sound functions copy it into `+0x50d` (§8e) |
 | `+0x50d` | `camera_inside` | H | `vehicle_ctor`, `vehicle_load_state`, `vehicle_update_engine_pitch`, `vehicle_update_engine_sound` | `vehicle_ctor`, `vehicle_deform_glass`, `vehicle_play_crash_sound`, `vehicle_play_door_sound`, `vehicle_play_engine_start_fail_sound`, `vehicle_play_gear_change_sound`, `vehicle_play_handbrake_sound`, `vehicle_play_horn_sound`, `vehicle_play_siren_sound`, `vehicle_play_tyre_burst_sound`, `vehicle_play_wheel_sound`, `vehicle_save_state`, `vehicle_update_engine_pitch`, `vehicle_update_environment_sound`, `vehicle_update_flat_tyre_sound`, `vehicle_update_skid_sound` | §8e; it follows `+0x50c`: `vehicle_update_engine_sound` copies it on a completed start, `vehicle_update_engine_pitch` on a change, after silencing the old set |
 | `+0x510` | `standstill_shift_timer` | H | `vehicle_game_init`, `vehicle_load_state`, `vehicle_reset`, `vehicle_set_gear`, `vehicle_tick_drivetrain` | `vehicle_save_state`, `vehicle_tick_drivetrain` | accumulates frame time while the car stands at idle revs with a pedal above 0.3; past 0.002 it switches between first and reverse |
 | `+0x514` | `fuel_rate` | H | `vehicle_apply_carinit_params` (`[0x47] / (100000 / (max rps * 0.4167 / top-gear ratio * +0x628)) * 1.7`) | `vehicle_tick_drivetrain` | `fuel -= (0.8 * abs(throttle) + 0.2 * revs / max revs) * +0x514 * dt`, the two throttles averaged in gear state 1 |
-| `+0x518` | `weight_gravity` | H | `vehicle_apply_carinit_params` (CARINIT `[0x45]`) | `vehicle_tick_drivetrain` | with `+0x670` and the sine of the forward axis' slope, the force the next gear's torque must beat for an upshift |
+| `+0x518` | `weight_gravity` | H | `vehicle_apply_carinit_params` (CARINIT `[0x45]`) | `vehicle_tick_drivetrain`, `car_update` (as car+0x588) | with `+0x670` and the sine of the forward axis' slope, the force the next gear's torque must beat for an upshift |
 | `+0x51c` | `engine_load` | H | `vehicle_reset`, `vehicle_game_init` (0), `vehicle_load_state`, `vehicle_compute_motor_force` | `vehicle_compute_motor_force`, `vehicle_update_engine_pitch` (6), `vehicle_save_state` | moves toward the torque's position between `+0x6b8` and `+0x6bc`, up at `+0x6c0` per second, down at `+0x6c4`; the on-load and reverse banks play at `p7 + (p6 - p7) * +0x51c`, the coast bank at `p7 + (p6 - p7) * (1 - +0x51c)` |
-| `+0x520` | `speed_limit` | H | `vehicle_game_init`, `vehicle_load_state`, `vehicle_set_speed_limit` | `vehicle_compute_motor_force`, `vehicle_move`, `vehicle_save_state` | - |
-| `+0x524` | `steer_analog` | H | `vehicle_game_init`, `vehicle_load_state`, `player_ai_drive`, `driver_tick`, `traffic_car_activate_elements`, `car_net_snapshot_state` (as car+0x594) | `vehicle_save_state`, `vehicle_set_steer`, `vehicle_update_steering_wheels`, `car_update` (as car+0x594) | - |
-| `+0x525` | `accel_analog` | H | `vehicle_game_init`, `vehicle_load_state`, `player_ai_drive`, `driver_tick`, `traffic_car_activate_elements`, `car_net_snapshot_state` (as car+0x595) | `vehicle_save_state` | no reader located |
-| `+0x526` | `brake_analog` | H | `vehicle_game_init`, `vehicle_load_state`, `player_ai_drive`, `driver_tick`, `traffic_car_activate_elements`, `car_net_snapshot_state` (as car+0x596) | `vehicle_save_state`, `vehicle_set_brake`, `vehicle_set_power` | - |
-| `+0x527` | `clutch_analog` | H | `vehicle_game_init`, `vehicle_load_state`, `player_ai_drive`, `driver_tick`, `traffic_car_activate_elements`, `car_net_snapshot_state` (as car+0x597) | `vehicle_save_state`, `vehicle_set_clutch`, `vehicle_tick_drivetrain` | - |
+| `+0x520` | `speed_limit` | H | `vehicle_game_init`, `vehicle_load_state`, `vehicle_set_speed_limit` | `vehicle_compute_motor_force`, `vehicle_move`, `vehicle_save_state`, `player_ai_drive`, `human_save_game_load` (both as car+0x590) | - |
+| `+0x524` | `steer_analog` | H | `vehicle_game_init`, `vehicle_load_state`, `player_ai_drive`, `driver_tick`, `traffic_car_activate_elements`, `car_net_snapshot_state`, `car_game_init` (all as car+0x594) | `vehicle_save_state`, `vehicle_set_steer`, `vehicle_update_steering_wheels`, `car_update` (as car+0x594) | - |
+| `+0x525` | `accel_analog` | H | `vehicle_game_init`, `vehicle_load_state`, `player_ai_drive`, `driver_tick`, `traffic_car_activate_elements`, `car_net_snapshot_state`, `car_game_init` (all as car+0x595) | `vehicle_save_state` | no reader located |
+| `+0x526` | `brake_analog` | H | `vehicle_game_init`, `vehicle_load_state`, `player_ai_drive`, `driver_tick`, `traffic_car_activate_elements`, `car_net_snapshot_state`, `car_game_init` (all as car+0x596) | `vehicle_save_state`, `vehicle_set_brake`, `vehicle_set_power` | - |
+| `+0x527` | `clutch_analog` | H | `vehicle_game_init`, `vehicle_load_state`, `player_ai_drive`, `driver_tick`, `traffic_car_activate_elements`, `car_net_snapshot_state`, `car_game_init` (all as car+0x597) | `vehicle_save_state`, `vehicle_set_clutch`, `vehicle_tick_drivetrain` | - |
 | `+0x528` | `body_coll_heads` | H | `vehicle_ctor`, `vehicle_dtor`, `vehicle_cb_enum_body_colls` | `vehicle_dtor`, `vehicle_game_init`, `vehicle_init`, `vehicle_move` (by address) | - |
-| `+0x538` | `root_name` | H | `vehicle_init` (frees the old one) | `vehicle_init`, `vehicle_init_strip_and_smoke_emitters`, `vehicle_init_axes`, `vehicle_dtor` (frees it) | the prefix every frame-name test skips |
-| `+0x53c` | `axle_count` | H | `vehicle_init` | `vehicle_init_strip_and_smoke_emitters`, `vehicle_init_axes`, `vehicle_apply_carinit_params` | bounds every axle loop (`def-files-docs/vehicles-bin.md` §4b) |
-| `+0x540` | `wheel_count` | H | `vehicle_init` | `vehicle_apply_carinit_params`, `vehicle_deactivate`, `vehicle_deform`, `vehicle_game_done`, `vehicle_game_init`, `vehicle_get_save_state_size`, `vehicle_get_wheel_count`, `vehicle_init`, `vehicle_init_damage`, `vehicle_init_strip_and_smoke_emitters`, `vehicle_load_state`, `vehicle_move`, `vehicle_reset`, `vehicle_reset_from_frame`, `vehicle_save_state`, `vehicle_substep_move`, `vehicle_tick_drivetrain`, `vehicle_update_rotation_wheels`, `vehicle_update_skid_sound`, `vehicle_update_steering_wheels`, `vehicle_update_visuals`, `vehicle_update_wheel_particles`, `vehicle_wheel_contact_solve` | - |
+| `+0x538` | `root_name` | H | `vehicle_init` (frees the old one), `vehicle_ctor` | `vehicle_init`, `vehicle_init_parts_and_defaults`, `vehicle_init_axes`, `vehicle_dtor` (frees it) | the prefix every frame-name test skips |
+| `+0x53c` | `axle_count` | H | `vehicle_init` | `vehicle_init_parts_and_defaults`, `vehicle_init_axes`, `vehicle_apply_carinit_params` | bounds every axle loop (`def-files-docs/vehicles-bin.md` §4b) |
+| `+0x540` | `wheel_count` | H | `vehicle_init` | `vehicle_apply_carinit_params`, `vehicle_deactivate`, `vehicle_deform`, `vehicle_game_done`, `vehicle_game_init`, `vehicle_get_save_state_size`, `vehicle_get_wheel_count`, `vehicle_init`, `vehicle_init_damage`, `vehicle_init_parts_and_defaults`, `vehicle_load_state`, `vehicle_move`, `vehicle_reset`, `vehicle_reset_from_frame`, `vehicle_save_state`, `vehicle_substep_move`, `vehicle_tick_drivetrain`, `vehicle_update_rotation_wheels`, `vehicle_update_skid_sound`, `vehicle_update_steering_wheels`, `vehicle_update_visuals`, `vehicle_update_wheel_particles`, `vehicle_wheel_contact_solve`, `camera_tick`, `car_ai_tick`, `car_apply_net_event_msg`, `car_explosion`, `car_get_surface_material_id`, `car_get_wheel_coll`, `car_hit`, `car_is_point_in_path_ahead`, `car_is_usable`, `car_on_body_surface_contact`, `car_post_state_net_event_msg`, `car_recompute_velocity`, `car_set_transparency`, `car_set_wheel_coll`, `car_track_record_key`, `car_update`, `pursuit_event_tick` (all as car+0x5b0), `event_msg_car_damage_serialize` | - |
 | `+0x544` | `ramp_rate` | H | `vehicle_game_init`, `vehicle_load_state`, `vehicle_substep_move` | `vehicle_save_state`, `vehicle_set_brake`, `vehicle_set_handbrake`, `vehicle_set_power` | - |
-| `+0x548` | `automatic_gearbox` | H | `vehicle_game_init`, `vehicle_init_strip_and_smoke_emitters`, `vehicle_load_state`, `vehicle_set_automatic_gearbox`, `player_ai` (as car+0x5b8) | `vehicle_save_state`, `vehicle_set_brake`, `vehicle_set_power`, `vehicle_tick_drivetrain`, `vehicle_update_visuals`, `player_ai` (to the HUD speedometer, as car+0x5b8) | the automatic shift and the reverse pedal swap need it (§4) |
+| `+0x548` | `automatic_gearbox` | H | `vehicle_game_init`, `vehicle_init_parts_and_defaults`, `vehicle_load_state`, `vehicle_set_automatic_gearbox`, `player_ai_drive`, `driver_tick`, `human_put_in_car_at_seat`, `human_update`, `human_use_actor` (all as car+0x5b8) | `vehicle_save_state`, `vehicle_set_brake`, `vehicle_set_power`, `vehicle_tick_drivetrain`, `vehicle_update_visuals`, `player_ai` (to the HUD speedometer, as car+0x5b8), `player_ai_drive` (as car+0x5b8) | the automatic shift and the reverse pedal swap need it (§4) |
 | `+0x54c` | `upshift_revs[12]` | H | `vehicle_apply_carinit_params` | `vehicle_tick_drivetrain` | the automatic gearbox shifts up above it |
-| `+0x57c` | `downshift_revs[12]` | H | `vehicle_apply_carinit_params` | `vehicle_tick_drivetrain` | and down below it |
+| `+0x57c` | `downshift_revs[12]` | H | `vehicle_apply_carinit_params` | `vehicle_tick_drivetrain`, `vehicle_update_visuals` | and down below it |
 | `+0x5ac` | `engine_power` | H | `vehicle_apply_carinit_params` (CARINIT `[1]`) | `vehicle_apply_carinit_params` | feeds `+0x4f8` |
 | `+0x5b0` | `unused_5b0` | U | - | - | no access in the class's functions (Open item 3) |
 | `+0x5b4` | `drag_factor_a` | H | `vehicle_apply_carinit_params` | `vehicle_substep_move` | `+0x5b4 * +0x5b8 * v² * 0.65` is the drag term |
 | `+0x5b8` | `drag_factor_b` | H | `vehicle_apply_carinit_params` | `vehicle_substep_move` | as `+0x5b4` |
-| `+0x5bc` | `throttle_out` | H | `vehicle_game_init`, `vehicle_load_state`, `vehicle_reset`, `vehicle_tick_drivetrain` | `vehicle_is_throttle_applied`, `vehicle_move`, `vehicle_save_state`, `vehicle_tick_drivetrain`, `vehicle_update_visuals` | - |
-| `+0x5c0` | `throttle_reverse_out` | H | `vehicle_game_init`, `vehicle_load_state`, `vehicle_reset`, `vehicle_tick_drivetrain` | `vehicle_is_throttle_applied`, `vehicle_move`, `vehicle_save_state`, `vehicle_tick_drivetrain` | - |
-| `+0x5c4` | `engine_revs` | H | `vehicle_game_init`, `vehicle_load_state`, `vehicle_reset`, `vehicle_update_motor_revs` | `vehicle_compute_motor_force`, `vehicle_get_engine_rpm`, `vehicle_move`, `vehicle_save_state`, `vehicle_set_gear`, `vehicle_tick_drivetrain`, `vehicle_update_engine_pitch`, `vehicle_update_exhaust_particles`, `vehicle_update_motor_revs`, `vehicle_update_rotation_wheels`, `vehicle_update_skid_sound`, `vehicle_update_strips`, `car_extended_update` | `vehicle_get_engine_rpm` returns it x 60 while the engine runs |
+| `+0x5bc` | `throttle_out` | H | `vehicle_game_init`, `vehicle_load_state`, `vehicle_reset`, `vehicle_tick_drivetrain` | `vehicle_is_throttle_applied`, `vehicle_move`, `vehicle_save_state`, `vehicle_tick_drivetrain`, `vehicle_update_visuals`, `pursuit_event_dispatch_pursuit_vehicle` (as car+0x62c) | - |
+| `+0x5c0` | `throttle_reverse_out` | H | `vehicle_game_init`, `vehicle_load_state`, `vehicle_reset`, `vehicle_tick_drivetrain` | `vehicle_is_throttle_applied`, `vehicle_move`, `vehicle_save_state`, `vehicle_tick_drivetrain`, `pursuit_event_dispatch_pursuit_vehicle` (as car+0x630) | - |
+| `+0x5c4` | `engine_revs` | H | `vehicle_game_init`, `vehicle_load_state`, `vehicle_reset`, `vehicle_update_motor_revs`, `car_apply_net_event_msg`, `car_recompute_velocity` (both as car+0x634) | `vehicle_compute_motor_force`, `vehicle_get_engine_rpm`, `vehicle_move`, `vehicle_save_state`, `vehicle_set_gear`, `vehicle_tick_drivetrain`, `vehicle_update_engine_pitch`, `vehicle_update_exhaust_particles`, `vehicle_update_motor_revs`, `vehicle_update_rotation_wheels`, `vehicle_update_skid_sound`, `vehicle_update_strips`, `car_extended_update`, `car_post_state_net_event_msg`, `car_track_record_key` | `vehicle_get_engine_rpm` returns it x 60 while the engine runs |
 | `+0x5c8` | `engine_revs_prev` | M | `vehicle_reset`, `vehicle_game_init` (0), `vehicle_tick_drivetrain` (2) | - | no reader in either spelling (`+0x5c8`, car+0x638) |
 | `+0x5cc` | `driven_wheel_spun` | H | `vehicle_move` (1), `vehicle_update_visuals` (0), `vehicle_load_state` | `vehicle_tick_drivetrain`, `vehicle_save_state` | set with wheel bit `0x80`; blocks the asleep revs-only path |
 | `+0x5d0` | `road_load_torque` | H | `vehicle_game_init`, `vehicle_load_state`, `vehicle_move` (0, then + grip * radius per driven wheel down) | `vehicle_update_motor_revs`, `vehicle_save_state` | over the gear ratio, the cap of the clutch torque |
 | `+0x5d4` | `idle_revs_half` | M | `vehicle_apply_carinit_params` | - | no reader in either spelling; the car+0x644 loads outside the class read `C_human`'s `cur_health` |
-| `+0x5d8` | `gear` | H | `vehicle_game_init`, `vehicle_load_state`, `vehicle_reset`, `vehicle_tick_drivetrain`, `vehicle_update_motor_revs` | `vehicle_apply_light_state`, `vehicle_compute_motor_force`, `vehicle_move`, `vehicle_save_state`, `vehicle_set_brake`, `vehicle_set_gear`, `vehicle_set_power`, `vehicle_tick_drivetrain`, `vehicle_update_engine_pitch`, `vehicle_update_motor_revs`, `vehicle_update_rotation_wheels`, `vehicle_update_skid_sound`, `vehicle_update_visuals` | - |
+| `+0x5d8` | `gear` | H | `vehicle_game_init`, `vehicle_load_state`, `vehicle_reset`, `vehicle_tick_drivetrain`, `vehicle_update_motor_revs`, `car_apply_net_event_msg` (as car+0x648) | `vehicle_apply_light_state`, `vehicle_compute_motor_force`, `vehicle_move`, `vehicle_save_state`, `vehicle_set_brake`, `vehicle_set_gear`, `vehicle_set_power`, `vehicle_tick_drivetrain`, `vehicle_update_engine_pitch`, `vehicle_update_motor_revs`, `vehicle_update_rotation_wheels`, `vehicle_update_skid_sound`, `vehicle_update_visuals`, `car_ai_tick`, `car_post_state_net_event_msg`, `car_track_record_key`, `driver_predict_collision`, `driver_tick`, `driver_turn`, `player_ai`, `player_ai_drive`, `racing_fill_driver_curve` (all as car+0x648) | - |
 | `+0x5dc` | `gear_selected` | H | `vehicle_game_init`, `vehicle_load_state`, `vehicle_reset`, `vehicle_set_gear`, `vehicle_tick_drivetrain` | `vehicle_save_state`, `vehicle_set_gear`, `vehicle_update_motor_revs`, `vehicle_update_visuals` | - |
 | `+0x5e0` | `redline_revs` | H | `vehicle_apply_carinit_params` | `vehicle_apply_carinit_params` | - |
 | `+0x5e4` | `gear_count` | H | `vehicle_apply_carinit_params` | `vehicle_apply_carinit_params`, `vehicle_get_max_engine_torque_at_rpm`, `vehicle_set_gear`, `vehicle_tick_drivetrain`, `vehicle_update_visuals` | - |
-| `+0x5e8` | `gear_ratio[12]` | H | `vehicle_apply_carinit_params` | `vehicle_apply_carinit_params`, `vehicle_set_gear`, `vehicle_tick_drivetrain`, `vehicle_get_max_engine_torque_at_rpm` | - |
-| `+0x618` | `speed` | H | `vehicle_game_init`, `vehicle_load_state`, `vehicle_move`, `vehicle_reset`, `vehicle_set_velocity`, `vehicle_settle`, `vehicle_update_cached_transform` | `vehicle_compute_motor_force`, `vehicle_get_speed`, `vehicle_move`, `vehicle_substep_move`, `vehicle_tick_drivetrain`, `vehicle_update_exhaust_particles`, `vehicle_update_motor_particles`, `vehicle_update_motor_revs`, `vehicle_update_skid_sound`, `vehicle_update_steering_wheels`, `vehicle_update_visuals`, `vehicle_update_wheel_particles`, `vehicle_wheel_contact_solve` | - |
+| `+0x5e8` | `gear_ratio[12]` | H | `vehicle_apply_carinit_params` | `vehicle_apply_carinit_params`, `vehicle_set_gear`, `vehicle_tick_drivetrain`, `vehicle_get_max_engine_torque_at_rpm`, `vehicle_compute_motor_force`, `vehicle_move`, `vehicle_update_motor_revs`, `vehicle_update_rotation_wheels`, `vehicle_update_skid_sound`, `vehicle_update_visuals`, `car_game_init`, `car_set_model_level` (both as car+0x658) | - |
+| `+0x618` | `speed` | H | `vehicle_game_init`, `vehicle_load_state`, `vehicle_move`, `vehicle_reset`, `vehicle_set_velocity`, `vehicle_settle`, `vehicle_update_cached_transform`, `car_update`, `traffic_car_spawn_mafia_pursuit_car`, `traffic_car_take_over_cruising_car` (all as car+0x688) | `vehicle_compute_motor_force`, `vehicle_get_speed`, `vehicle_move`, `vehicle_substep_move`, `vehicle_tick_drivetrain`, `vehicle_update_exhaust_particles`, `vehicle_update_motor_particles`, `vehicle_update_motor_revs`, `vehicle_update_skid_sound`, `vehicle_update_steering_wheels`, `vehicle_update_visuals`, `vehicle_update_wheel_particles`, `vehicle_wheel_contact_solve`, `vehicle_body_coll_resolve`, `ai_fight_followship_add_car_member`, `ai_group_get_closest_usable_car`, `car_ai_tick`, `car_collision_filter_actor`, `car_extended_update`, `car_is_point_in_path_ahead`, `car_is_possible_collision`, `car_is_usable`, `car_on_body_surface_contact`, `car_react_to_and_report_collision`, `car_react_to_collision`, `car_reset`, `car_reset_seats_and_routes`, `driver_compute_brake_onset`, `driver_compute_brake_pedal`, `driver_last_route_in_brake_path`, `driver_predict_collision`, `driver_reduce_speed_in_corner`, `driver_tick`, `driver_turn`, `entity_ai`, `entity_process_command`, `pedestrian_manager_generate_passenger_for_taxi`, `pedestrian_tick`, `pedestrian_wave_at_taxi`, `player_ai`, `player_ai_drive`, `police_action_dispatch_officer_commands`, `police_action_tick`, `pumper_can_pump`, `pursuit_event_tick_driver`, `racing_fill_driver_curve`, `racing_predict_car_collision`, `traffic_car_update` (all as car+0x688), `ai_fight_followship_must_car_hunt`, `player_do_action_button_in_car`, `ai_fight_manager_tick`, `camera_tick`, `opponent_tick_overtake`, `racing_tick`; `traffic_car_ai`, `police_manager_tick` | - |
 | `+0x61c` | `speed_prev` | H | `vehicle_game_init` (0), `vehicle_tick_drivetrain` | `vehicle_tick_drivetrain` | `gearbox_state` bit `0x8` is set during the launch when the speed falls below it |
 | `+0x620` | `speed_along_wheels` | H | `vehicle_game_init` (0), `vehicle_move` | `vehicle_tick_drivetrain` | speed * the absolute dot of the velocity direction with the wheel solver's summed vector, normalised, or the speed when that vector is short |
 | `+0x624` | `speed_along_wheels_prev` | M | `vehicle_game_init` (0), `vehicle_tick_drivetrain` | - | no reader in either spelling (`+0x624`, car+0x694) |
 | `+0x628` | `drive_circumference` | H | `vehicle_apply_carinit_params` | `vehicle_apply_carinit_params`, `vehicle_init_sounds`, `vehicle_move`, `vehicle_tick_drivetrain`, `vehicle_update_motor_revs`, `vehicle_update_skid_sound`, `vehicle_update_visuals` | - |
-| `+0x62c` | `drive_radius` | H | `vehicle_apply_carinit_params` (1e-4, then the radius) | `vehicle_update_rotation_wheels` | used for wheels with bit `0x80` |
-| `+0x630` | `step_distance` | H | `vehicle_game_init`, `vehicle_load_state`, `vehicle_substep_move` (0), `vehicle_move` (+ the step distance) | `vehicle_substep_move`, `vehicle_update_visuals`, `vehicle_save_state` | added to each wheel's `+0x1c8` and, along `+0x3d4`, to the odometer |
+| `+0x62c` | `drive_radius` | H | `vehicle_apply_carinit_params` (1e-4, then the radius) | `vehicle_update_rotation_wheels`, `vehicle_tick_drivetrain`, `car_game_init`, `car_set_model_level` (both as car+0x69c) | used for wheels with bit `0x80` |
+| `+0x630` | `step_distance` | H | `vehicle_game_init`, `vehicle_load_state`, `vehicle_substep_move` (0), `vehicle_move` (+ the step distance), `car_recompute_velocity` (as car+0x6a0) | `vehicle_substep_move`, `vehicle_update_visuals`, `vehicle_save_state` | added to each wheel's `+0x1c8` and, along `+0x3d4`, to the odometer |
 | `+0x634` | `brake_force` | H | `vehicle_game_init`, `vehicle_load_state`, `vehicle_move`, `vehicle_reset`, `vehicle_reset_from_frame`, `vehicle_set_brake`, `vehicle_set_power`, `vehicle_tick_drivetrain` | `vehicle_apply_light_state`, `vehicle_move`, `vehicle_save_state`, `vehicle_substep_move`, `vehicle_tick_drivetrain`, `vehicle_update_visuals` | lights the brake lamps (§5) |
 | `+0x638` | `engine_brake` | H | `vehicle_apply_carinit_params` (CARINIT `[0xb]`) | `vehicle_compute_moment`, `vehicle_apply_carinit_params` | scaled by revs / max revs; feeds `+0x24` and `+0x6b8` |
 | `+0x63c` | `launch_revs[3]` | H | `vehicle_apply_carinit_params` (CARINIT `[0x10]`..`[0x12]` rpm / 60) | `vehicle_tick_drivetrain`, `vehicle_update_motor_revs` | `[0x10]`, `[0x11]` <= `[0x12]` <= redline |
 | `+0x648` | `launch_target` | H | `vehicle_game_init` (-1.0), `vehicle_tick_drivetrain` | `vehicle_tick_drivetrain` | - |
-| `+0x64c` | `clutch_capacity` | H | `vehicle_apply_carinit_params` (CARINIT `[0xd]`, stored only when at least 0) | `vehicle_tick_drivetrain`, `vehicle_update_motor_revs` | capacity = gear ratio * `+0x658` * `+0x64c` * `+0x44` |
-| `+0x650` | `clutch_engage_rate` | H | `vehicle_apply_carinit_params` | `vehicle_tick_drivetrain` | `+0x658` rises at it while `gearbox_state` bit `0x1` is set |
-| `+0x654` | `clutch_disengage_rate` | H | `vehicle_apply_carinit_params` | `vehicle_tick_drivetrain` | `+0x658` falls at it while `gearbox_state` bit `0x2` is set, then the gear engages; `+0x660` follows `+0x65c` at it |
-| `+0x658` | `clutch_engagement` | H | `vehicle_reset`, `vehicle_game_init` (1.0), `vehicle_load_state`, `vehicle_tick_drivetrain` | `vehicle_tick_drivetrain`, `vehicle_update_motor_revs`, `vehicle_move`, `vehicle_save_state` | - |
+| `+0x64c` | `clutch_capacity` | H | `vehicle_apply_carinit_params` (CARINIT `[0xd]`, stored only when at least 0) | `vehicle_tick_drivetrain`, `vehicle_update_motor_revs`, `vehicle_move` | capacity = gear ratio * `+0x658` * `+0x64c` * `+0x44` |
+| `+0x650` | `clutch_engage_rate` | H | `vehicle_apply_carinit_params` | `vehicle_tick_drivetrain`, `vehicle_update_motor_revs` | `+0x658` rises at it while `gearbox_state` bit `0x1` is set |
+| `+0x654` | `clutch_disengage_rate` | H | `vehicle_apply_carinit_params` | `vehicle_tick_drivetrain`, `vehicle_update_motor_revs` | `+0x658` falls at it while `gearbox_state` bit `0x2` is set, then the gear engages; `+0x660` follows `+0x65c` at it |
+| `+0x658` | `clutch_engagement` | H | `vehicle_reset`, `vehicle_game_init` (1.0), `vehicle_load_state`, `vehicle_tick_drivetrain`, `vehicle_update_motor_revs` | `vehicle_tick_drivetrain`, `vehicle_update_motor_revs`, `vehicle_move`, `vehicle_save_state`, `vehicle_compute_motor_force` | - |
 | `+0x65c` | `clutch_out` | H | `vehicle_game_init`, `vehicle_load_state`, `vehicle_reset`, `vehicle_reset_from_frame`, `vehicle_set_clutch` | `vehicle_save_state`, `vehicle_tick_drivetrain` | - |
-| `+0x660` | `clutch_pedal_smoothed` | H | `vehicle_reset_from_frame`, `vehicle_reset`, `vehicle_game_init` (1.0), `vehicle_load_state`, `vehicle_tick_drivetrain` | `vehicle_tick_drivetrain`, `vehicle_save_state` | follows `+0x65c` at `+0x654` per second, at once while `+0x527` is set |
+| `+0x660` | `clutch_pedal_smoothed` | H | `vehicle_reset_from_frame`, `vehicle_reset`, `vehicle_game_init` (1.0), `vehicle_load_state`, `vehicle_tick_drivetrain` | `vehicle_tick_drivetrain`, `vehicle_save_state`, `vehicle_update_motor_revs` | follows `+0x65c` at `+0x654` per second, at once while `+0x527` is set |
 | `+0x664` | `gearbox_state` | H | `vehicle_game_init`, `vehicle_load_state`, `vehicle_reset`, `vehicle_set_gear`, `vehicle_tick_drivetrain`, `vehicle_update_motor_revs` | `vehicle_move`, `vehicle_reset`, `vehicle_save_state`, `vehicle_set_gear`, `vehicle_tick_drivetrain`, `vehicle_update_motor_revs` | bit map in §2b |
-| `+0x668` | `idle_revs` | H | `vehicle_apply_carinit_params` | `vehicle_apply_carinit_params`, `vehicle_compute_moment`, `vehicle_tick_drivetrain`, `vehicle_update_engine_pitch`, `vehicle_update_strips` | - |
-| `+0x66c` | `engine_dead` | H | `vehicle_apply_damage`, `vehicle_game_init`, `vehicle_load_state`, `vehicle_reset`, `vehicle_set_engine_on`, `vehicle_tick_drivetrain`, `vehicle_update_engine_sound` | `vehicle_save_state`, `vehicle_tick_drivetrain` | cleared by `vehicle_set_engine_on` |
-| `+0x670` | `mass` | H | `vehicle_apply_carinit_params` (= `+0x674`), `vehicle_load_state` | `vehicle_apply_carinit_params`, `vehicle_apply_external_impulse`, `vehicle_do_collision`, `vehicle_get_contact_impulse_terms`, `vehicle_move`, `vehicle_tick_drivetrain`, `vehicle_wheel_contact_solve`, `vehicle_body_coll_resolve`, `vehicle_save_state` | also scales the km/h damage thresholds; impulse / mass above 1.4 plays the wheel thump, above 5 (or a speed above 2) emits body particles |
+| `+0x668` | `idle_revs` | H | `vehicle_apply_carinit_params` | `vehicle_apply_carinit_params`, `vehicle_compute_moment`, `vehicle_tick_drivetrain`, `vehicle_update_engine_pitch`, `vehicle_update_strips`, `car_extended_update` (as car+0x6d8) | - |
+| `+0x66c` | `engine_dead` | H | `vehicle_apply_damage`, `vehicle_game_init`, `vehicle_load_state`, `vehicle_reset`, `vehicle_set_engine_on`, `vehicle_tick_drivetrain`, `vehicle_update_engine_sound`, `car_hit` (as car+0x6dc) | `vehicle_save_state`, `vehicle_tick_drivetrain` | cleared by `vehicle_set_engine_on` |
+| `+0x670` | `mass` | H | `vehicle_apply_carinit_params` (= `+0x674`), `vehicle_load_state` | `vehicle_apply_carinit_params`, `vehicle_apply_external_impulse`, `vehicle_do_collision`, `vehicle_get_contact_impulse_terms`, `vehicle_move`, `vehicle_tick_drivetrain`, `vehicle_wheel_contact_solve`, `vehicle_body_coll_resolve`, `vehicle_save_state`, `car_explosion`, `car_game_init`, `car_hit`, `car_on_body_surface_contact`, `car_on_collision_apply_damage`, `car_pack_save_record`, `car_react_to_collision`, `car_set_model_level`, `car_unpack_save_record`, `car_update`, `driver_compute_brake_onset`, `driver_compute_brake_pedal`, `driver_compute_corner_speed_limit`, `driver_reduce_speed_in_corner`, `driver_tick` (all as car+0x6e0), `game_scratch_add` | also scales the km/h damage thresholds; impulse / mass above 1.4 plays the wheel thump, above 5 (or a speed above 2) emits body particles |
 | `+0x674` | `body_mass` | H | `vehicle_apply_carinit_params` (CARINIT `[0]`) | `vehicle_apply_carinit_params`, `vehicle_set_seat_mass` | `def-files-docs/vehicles-bin.md` §4a |
 | `+0x678` | `com_box_fraction[3]` | H | `vehicle_apply_carinit_params` | `vehicle_apply_carinit_params` | `[0x43]` is the Center mass row |
-| `+0x684` | `steer_lock[2]` | H | `vehicle_apply_carinit_params` | `vehicle_apply_carinit_params`, `vehicle_update_steering_wheels` | - |
-| `+0x68c` | `steer_lock_now` | H | `vehicle_game_init`, `vehicle_load_state`, `vehicle_update_steering_wheels` | `vehicle_move`, `vehicle_save_state`, `vehicle_set_steer`, `vehicle_update_visuals` | - |
+| `+0x684` | `steer_lock[2]` | H | `vehicle_apply_carinit_params` | `vehicle_apply_carinit_params`, `vehicle_update_steering_wheels`, `car_apply_net_event_msg`, `car_recompute_velocity` (both as car+0x6f4), `car_post_state_net_event_msg`, `car_track_record_key` | - |
+| `+0x68c` | `steer_lock_now` | H | `vehicle_game_init`, `vehicle_load_state`, `vehicle_update_steering_wheels` | `vehicle_move`, `vehicle_save_state`, `vehicle_set_steer`, `vehicle_update_visuals`, `car_ai_tick`, `car_apply_net_event_msg`, `car_update`, `driver_tick`, `driver_turn` (all as car+0x6fc), `game_tick`, `human_movement` | - |
 | `+0x690` | `steer_rate[4]` | H | `vehicle_apply_carinit_params` | `vehicle_apply_carinit_params`, `vehicle_update_steering_wheels` | - |
 | `+0x6a0` | `steer_target` | H | `vehicle_game_init`, `vehicle_load_state`, `vehicle_reset`, `vehicle_set_steer` | `vehicle_save_state`, `vehicle_update_steering_wheels` | - |
-| `+0x6a4` | `steer_angle` | H | `vehicle_game_init`, `vehicle_load_state`, `vehicle_reset`, `vehicle_update_steering_wheels` | `vehicle_apply_light_state`, `vehicle_save_state`, `vehicle_substep_move`, `vehicle_update_steering_wheels`, `vehicle_update_visuals` | - |
+| `+0x6a4` | `steer_angle` | H | `vehicle_game_init`, `vehicle_load_state`, `vehicle_reset`, `vehicle_update_steering_wheels` | `vehicle_apply_light_state`, `vehicle_save_state`, `vehicle_substep_move`, `vehicle_update_steering_wheels`, `vehicle_update_visuals`, `car_post_state_net_event_msg`, `driver_tick` (both as car+0x714), `car_track_record_key`, `game_tick`, `human_movement` | - |
 | `+0x6a8` | `steer_split_max` | H | `vehicle_apply_carinit_params` | `vehicle_apply_carinit_params`, `vehicle_update_steering_wheels` | - |
 | `+0x6b0` | `steer_split` | H | `vehicle_game_init`, `vehicle_load_state`, `vehicle_reset`, `vehicle_update_steering_wheels` | `vehicle_save_state` | - |
 | `+0x6b4` | `engine_on_mirror` | H | `vehicle_game_init`, `vehicle_load_state`, `vehicle_set_engine_on`, `vehicle_update_engine_sound` | `vehicle_save_state`, `vehicle_tick_drivetrain`, `vehicle_update_engine_sound` | - |
@@ -657,26 +1157,26 @@ accesses read in the bodies named; the external users not read are Open item 6.
 | `+0x6bc` | `load_torque_max` | H | `vehicle_apply_carinit_params` (`[0x1ee] * +0x4f4 * 0.01`) | `vehicle_compute_motor_force` | - |
 | `+0x6c0` | `load_rise_rate` | H | `vehicle_apply_carinit_params` (CARINIT `[0x1ef]`) | `vehicle_compute_motor_force` | - |
 | `+0x6c4` | `load_fall_rate` | H | `vehicle_apply_carinit_params` (CARINIT `[0x1f0]`) | `vehicle_compute_motor_force` | - |
-| `+0x6c8` | `int_snd_engine_start` | M | `vehicle_ctor` (0), `vehicle_release_sounds` (0) | the sound functions of §8e, `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds` | never opened; the exterior twin is `+0x9a8` |
-| `+0x6cc` | `int_snd_engine_stop` | M | `vehicle_ctor` (0), `vehicle_release_sounds` (0) | the sound functions of §8e, `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds` | never opened; the exterior twin is `+0x9ac` |
-| `+0x6d0` | `int_snd_start_fail` | M | `vehicle_ctor` (0), `vehicle_release_sounds` (0) | the sound functions of §8e, `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds` | never opened; the exterior twin is `+0x9b0` |
-| `+0x6d4` | `int_snd_engine_load[5]` | M | `vehicle_ctor` (0), `vehicle_release_sounds` (0) | the sound functions of §8e, `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds` | never opened; the exterior twin is `+0x9b8` |
-| `+0x6e8` | `int_snd_engine_coast[5]` | M | `vehicle_ctor` (0), `vehicle_release_sounds` (0) | the sound functions of §8e, `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds` | never opened; the exterior twin is `+0x9cc` |
-| `+0x6fc` | `int_snd_engine_reverse[5]` | M | `vehicle_ctor` (0), `vehicle_release_sounds` (0) | the sound functions of §8e, `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds` | never opened; the exterior twin is `+0x9e0` |
-| `+0x710` | `int_snd_engine_idle` | M | `vehicle_ctor` (0), `vehicle_release_sounds` (0) | the sound functions of §8e, `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds` | never opened; the exterior twin is `+0x9f4` |
-| `+0x714` | `int_snd_environment` | M | `vehicle_ctor` (0), `vehicle_release_sounds` (0) | the sound functions of §8e, `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds` | never opened; the exterior twin is `+0x9f8` |
-| `+0x718` | `int_snd_horn` | M | `vehicle_ctor` (0), `vehicle_release_sounds` (0) | the sound functions of §8e, `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds` | never opened; the exterior twin is `+0x9fc` |
-| `+0x71c` | `int_snd_siren` | M | `vehicle_ctor` (0), `vehicle_release_sounds` (0) | the sound functions of §8e, `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds` | never opened; the exterior twin is `+0xa00` |
-| `+0x720` | `int_snd_handbrake` | M | `vehicle_ctor` (0), `vehicle_release_sounds` (0) | the sound functions of §8e, `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds` | never opened; the exterior twin is `+0xa04` |
-| `+0x724` | `int_snd_gear[2]` | M | `vehicle_ctor` (0), `vehicle_release_sounds` (0) | the sound functions of §8e, `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds` | never opened; the exterior twin is `+0xa08` |
-| `+0x72c` | `int_snd_skid` | M | `vehicle_ctor` (0), `vehicle_release_sounds` (0) | the sound functions of §8e, `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds` | never opened; the exterior twin is `+0xa10` |
+| `+0x6c8` | `int_snd_engine_start` | M | `vehicle_ctor` (0), `vehicle_release_sounds` (0) | the sound functions of §8e, `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds`, `vehicle_update_engine_sound` | never opened; the exterior twin is `+0x9a8` |
+| `+0x6cc` | `int_snd_engine_stop` | M | `vehicle_ctor` (0), `vehicle_release_sounds` (0) | the sound functions of §8e, `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds`, `vehicle_update_engine_sound` | never opened; the exterior twin is `+0x9ac` |
+| `+0x6d0` | `int_snd_start_fail` | M | `vehicle_ctor` (0), `vehicle_release_sounds` (0) | the sound functions of §8e, `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds`, `vehicle_play_engine_start_fail_sound` | never opened; the exterior twin is `+0x9b0` |
+| `+0x6d4` | `int_snd_engine_load[5]` | M | `vehicle_ctor` (0), `vehicle_release_sounds` (0) | the sound functions of §8e, `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds`, `vehicle_stop_motor_sounds`, `car_set_owner` (as car+0x744), `vehicle_update_engine_pitch` | never opened; the exterior twin is `+0x9b8` |
+| `+0x6e8` | `int_snd_engine_coast[5]` | M | `vehicle_ctor` (0), `vehicle_release_sounds` (0) | the sound functions of §8e, `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds`, `vehicle_stop_motor_sounds`, `car_set_owner` (as car+0x758), `vehicle_update_engine_pitch` | never opened; the exterior twin is `+0x9cc` |
+| `+0x6fc` | `int_snd_engine_reverse[5]` | M | `vehicle_ctor` (0), `vehicle_release_sounds` (0) | the sound functions of §8e, `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds`, `vehicle_stop_motor_sounds`, `car_set_owner` (as car+0x76c), `vehicle_update_engine_pitch` | never opened; the exterior twin is `+0x9e0` |
+| `+0x710` | `int_snd_engine_idle` | M | `vehicle_ctor` (0), `vehicle_release_sounds` (0) | the sound functions of §8e, `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds`, `vehicle_stop_motor_sounds`, `vehicle_update_engine_pitch`, `car_set_owner` (as car+0x780) | never opened; the exterior twin is `+0x9f4` |
+| `+0x714` | `int_snd_environment` | M | `vehicle_ctor` (0), `vehicle_release_sounds` (0) | the sound functions of §8e, `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds`, `vehicle_update_engine_pitch`, `vehicle_update_environment_sound` | never opened; the exterior twin is `+0x9f8` |
+| `+0x718` | `int_snd_horn` | M | `vehicle_ctor` (0), `vehicle_release_sounds` (0) | the sound functions of §8e, `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds`, `vehicle_play_horn_sound` | never opened; the exterior twin is `+0x9fc` |
+| `+0x71c` | `int_snd_siren` | M | `vehicle_ctor` (0), `vehicle_release_sounds` (0) | the sound functions of §8e, `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds`, `vehicle_play_siren_sound` | never opened; the exterior twin is `+0xa00` |
+| `+0x720` | `int_snd_handbrake` | M | `vehicle_ctor` (0), `vehicle_release_sounds` (0) | the sound functions of §8e, `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds`, `vehicle_play_handbrake_sound` | never opened; the exterior twin is `+0xa04` |
+| `+0x724` | `int_snd_gear[2]` | M | `vehicle_ctor` (0), `vehicle_release_sounds` (0) | the sound functions of §8e, `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds`, `vehicle_play_gear_change_sound` | never opened; the exterior twin is `+0xa08` |
+| `+0x72c` | `int_snd_skid` | M | `vehicle_ctor` (0), `vehicle_release_sounds` (0) | the sound functions of §8e, `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds`, `vehicle_update_skid_sound` | never opened; the exterior twin is `+0xa10` |
 | `+0x730` | `int_snd_brake_loop` | M | `vehicle_ctor` (0), `vehicle_release_sounds` (0) | the sound functions of §8e, `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds` | never opened; the exterior twin is `+0xa14` |
-| `+0x734` | `int_snd_wheel_thump` | M | `vehicle_ctor` (0), `vehicle_release_sounds` (0) | the sound functions of §8e, `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds` | never opened; the exterior twin is `+0xa18` |
-| `+0x738` | `int_snd_tyre_burst` | M | `vehicle_ctor` (0), `vehicle_release_sounds` (0) | the sound functions of §8e, `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds` | never opened; the exterior twin is `+0xa1c` |
-| `+0x73c` | `int_snd_crash[4]` | M | `vehicle_ctor` (0), `vehicle_release_sounds` (0) | the sound functions of §8e, `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds` | never opened; the exterior twin is `+0xa20` |
-| `+0x74c` | `int_snd_crash_alt[4]` | M | `vehicle_ctor` (0), `vehicle_release_sounds` (0) | the sound functions of §8e, `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds` | never opened; the exterior twin is `+0xa30` |
-| `+0x75c` | `int_snd_door[2]` | M | `vehicle_ctor` (0), `vehicle_release_sounds` (0) | the sound functions of §8e, `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds` | never opened; the exterior twin is `+0xa40` |
-| `+0x764` | `int_snd_puncture` | M | `vehicle_ctor` (0), `vehicle_release_sounds` (0) | the sound functions of §8e, `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds` | never opened; the exterior twin is `+0xa48` |
+| `+0x734` | `int_snd_wheel_thump` | M | `vehicle_ctor` (0), `vehicle_release_sounds` (0) | the sound functions of §8e, `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds`, `vehicle_play_wheel_sound` | never opened; the exterior twin is `+0xa18` |
+| `+0x738` | `int_snd_tyre_burst` | M | `vehicle_ctor` (0), `vehicle_release_sounds` (0) | the sound functions of §8e, `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds`, `vehicle_play_tyre_burst_sound` | never opened; the exterior twin is `+0xa1c` |
+| `+0x73c` | `int_snd_crash[4]` | M | `vehicle_ctor` (0), `vehicle_release_sounds` (0) | the sound functions of §8e, `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds`, `vehicle_play_crash_sound` | never opened; the exterior twin is `+0xa20` |
+| `+0x74c` | `int_snd_crash_alt[4]` | M | `vehicle_ctor` (0), `vehicle_release_sounds` (0) | the sound functions of §8e, `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds`, `vehicle_play_crash_sound` | never opened; the exterior twin is `+0xa30` |
+| `+0x75c` | `int_snd_door[2]` | M | `vehicle_ctor` (0), `vehicle_release_sounds` (0) | the sound functions of §8e, `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds`, `vehicle_play_door_sound` | never opened; the exterior twin is `+0xa40` |
+| `+0x764` | `int_snd_puncture` | M | `vehicle_ctor` (0), `vehicle_release_sounds` (0) | the sound functions of §8e, `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds`, `vehicle_update_flat_tyre_sound` | never opened; the exterior twin is `+0xa48` |
 | `+0x768` | `int_bank_load` | H | `vehicle_apply_carinit_params` (only for a non-empty CARINIT sound name) | `vehicle_update_engine_pitch` | plays only in a forward or neutral gear; never played: the interior handles are never opened |
 | `+0x810` | `int_bank_coast` | H | `vehicle_apply_carinit_params` (only for a non-empty CARINIT sound name) | `vehicle_update_engine_pitch` | plays only in a forward or neutral gear; never played |
 | `+0x8b8` | `int_bank_reverse` | H | `vehicle_apply_carinit_params` (only for a non-empty CARINIT sound name) | `vehicle_update_engine_pitch` | plays only in reverse gear; never played |
@@ -695,27 +1195,27 @@ accesses read in the bodies named; the external users not read are Open item 6.
 | `+0x990` | `unread_990` | U | `vehicle_apply_carinit_params` | - | no other access in the image |
 | `+0x994` | `int_crash_impulse[4]` | H | `vehicle_apply_carinit_params` (CARINIT `[0x314]`..`[0x317]` km/h to m/s, times `+0x670`) | `vehicle_play_crash_sound` | below the first bound nothing plays |
 | `+0x9a4` | `int_crash_mute_grounded[4]` | H | `vehicle_apply_carinit_params` (CARINIT bytes `+0xc60`..`+0xc63`) | `vehicle_play_crash_sound` | the grounded argument is `+0x410` |
-| `+0x9a8` | `ext_snd_engine_start` | H | `vehicle_ctor` (0), `vehicle_init_sounds` (through `vehicle_sound_slot_init`), `vehicle_release_sounds` (0) | the sound functions of §8e, `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds` | opened from CARINIT `+0xc64` |
-| `+0x9ac` | `ext_snd_engine_stop` | H | `vehicle_ctor` (0), `vehicle_init_sounds` (through `vehicle_sound_slot_init`), `vehicle_release_sounds` (0) | the sound functions of §8e, `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds` | opened from CARINIT `+0xc74` |
-| `+0x9b0` | `ext_snd_start_fail` | H | `vehicle_ctor` (0), `vehicle_init_sounds` (through `vehicle_sound_slot_init`), `vehicle_release_sounds` (0) | the sound functions of §8e, `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds` | opened from CARINIT `+0xc84` |
-| `+0x9b4` | `ext_snd_engine_loop` | H | `vehicle_ctor` (0), `vehicle_init_sounds` (through `vehicle_sound_slot_init`), `vehicle_release_sounds` (0) | the sound functions of §8e, `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds` | opened from CARINIT `+0xc94`; it has no interior twin |
-| `+0x9b8` | `ext_snd_engine_load[5]` | H | `vehicle_ctor` (0), `vehicle_init_sounds` (through `vehicle_sound_slot_init`), `vehicle_release_sounds` (0) | the sound functions of §8e, `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds` | opened from CARINIT `+0xca4`..`+0xce4` |
-| `+0x9cc` | `ext_snd_engine_coast[5]` | H | `vehicle_ctor` (0), `vehicle_init_sounds` (through `vehicle_sound_slot_init`), `vehicle_release_sounds` (0) | the sound functions of §8e, `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds` | opened from CARINIT `+0xcf4`..`+0xd34` |
-| `+0x9e0` | `ext_snd_engine_reverse[5]` | H | `vehicle_ctor` (0), `vehicle_init_sounds` (through `vehicle_sound_slot_init`), `vehicle_release_sounds` (0) | the sound functions of §8e, `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds` | opened from CARINIT `+0xd44`..`+0xd84` |
-| `+0x9f4` | `ext_snd_engine_idle` | H | `vehicle_ctor` (0), `vehicle_init_sounds` (through `vehicle_sound_slot_init`), `vehicle_release_sounds` (0) | the sound functions of §8e, `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds` | opened from CARINIT `+0xd94` |
-| `+0x9f8` | `ext_snd_environment` | H | `vehicle_ctor` (0), `vehicle_init_sounds` (through `vehicle_sound_slot_init`), `vehicle_release_sounds` (0) | the sound functions of §8e, `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds` | opened from CARINIT `+0xda4`, only when `+0x628` is above 0.01 |
-| `+0x9fc` | `ext_snd_horn` | H | `vehicle_ctor` (0), `vehicle_init_sounds` (through `vehicle_sound_slot_init`), `vehicle_release_sounds` (0) | the sound functions of §8e, `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds` | opened from CARINIT `+0xdb4` |
-| `+0xa00` | `ext_snd_siren` | H | `vehicle_ctor` (0), `vehicle_init_sounds` (through `vehicle_sound_slot_init`), `vehicle_release_sounds` (0) | the sound functions of §8e, `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds` | opened from CARINIT `+0xdc4` with 4.0 / 110.0 / 0.45 |
-| `+0xa04` | `ext_snd_handbrake` | H | `vehicle_ctor` (0), `vehicle_init_sounds` (through `vehicle_sound_slot_init`), `vehicle_release_sounds` (0) | the sound functions of §8e, `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds` | opened from CARINIT `+0xdd4` |
-| `+0xa08` | `ext_snd_gear[2]` | H | `vehicle_ctor` (0), `vehicle_init_sounds` (through `vehicle_sound_slot_init`), `vehicle_release_sounds` (0) | the sound functions of §8e, `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds` | opened from CARINIT `+0xde4`, `+0xdf4` |
-| `+0xa10` | `ext_snd_skid` | H | `vehicle_ctor` (0), `vehicle_init_sounds` (through `vehicle_sound_slot_init`), `vehicle_release_sounds` (0) | the sound functions of §8e, `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds` | opened from CARINIT `+0xe04` |
+| `+0x9a8` | `ext_snd_engine_start` | H | `vehicle_ctor` (0), `vehicle_init_sounds` (through `vehicle_sound_slot_init`), `vehicle_release_sounds` (0) | the sound functions of §8e, `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds`, `vehicle_update_engine_sound` | opened from CARINIT `+0xc64` |
+| `+0x9ac` | `ext_snd_engine_stop` | H | `vehicle_ctor` (0), `vehicle_init_sounds` (through `vehicle_sound_slot_init`), `vehicle_release_sounds` (0) | the sound functions of §8e, `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds`, `vehicle_update_engine_sound` | opened from CARINIT `+0xc74` |
+| `+0x9b0` | `ext_snd_start_fail` | H | `vehicle_ctor` (0), `vehicle_init_sounds` (through `vehicle_sound_slot_init`), `vehicle_release_sounds` (0) | the sound functions of §8e, `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds`, `vehicle_play_engine_start_fail_sound` | opened from CARINIT `+0xc84` |
+| `+0x9b4` | `ext_snd_engine_loop` | H | `vehicle_ctor` (0), `vehicle_init_sounds` (through `vehicle_sound_slot_init`), `vehicle_release_sounds` (0) | the sound functions of §8e, `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds`, `vehicle_stop_motor_sounds`, `vehicle_update_engine_pitch` | opened from CARINIT `+0xc94`; it has no interior twin |
+| `+0x9b8` | `ext_snd_engine_load[5]` | H | `vehicle_ctor` (0), `vehicle_init_sounds` (through `vehicle_sound_slot_init`), `vehicle_release_sounds` (0) | the sound functions of §8e, `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds`, `vehicle_stop_motor_sounds`, `vehicle_update_engine_pitch` | opened from CARINIT `+0xca4`..`+0xce4` |
+| `+0x9cc` | `ext_snd_engine_coast[5]` | H | `vehicle_ctor` (0), `vehicle_init_sounds` (through `vehicle_sound_slot_init`), `vehicle_release_sounds` (0) | the sound functions of §8e, `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds`, `vehicle_stop_motor_sounds`, `vehicle_update_engine_pitch` | opened from CARINIT `+0xcf4`..`+0xd34` |
+| `+0x9e0` | `ext_snd_engine_reverse[5]` | H | `vehicle_ctor` (0), `vehicle_init_sounds` (through `vehicle_sound_slot_init`), `vehicle_release_sounds` (0) | the sound functions of §8e, `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds`, `vehicle_stop_motor_sounds`, `vehicle_update_engine_pitch` | opened from CARINIT `+0xd44`..`+0xd84` |
+| `+0x9f4` | `ext_snd_engine_idle` | H | `vehicle_ctor` (0), `vehicle_init_sounds` (through `vehicle_sound_slot_init`), `vehicle_release_sounds` (0) | the sound functions of §8e, `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds`, `vehicle_stop_motor_sounds`, `vehicle_update_engine_pitch` | opened from CARINIT `+0xd94` |
+| `+0x9f8` | `ext_snd_environment` | H | `vehicle_ctor` (0), `vehicle_init_sounds` (through `vehicle_sound_slot_init`), `vehicle_release_sounds` (0) | the sound functions of §8e, `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds`, `vehicle_update_engine_pitch`, `vehicle_update_environment_sound` | opened from CARINIT `+0xda4`, only when `+0x628` is above 0.01 |
+| `+0x9fc` | `ext_snd_horn` | H | `vehicle_ctor` (0), `vehicle_init_sounds` (through `vehicle_sound_slot_init`), `vehicle_release_sounds` (0) | the sound functions of §8e, `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds`, `vehicle_play_horn_sound` | opened from CARINIT `+0xdb4` |
+| `+0xa00` | `ext_snd_siren` | H | `vehicle_ctor` (0), `vehicle_init_sounds` (through `vehicle_sound_slot_init`), `vehicle_release_sounds` (0) | the sound functions of §8e, `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds`, `vehicle_play_siren_sound` | opened from CARINIT `+0xdc4` with 4.0 / 110.0 / 0.45 |
+| `+0xa04` | `ext_snd_handbrake` | H | `vehicle_ctor` (0), `vehicle_init_sounds` (through `vehicle_sound_slot_init`), `vehicle_release_sounds` (0) | the sound functions of §8e, `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds`, `vehicle_play_handbrake_sound` | opened from CARINIT `+0xdd4` |
+| `+0xa08` | `ext_snd_gear[2]` | H | `vehicle_ctor` (0), `vehicle_init_sounds` (through `vehicle_sound_slot_init`), `vehicle_release_sounds` (0) | the sound functions of §8e, `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds`, `vehicle_play_gear_change_sound` | opened from CARINIT `+0xde4`, `+0xdf4` |
+| `+0xa10` | `ext_snd_skid` | H | `vehicle_ctor` (0), `vehicle_init_sounds` (through `vehicle_sound_slot_init`), `vehicle_release_sounds` (0) | the sound functions of §8e, `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds`, `vehicle_update_skid_sound` | opened from CARINIT `+0xe04` |
 | `+0xa14` | `ext_snd_brake_loop` | M | `vehicle_ctor` (0), `vehicle_init_sounds` (through `vehicle_sound_slot_init`), `vehicle_release_sounds` (0) | `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds`, `vehicle_release_sounds` | opened from CARINIT `+0xe14`, never started; the role is the shipped file name of its slot (`brzdy_loop.wav`) |
-| `+0xa18` | `ext_snd_wheel_thump` | H | `vehicle_ctor` (0), `vehicle_init_sounds` (through `vehicle_sound_slot_init`), `vehicle_release_sounds` (0) | the sound functions of §8e, `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds` | opened from CARINIT `+0xe24` |
-| `+0xa1c` | `ext_snd_tyre_burst` | H | `vehicle_ctor` (0), `vehicle_init_sounds` (through `vehicle_sound_slot_init`), `vehicle_release_sounds` (0) | the sound functions of §8e, `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds` | opened from CARINIT `+0xe34` |
-| `+0xa20` | `ext_snd_crash[4]` | H | `vehicle_ctor` (0), `vehicle_init_sounds` (through `vehicle_sound_slot_init`), `vehicle_release_sounds` (0) | the sound functions of §8e, `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds` | opened from CARINIT `+0xe54`..`+0xe84` |
-| `+0xa30` | `ext_snd_crash_alt[4]` | H | `vehicle_ctor` (0), `vehicle_init_sounds` (through `vehicle_sound_slot_init`), `vehicle_release_sounds` (0) | the sound functions of §8e, `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds` | opened from CARINIT `+0xe94`..`+0xec4` |
-| `+0xa40` | `ext_snd_door[2]` | H | `vehicle_ctor` (0), `vehicle_init_sounds` (through `vehicle_sound_slot_init`), `vehicle_release_sounds` (0) | the sound functions of §8e, `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds` | opened from CARINIT `+0xed4`, `+0xee4`; index 0 = `vehicle_play_door_sound`'s flag argument set, 1 = clear |
-| `+0xa48` | `ext_snd_puncture` | H | `vehicle_ctor` (0), `vehicle_init_sounds` (through `vehicle_sound_slot_init`), `vehicle_release_sounds` (0) | the sound functions of §8e, `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds` | opened from the hard-coded `PNEU_PUNC.WAV` (6.0 / 30.0) |
+| `+0xa18` | `ext_snd_wheel_thump` | H | `vehicle_ctor` (0), `vehicle_init_sounds` (through `vehicle_sound_slot_init`), `vehicle_release_sounds` (0) | the sound functions of §8e, `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds`, `vehicle_play_wheel_sound` | opened from CARINIT `+0xe24` |
+| `+0xa1c` | `ext_snd_tyre_burst` | H | `vehicle_ctor` (0), `vehicle_init_sounds` (through `vehicle_sound_slot_init`), `vehicle_release_sounds` (0) | the sound functions of §8e, `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds`, `vehicle_play_tyre_burst_sound` | opened from CARINIT `+0xe34` |
+| `+0xa20` | `ext_snd_crash[4]` | H | `vehicle_ctor` (0), `vehicle_init_sounds` (through `vehicle_sound_slot_init`), `vehicle_release_sounds` (0) | the sound functions of §8e, `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds`, `vehicle_play_crash_sound` | opened from CARINIT `+0xe54`..`+0xe84` |
+| `+0xa30` | `ext_snd_crash_alt[4]` | H | `vehicle_ctor` (0), `vehicle_init_sounds` (through `vehicle_sound_slot_init`), `vehicle_release_sounds` (0) | the sound functions of §8e, `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds`, `vehicle_play_crash_sound` | opened from CARINIT `+0xe94`..`+0xec4` |
+| `+0xa40` | `ext_snd_door[2]` | H | `vehicle_ctor` (0), `vehicle_init_sounds` (through `vehicle_sound_slot_init`), `vehicle_release_sounds` (0) | the sound functions of §8e, `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds`, `vehicle_play_door_sound` | opened from CARINIT `+0xed4`, `+0xee4`; index 0 = `vehicle_play_door_sound`'s flag argument set, 1 = clear |
+| `+0xa48` | `ext_snd_puncture` | H | `vehicle_ctor` (0), `vehicle_init_sounds` (through `vehicle_sound_slot_init`), `vehicle_release_sounds` (0) | the sound functions of §8e, `vehicle_add_sounds_to_sectors`, `vehicle_remove_sounds_from_sectors`, `vehicle_stop_all_sounds`, `vehicle_update_flat_tyre_sound` | opened from the hard-coded `PNEU_PUNC.WAV` (6.0 / 30.0) |
 | `+0xa4c` | `ext_engine_loop_pitch[2]` | H | `vehicle_apply_carinit_params` | `vehicle_update_engine_pitch` (`0x005387c4`..`0x00538826`) | pitch `+0xa4c + (revs - idle) * (+0xa50 - +0xa4c) / (max - idle)` |
 | `+0xa54` | `ext_engine_loop_revs_full` | H | `vehicle_apply_carinit_params` | `vehicle_update_engine_pitch` | the volume is scaled by `(revs - idle) / (+0xa54 - idle)` below it |
 | `+0xa58` | `ext_engine_loop_volume` | H | `vehicle_apply_carinit_params` | `vehicle_update_engine_pitch` | - |
@@ -739,60 +1239,60 @@ accesses read in the bodies named; the external users not read are Open item 6.
 | `+0xc98` | `ext_crash_mute_grounded[4]` | H | `vehicle_apply_carinit_params` (CARINIT bytes `+0x1120`..`+0x1123`, the record's last dword) | `vehicle_play_crash_sound` | the grounded argument is `+0x410` |
 | `+0xc9c` | `engine_sound_fade_s` | H | `vehicle_game_init`, `vehicle_set_engine_on`, `vehicle_update_engine_pitch`, `vehicle_update_engine_sound` | `vehicle_update_engine_pitch` | the engine volume is scaled by `t / 0.3`; the forced stop sets 5000 |
 | `+0xca0` | `physics_substep_s` | H | `vehicle_ctor`, `vehicle_load_state`, `vehicle_set_cut_time`, `car_update` (as car+0xd10: 0.028 or 0.042) | `vehicle_save_state`, `vehicle_substep_move` | - |
-| `+0xca4` | `steering_wheel_frame` | H | `vehicle_init_strip_and_smoke_emitters` | `vehicle_update_visuals` | with `feature_flags` `0x2` turned about `+0x3f8` by `+0x6a4 / +0x68c * 1.57` |
-| `+0xca8` | `engine_on` | H | `vehicle_game_init`, `vehicle_load_state`, `vehicle_set_engine_on`, `vehicle_tick_drivetrain`, `vehicle_update_engine_sound`, `vehicle_update_visuals` | `vehicle_compute_motor_force`, `vehicle_get_engine_on`, `vehicle_get_engine_rpm`, `vehicle_move`, `vehicle_save_state`, `vehicle_set_brake`, `vehicle_set_engine_on`, `vehicle_set_power`, `vehicle_tick_drivetrain`, `vehicle_update_engine_pitch`, `vehicle_update_engine_sound`, `vehicle_update_exhaust_particles`, `vehicle_update_visuals` | - |
-| `+0xcac` | `fuel` | H | `vehicle_game_init`, `vehicle_load_state`, `vehicle_set_fuel`, `vehicle_tick_drivetrain` | `vehicle_save_state`, `vehicle_set_engine_on`, `vehicle_tick_drivetrain` | - |
+| `+0xca4` | `steering_wheel_frame` | H | `vehicle_init_parts_and_defaults` | `vehicle_update_visuals` | with `feature_flags` `0x2` turned about `+0x3f8` by `+0x6a4 / +0x68c * 1.57` |
+| `+0xca8` | `engine_on` | H | `vehicle_game_init`, `vehicle_load_state`, `vehicle_set_engine_on`, `vehicle_tick_drivetrain`, `vehicle_update_engine_sound`, `vehicle_update_visuals`, `car_recompute_velocity` (as car+0xd18) | `vehicle_compute_motor_force`, `vehicle_get_engine_on`, `vehicle_get_engine_rpm`, `vehicle_move`, `vehicle_save_state`, `vehicle_set_brake`, `vehicle_set_engine_on`, `vehicle_set_power`, `vehicle_tick_drivetrain`, `vehicle_update_engine_pitch`, `vehicle_update_engine_sound`, `vehicle_update_exhaust_particles`, `vehicle_update_visuals`, `car_extended_update`, `car_track_record_key`, `car_update`, `player_ai_drive` (all as car+0xd18), `traffic_car_take_over_cruising_car`, `player_do_action_button_in_car` | - |
+| `+0xcac` | `fuel` | H | `vehicle_game_init`, `vehicle_load_state`, `vehicle_set_fuel`, `vehicle_tick_drivetrain` | `vehicle_save_state`, `vehicle_set_engine_on`, `vehicle_tick_drivetrain`, `car_is_usable`, `car_update`, `player_ai`, `player_ai_drive` (all as car+0xd1c), `pumper_ai`, `pumper_choose_next_action` | - |
 | `+0xcb0` | `wheel_node_list` | H | `vehicle_ctor` (0), `vehicle_init` (the frame enumeration) | `vehicle_init`, `vehicle_reset`, `vehicle_game_done`, `vehicle_dtor` (frees it) | `vehicle_cb_enum_objects` links the `0x1d4`-byte wheel records through `+0x1d0`; `wheels` `+0xcb4` is built from it; `vehicle_game_done` resets each steered node's frame rotation |
-| `+0xcb4` | `wheels` | H | `vehicle_ctor`, `vehicle_init` | `vehicle_apply_carinit_params`, `vehicle_deactivate`, `vehicle_deform`, `vehicle_dtor`, `vehicle_emit_wheel_skid_segment`, `vehicle_end_wheel_skid_segment`, `vehicle_game_done`, `vehicle_game_init`, `vehicle_get_wheel_at`, `vehicle_get_wheel_cam_pos`, `vehicle_init`, `vehicle_init_damage`, `vehicle_init_strip_and_smoke_emitters`, `vehicle_load_state`, `vehicle_move`, `vehicle_play_tyre_burst_sound`, `vehicle_reset`, `vehicle_reset_from_frame`, `vehicle_save_state`, `vehicle_substep_move`, `vehicle_tick_drivetrain`, `vehicle_update_axis`, `vehicle_update_rotation_wheels`, `vehicle_update_skid_sound`, `vehicle_update_steering_wheels`, `vehicle_update_strips`, `vehicle_update_visuals`, `vehicle_update_wheel_particles`, `vehicle_wheel_contact_solve` | - |
-| `+0xcb8` | `axis_forward[3]` | H | `vehicle_game_init`, `vehicle_init_strip_and_smoke_emitters`, `vehicle_load_state`, `vehicle_move`, `vehicle_reset`, `vehicle_reset_from_frame`, `vehicle_update_cached_transform` | `vehicle_apply_light_state`, `vehicle_load_state`, `vehicle_move`, `vehicle_reset`, `vehicle_substep_move`, `vehicle_tick_drivetrain`, `vehicle_update_flat_tyre_sound`, `vehicle_update_rotation_wheels`, `vehicle_wheel_contact_solve` | seeded (0, 0, 1) |
-| `+0xcc4` | `axis_right[3]` | H | `vehicle_game_init`, `vehicle_init_strip_and_smoke_emitters`, `vehicle_load_state`, `vehicle_move`, `vehicle_reset`, `vehicle_reset_from_frame`, `vehicle_update_cached_transform` | `vehicle_get_right_axis_ptr`, `vehicle_load_state`, `vehicle_move`, `vehicle_substep_move`, `vehicle_wheel_contact_solve`, `entity_action_tick`, `pursuit_event_tick` (through `vehicle_get_right_axis_ptr`); `car_update`, `pursuit_event_tick_driver` (as car+0xd34) | seeded (1, 0, 0) |
-| `+0xcd0` | `axis_up[3]` | H | `vehicle_game_init`, `vehicle_init_strip_and_smoke_emitters`, `vehicle_load_state`, `vehicle_move`, `vehicle_reset`, `vehicle_reset_from_frame`, `vehicle_update_cached_transform` | `vehicle_get_up_axis`, `vehicle_load_state`, `vehicle_move`, `vehicle_reset_from_frame`, `vehicle_substep_move`, `vehicle_wheel_contact_solve` | seeded (0, 1, 0) |
-| `+0xcdc` | `wake_request` | H | `vehicle_reset_from_frame` (1), `vehicle_reset` (0, then 1), `vehicle_game_init` (0), `vehicle_apply_external_impulse`, `vehicle_apply_external_force`, `vehicle_do_collision`, `vehicle_set_seat_mass`, `vehicle_settle` (all 1), `vehicle_load_state`, `vehicle_update_visuals` (0 at its end) | `vehicle_tick_drivetrain`, `vehicle_move` (3), `vehicle_update_visuals` (2), `vehicle_save_state` | `vehicle_tick_drivetrain` sets `master_flags` `0x1` and zeroes `+0x228` and `+0x04`; `vehicle_move` skips the in-gear stop and the rest test and forces the body collision; `vehicle_update_visuals` does not return 2 while it is set |
-| `+0xce0` | `velocity_heading_angle` | H | `vehicle_reset`, `vehicle_game_init` (0), `vehicle_load_state`, `vehicle_move` (the end of each step) | `vehicle_tick_drivetrain`, `vehicle_update_motor_revs`, `vehicle_move`, `vehicle_save_state` | `S_vector::AngleTo` (the `ls3df.dll` import) of `+0xcb8` and `+0x1f0c`; above pi / 2 the car moves against its gear |
-| `+0xce4` | `feature_flags` | H | `vehicle_ctor`, `vehicle_load_state`, `vehicle_settle`, `vehicle_update_visuals` | `vehicle_apply_light_state`, `vehicle_deform`, `vehicle_do_collision`, `vehicle_emit_body_collision_particles`, `vehicle_move`, `vehicle_play_gear_change_sound`, `vehicle_play_handbrake_sound`, `vehicle_save_state`, `vehicle_set_engine_on`, `vehicle_set_gear`, `vehicle_settle`, `vehicle_tick_drivetrain`, `vehicle_update_axis`, `vehicle_update_engine_pitch`, `vehicle_update_environment_sound`, `vehicle_update_exhaust_particles`, `vehicle_update_flat_tyre_sound`, `vehicle_update_motor_particles`, `vehicle_update_visuals`, `vehicle_update_wheel_particles`, `vehicle_wheel_contact_solve` | - |
+| `+0xcb4` | `wheels` | H | `vehicle_ctor`, `vehicle_init`, `car_collision_filter_wheel`, `car_recompute_velocity` (both as car+0xd24) | `vehicle_apply_carinit_params`, `vehicle_deactivate`, `vehicle_deform`, `vehicle_dtor`, `vehicle_emit_wheel_skid_segment`, `vehicle_end_wheel_skid_segment`, `vehicle_game_done`, `vehicle_game_init`, `vehicle_get_wheel_at`, `vehicle_get_wheel_cam_pos`, `vehicle_init`, `vehicle_init_damage`, `vehicle_init_parts_and_defaults`, `vehicle_load_state`, `vehicle_move`, `vehicle_play_tyre_burst_sound`, `vehicle_reset`, `vehicle_reset_from_frame`, `vehicle_save_state`, `vehicle_substep_move`, `vehicle_tick_drivetrain`, `vehicle_update_axis`, `vehicle_update_rotation_wheels`, `vehicle_update_skid_sound`, `vehicle_update_steering_wheels`, `vehicle_update_strips`, `vehicle_update_visuals`, `vehicle_update_wheel_particles`, `vehicle_wheel_contact_solve`, `camera_tick`, `car_ai_tick`, `car_apply_net_event_msg`, `car_detect_wheel`, `car_explosion`, `car_get_surface_material_id`, `car_get_wheel_coll`, `car_hit`, `car_is_point_in_path_ahead`, `car_is_usable`, `car_on_body_surface_contact`, `car_post_state_net_event_msg`, `car_prepare_wheel_dropout`, `car_set_transparency`, `car_set_wheel_coll`, `car_track_record_key`, `car_track_spawn_dropout_part`, `car_update`, `pursuit_event_tick` (all as car+0xd24), `event_msg_car_damage_deserialize`, `event_msg_car_damage_serialize`, `driver_turn` | - |
+| `+0xcb8` | `axis_forward` | H | `vehicle_game_init`, `vehicle_init_parts_and_defaults`, `vehicle_load_state`, `vehicle_move`, `vehicle_reset`, `vehicle_reset_from_frame`, `vehicle_update_cached_transform`, `car_game_init`, `car_net_apply_remote_state` (both as car+0xd28) | `vehicle_apply_light_state`, `vehicle_load_state`, `vehicle_move`, `vehicle_reset`, `vehicle_substep_move`, `vehicle_tick_drivetrain`, `vehicle_update_flat_tyre_sound`, `vehicle_update_rotation_wheels`, `vehicle_wheel_contact_solve`, `car_hit`, `car_post_reduced_state_net_event_msg`, `car_react_to_collision`, `car_reset`, `car_reset_seats_and_routes`, `car_update`, `driver_predictive_sphere_lane_cross`, `driver_turn` (all as car+0xd28), `vehicle_create_special_light_projector`, `car_is_point_in_path_ahead`, `car_on_collision_apply_damage`, `pursuit_event_tick`; `traffic_car_ai`, `traffic_car_activate_or_spawn_pursuit_vehicles` | seeded (0, 0, 1) |
+| `+0xcc4` | `axis_right` | H | `vehicle_game_init`, `vehicle_init_parts_and_defaults`, `vehicle_load_state`, `vehicle_move`, `vehicle_reset`, `vehicle_reset_from_frame`, `vehicle_update_cached_transform` | `vehicle_get_right_axis_ptr`, `vehicle_load_state`, `vehicle_move`, `vehicle_substep_move`, `vehicle_wheel_contact_solve`, `entity_action_tick`, `pursuit_event_tick` (through `vehicle_get_right_axis_ptr`); `car_update`, `pursuit_event_tick_driver`, `car_hit`, `driver_fill_start_values` (all as car+0xd34); `traffic_car_ai` | seeded (1, 0, 0) |
+| `+0xcd0` | `axis_up` | H | `vehicle_game_init`, `vehicle_init_parts_and_defaults`, `vehicle_load_state`, `vehicle_move`, `vehicle_reset`, `vehicle_reset_from_frame`, `vehicle_update_cached_transform`, `car_net_apply_remote_state` (as car+0xd40) | `vehicle_get_up_axis`, `vehicle_load_state`, `vehicle_move`, `vehicle_reset_from_frame`, `vehicle_substep_move`, `vehicle_wheel_contact_solve`, `vehicle_body_coll_resolve`, `car_extended_update`, `car_hit`, `car_recompute_velocity`, `driver_fill_start_values`, `pursuit_event_tick` (all as car+0xd40), `car_on_collision_apply_damage`, `camera_apply_desired_pos_car` | seeded (0, 1, 0) |
+| `+0xcdc` | `wake_request` | H | `vehicle_reset_from_frame` (1), `vehicle_reset` (0, then 1), `vehicle_game_init` (0), `vehicle_apply_external_impulse`, `vehicle_apply_external_force`, `vehicle_do_collision`, `vehicle_set_seat_mass`, `vehicle_settle` (all 1), `vehicle_load_state`, `vehicle_update_visuals` (0 at its end), `car_hit`, `car_on_act_state_changed`, `car_set_enter_protect1`, `car_set_owner` (all as car+0xd4c) | `vehicle_tick_drivetrain`, `vehicle_move` (3), `vehicle_update_visuals` (2), `vehicle_save_state` | `vehicle_tick_drivetrain` sets `master_flags` `0x1` and zeroes `+0x228` and `+0x04`; `vehicle_move` skips the in-gear stop and the rest test and forces the body collision; `vehicle_update_visuals` does not return 2 while it is set |
+| `+0xce0` | `velocity_heading_angle` | H | `vehicle_reset`, `vehicle_game_init` (0), `vehicle_load_state`, `vehicle_move` (the end of each step) | `vehicle_tick_drivetrain`, `vehicle_update_motor_revs`, `vehicle_move`, `vehicle_save_state`, `car_post_state_net_event_msg` (as car+0xd50), `camera_tick` | `S_vector::AngleTo` (the `ls3df.dll` import) of `+0xcb8` and `+0x1f0c`; above pi / 2 the car moves against its gear |
+| `+0xce4` | `feature_flags` | H | `vehicle_ctor`, `vehicle_load_state`, `vehicle_settle`, `vehicle_update_visuals`, `car_update`, `opponent_game_init`, `pursuit_event_save_game_load`, `traffic_car_game_init` (all as car+0xd54) | `vehicle_apply_light_state`, `vehicle_deform`, `vehicle_do_collision`, `vehicle_emit_body_collision_particles`, `vehicle_move`, `vehicle_play_gear_change_sound`, `vehicle_play_handbrake_sound`, `vehicle_save_state`, `vehicle_set_engine_on`, `vehicle_set_gear`, `vehicle_settle`, `vehicle_tick_drivetrain`, `vehicle_update_axis`, `vehicle_update_engine_pitch`, `vehicle_update_environment_sound`, `vehicle_update_exhaust_particles`, `vehicle_update_flat_tyre_sound`, `vehicle_update_motor_particles`, `vehicle_update_visuals`, `vehicle_update_wheel_particles`, `vehicle_wheel_contact_solve`, `vehicle_body_coll_resolve`, `car_hit`, `car_pack_save_record` (both as car+0xd54) | - |
 | `+0xce8` | `feature_flags_prev` | H | `vehicle_ctor`, `vehicle_load_state`, `vehicle_update_visuals` (= `+0xce4`, after the light and axis updates) | `vehicle_apply_light_state`, `vehicle_save_state`, `vehicle_update_axis`, `vehicle_update_visuals` | the previous frame's `feature_flags`: `vehicle_update_visuals` calls `vehicle_update_axis` when the two words differ, a change of bit `0x1` shows or hides the axle frames, and bit `0x80` keeps the lamp pass running one frame after the lamps are switched off |
-| `+0xcec` | `build_flags` | H | `vehicle_ctor` (0), `car_explosion` (3), `traffic_car_game_init` (1), `police_manager_apply_state` (3) (as car+0xd5c) | `vehicle_init` (4, bit `0x2`), `vehicle_game_init` (bit `0x1`), `vehicle_apply_carinit_params` (bit `0x2`) | bit `0x2` relaxes the seat and wheel requirements and accepts a car with no driven wheel; bit `0x1` skips the tyre-width parse and the skid-mark models (Open item 10) |
-| `+0xcf0` | `owner_car` | H | `vehicle_ctor` (0), `car_ctor` (as car+0xd60) | every function that fires a bank slot (31 hits), `vehicle_game_init` | also the owner word of both collision records and of each `+0x1f38` record (§10) |
+| `+0xcec` | `build_flags` | H | `vehicle_ctor` (0), `car_explosion` (3), `traffic_car_game_init` (1), `police_manager_apply_state` (3), `car_init` (all as car+0xd5c) | `vehicle_init` (4, bit `0x2`), `vehicle_game_init` (bit `0x1`), `vehicle_apply_carinit_params` (bit `0x2`) | bit `0x2` relaxes the seat and wheel requirements and accepts a car with no driven wheel; bit `0x1` skips the tyre-width parse and the skid-mark models (Open item 10) |
+| `+0xcf0` | `owner_car` | H | `vehicle_ctor` (0), `car_ctor` (as car+0xd60) | every function that fires a bank slot (31 hits), `vehicle_game_init`; `car_deactivate`; `car_explosion`; `car_game_init`; `car_unpack_light_state`; `car_update`; `driver_do_lights`; `human_intern_use_car`; `human_put_in_car_at_seat`; `opponent_game_init`; `police_manager_deploy_vehicle_from_pool`; `pursuit_event_save_game_load`; `traffic_car_activate_elements`; `traffic_car_ai`; `traffic_car_deactivate_element`; `traffic_car_game_init`; `traffic_car_change_state`; `traffic_car_take_over_cruising_car`; `vehicle_apply_external_force`; `vehicle_apply_external_impulse`; `vehicle_body_coll_resolve`; `vehicle_deform_glass`; `vehicle_deform`; `vehicle_do_collision`; `vehicle_init_deform`; `vehicle_open_door`; `vehicle_set_angular_velocity`; `vehicle_set_emergency_lights`; `vehicle_set_headlights`; `vehicle_set_left_indicator`; `vehicle_set_light_script_override`; `vehicle_set_right_indicator`; `vehicle_set_velocity`; `vehicle_settle`; `vehicle_wheel_contact_solve`, `police_manager_acquire_from_pool_by_name`, `police_manager_try_dispatch_pursuit_for_target`, `police_manager_spawn_patrol_car_reinforcements_at_radius`, `traffic_car_registry_set_hidden`, `vehicle_init` | also the owner word of both collision records and of each `+0x1f38` record (§10) |
 | `+0xcf4` | `unread_cf4[10]` | U | `vehicle_game_init` | - | no other access in the image |
-| `+0xd1c` | `seats` | H | `vehicle_ctor`, `vehicle_dtor`, `vehicle_init` | `vehicle_animate_doors`, `vehicle_animate_windows`, `vehicle_dtor`, `vehicle_game_init`, `vehicle_get_save_state_size`, `vehicle_get_seat_count`, `vehicle_init`, `vehicle_init_strip_and_smoke_emitters`, `vehicle_is_window_open`, `vehicle_load_state`, `vehicle_open_door`, `vehicle_open_window`, `vehicle_play_door_sound`, `vehicle_save_state`, `vehicle_set_door_open_speed`, `vehicle_set_max_door_angle`, `vehicle_set_seat_mass`, `vehicle_update_visuals` | - |
+| `+0xd1c` | `seats` | H | `vehicle_ctor`, `vehicle_dtor`, `vehicle_init` | `vehicle_animate_doors`, `vehicle_animate_windows`, `vehicle_dtor`, `vehicle_game_init`, `vehicle_get_save_state_size`, `vehicle_get_seat_count`, `vehicle_init`, `vehicle_init_parts_and_defaults`, `vehicle_is_window_open`, `vehicle_load_state`, `vehicle_open_door`, `vehicle_open_window`, `vehicle_play_door_sound`, `vehicle_save_state`, `vehicle_set_door_open_speed`, `vehicle_set_max_door_angle`, `vehicle_set_seat_mass`, `vehicle_update_visuals`, `ai_fight_followship_add_car_member`, `ai_fight_followship_get_usable_seat_count`, `ai_follow_manager_get_car_seat_for_follower`, `car_clear_all_seat_owners`, `car_game_done`, `car_game_init`, `car_get_seat_property`, `car_init`, `car_on_body_surface_contact`, `car_on_collision_apply_damage`, `car_react_to_and_report_collision`, `car_reset`, `car_reset_seats_and_routes`, `car_set_enter_protect`, `car_set_owner`, `car_update`, `entity_ai`, `garage_destroy_car`, `human_change_weapon_model`, `human_intern_use_car`, `human_notify_callback`, `human_put_in_car_at_seat`, `human_repair_weapon_position`, `human_update`, `human_use_actor`, `pedestrian_manager_generate_passenger_for_taxi`, `pedestrian_tick`, `player_start_car_break_in`, `police_manager_report_police_car_stealing_sighting`, `traffic_car_game_init` (all as car+0xd8c), `opponent_game_init`; `traffic_car_ai` | - |
 | `+0xd2c` | `door_windows` | H | `vehicle_ctor`, `vehicle_dtor`, `vehicle_init` | `vehicle_dtor`, `vehicle_init` | - |
 | `+0xd3c` | `ballast` | H | `vehicle_ctor`, `vehicle_dtor`, `vehicle_init` | `vehicle_dtor`, `vehicle_init`, `vehicle_set_seat_mass` | - |
 | `+0xd4c` | `ext_force_sum[3]` | H | `vehicle_apply_external_force` (adds the force unless its flag bit `0x1`), `vehicle_game_init`, `vehicle_update_visuals` (0 every frame), `vehicle_load_state` | `vehicle_move`, `vehicle_save_state` | added to the step's force sum |
 | `+0xd58` | `ext_torque_sum[3]` | H | `vehicle_apply_external_force` (adds `(point - +0x414) x force` unless its flag bit `0x2`), `vehicle_game_init`, `vehicle_update_visuals` (0 every frame), `vehicle_load_state` | `vehicle_move`, `vehicle_save_state` | added to the step's torque sum |
-| `+0xd64` | `world_matrix` | H | `vehicle_game_init`, `vehicle_reset_from_frame`, `vehicle_update_cached_transform`, `vehicle_reset` | `vehicle_game_init`, `vehicle_update_cached_transform`, `vehicle_apply_external_impulse`, `vehicle_apply_external_force`, `vehicle_substep_move`, `vehicle_move` | `vehicle_substep_move` and `vehicle_move` copy it into `+0x068`; `&+0xd64` is the transform pointer of both collision records |
-| `+0xda4` | `world_matrix_inv` | H | `vehicle_init`, `vehicle_reset_from_frame`, `vehicle_reset`, `vehicle_game_init`, `vehicle_update_cached_transform` | `vehicle_game_init`, `vehicle_init`, `vehicle_deactivate`, `vehicle_apply_external_impulse`, `vehicle_apply_external_force`, `vehicle_do_collision`, `vehicle_get_contact_impulse_terms`, `vehicle_substep_move`, `vehicle_move` | `vehicle_substep_move` and `vehicle_move` copy it into `+0x0a8`; `vehicle_move` turns the angular velocity into body space with it; `&+0xda4` is the inverse pointer of both collision records |
-| `+0xde4` | `body_frame` | H | `vehicle_init` (0, then the enumeration's result) | `vehicle_init` | `vehicle_init` returns 0 without it and enumerates `BALLAST*` under it |
-| `+0xde8` | `init` | H | `vehicle_apply_carinit_params` | `vehicle_game_init`, `vehicle_get_carinit_params`, `vehicle_init_sounds`, `vehicle_apply_carinit_params`, `vehicle_deform_glass` | with its argument bit `0x1`, `vehicle_apply_carinit_params` replaces an invalid CARINIT value from the stored record; `vehicle_deform_glass` passes the glass-break name at `init + 0x994` (while `+0x50d` is set) or `+0xe44` to bank slot `+0x380` |
-| `+0x1f0c` | `velocity[3]` | H | `vehicle_apply_external_impulse`, `vehicle_do_collision`, `vehicle_game_init`, `vehicle_load_state`, `vehicle_move`, `vehicle_reset`, `vehicle_set_velocity`, `vehicle_settle`, `vehicle_deactivate`, `vehicle_reset_from_frame` | `vehicle_apply_external_impulse`, `vehicle_compute_motor_force`, `vehicle_deform`, `vehicle_do_collision`, `vehicle_emit_body_collision_particles`, `vehicle_game_init`, `vehicle_get_contact_impulse_terms`, `vehicle_get_velocity_ptr`, `vehicle_load_state`, `vehicle_move`, `vehicle_reset`, `vehicle_save_state`, `vehicle_set_velocity`, `vehicle_settle`, `vehicle_update_cached_transform`, `vehicle_update_environment_sound`, `vehicle_update_exhaust_particles`, `vehicle_update_flat_tyre_sound`, `vehicle_update_motor_particles`, `vehicle_update_visuals`, `vehicle_wheel_contact_solve` | - |
-| `+0x1f18` | `max_revs` | H | `vehicle_apply_carinit_params` | `vehicle_apply_carinit_params`, `vehicle_compute_moment`, `vehicle_compute_motor_force`, `vehicle_set_gear`, `vehicle_tick_drivetrain`, `vehicle_update_engine_pitch`, `vehicle_update_exhaust_particles`, `vehicle_update_motor_revs`, `vehicle_update_strips` | - |
-| `+0x1f1c` | `fuel_capacity` | H | `vehicle_apply_carinit_params` | `vehicle_apply_carinit_params`, `vehicle_set_fuel` | - |
+| `+0xd64` | `world_matrix` | H | `vehicle_game_init`, `vehicle_reset_from_frame`, `vehicle_update_cached_transform`, `vehicle_reset` | `vehicle_game_init`, `vehicle_update_cached_transform`, `vehicle_apply_external_impulse`, `vehicle_apply_external_force`, `vehicle_substep_move`, `vehicle_move`, `vehicle_update_exhaust_particles`, `car_game_init`, `car_get_inverse_model_matrix`, `car_seat_get_anim_placement`, `car_seat_get_attach_positions` (all as car+0xdd4), `car_net_apply_remote_state` (by address: the matrix of `S_vector::operator*=`), `vehicle_do_collision` (passed as the second matrix of `S_matrix::operator*=`), `vehicle_get_contact_impulse_terms` (passed as the second matrix of `S_matrix::operator*=`), `vehicle_wheel_contact_solve` (passed as the second matrix of `S_matrix::operator*=`) | `vehicle_substep_move` and `vehicle_move` copy it into `+0x068`; `&+0xd64` is the transform pointer of both collision records |
+| `+0xda4` | `world_matrix_inv` | H | `vehicle_init`, `vehicle_reset_from_frame`, `vehicle_reset`, `vehicle_game_init`, `vehicle_update_cached_transform` | `vehicle_game_init`, `vehicle_init`, `vehicle_deactivate`, `vehicle_apply_external_impulse`, `vehicle_apply_external_force`, `vehicle_do_collision`, `vehicle_get_contact_impulse_terms`, `vehicle_substep_move`, `vehicle_move`, `vehicle_wheel_contact_solve`, `car_get_inverse_model_matrix`, `car_hit`, `car_net_apply_remote_state`, `car_update` (all as car+0xe14), `vehicle_body_coll_resolve` (by address: the matrix of `S_vector::operator*=`) | `vehicle_substep_move` and `vehicle_move` copy it into `+0x0a8`; `vehicle_move` turns the angular velocity into body space with it; `&+0xda4` is the inverse pointer of both collision records |
+| `+0xde4` | `body_frame` | H | `vehicle_init` (0, then the enumeration's result) | `vehicle_init`, `car_init` (as car+0xe54) | `vehicle_init` returns 0 without it and enumerates `BALLAST*` under it |
+| `+0xde8` | `init` | H | `vehicle_apply_carinit_params` | `vehicle_game_init`, `vehicle_get_carinit_params`, `vehicle_init_sounds`, `vehicle_apply_carinit_params`, `vehicle_deform_glass`, `car_explosion`, `car_save_data_chunk` (both as car+0xe58), `traffic_car_take_over_cruising_car` | with its argument bit `0x1`, `vehicle_apply_carinit_params` replaces an invalid CARINIT value from the stored record; `vehicle_deform_glass` passes the glass-break name at `init + 0x994` (while `+0x50d` is set) or `+0xe44` to bank slot `+0x380` |
+| `+0x1f0c` | `velocity` | H | `vehicle_apply_external_impulse`, `vehicle_do_collision`, `vehicle_game_init`, `vehicle_load_state`, `vehicle_move`, `vehicle_reset`, `vehicle_set_velocity`, `vehicle_settle`, `vehicle_deactivate`, `vehicle_reset_from_frame`, `vehicle_body_coll_resolve`, `car_explosion`, `car_recompute_velocity`, `car_track_apply_pose_at_clock`, `car_update`, `traffic_car_spawn_mafia_pursuit_car`, `traffic_car_take_over_cruising_car` (all as car+0x1f7c) | `vehicle_apply_external_impulse`, `vehicle_compute_motor_force`, `vehicle_deform`, `vehicle_do_collision`, `vehicle_emit_body_collision_particles`, `vehicle_game_init`, `vehicle_get_contact_impulse_terms`, `vehicle_get_velocity_ptr`, `vehicle_load_state`, `vehicle_move`, `vehicle_reset`, `vehicle_save_state`, `vehicle_set_velocity`, `vehicle_settle`, `vehicle_update_cached_transform`, `vehicle_update_environment_sound`, `vehicle_update_exhaust_particles`, `vehicle_update_flat_tyre_sound`, `vehicle_update_motor_particles`, `vehicle_update_visuals`, `vehicle_wheel_contact_solve`, `car_extended_update`, `car_get_actor_speed`, `car_hit`, `car_is_possible_collision`, `car_net_snapshot_state`, `car_on_body_surface_contact`, `car_post_reduced_state_net_event_msg`, `car_post_state_net_event_msg`, `car_react_to_and_report_collision`, `car_react_to_collision`, `driver_optimize_next_checkpoints`, `driver_predict_collision`, `driver_turn`, `pursuit_event_tick`, `pursuit_event_tick_driver`, `racing_fill_driver_curve` (all as car+0x1f7c), `car_is_point_in_path_ahead`, `opponent_tick_overtake`, `camera_tick`, `opponent_overtake`, `racing_tick`, `police_manager_tick`, `game_scratch_add` | - |
+| `+0x1f18` | `max_revs` | H | `vehicle_apply_carinit_params` | `vehicle_apply_carinit_params`, `vehicle_compute_moment`, `vehicle_compute_motor_force`, `vehicle_set_gear`, `vehicle_tick_drivetrain`, `vehicle_update_engine_pitch`, `vehicle_update_exhaust_particles`, `vehicle_update_motor_revs`, `vehicle_update_strips`, `car_apply_net_event_msg`, `car_extended_update`, `car_recompute_velocity`, `player_ai`, `player_ai_drive` (all as car+0x1f88), `car_post_state_net_event_msg`, `car_track_record_key` | - |
+| `+0x1f1c` | `fuel_capacity` | H | `vehicle_apply_carinit_params` | `vehicle_apply_carinit_params`, `vehicle_set_fuel`, `player_ai`, `player_ai_drive`, `traffic_car_activate_elements`, `traffic_car_spawn_mafia_pursuit_car`, `traffic_car_take_over_cruising_car` (all as car+0x1f8c), `opponent_tick`, `pumper_choose_next_action`, `pumper_end_pump_fuel` | - |
 | `+0x1f20` | `odometer` | H | `vehicle_game_init` (0), `vehicle_load_state`, `vehicle_update_visuals`, `car_game_init` (as car+0x1f90 = 251000 + rand() * 150) | `vehicle_update_visuals`, `vehicle_save_state`, `player_ai`, `player_ai_drive` (as car+0x1f90) | `+= (wheel 0 +0x58 . +0x3d4) * +0x630` every frame; the fourth argument of `hud_speedometer_set_values`, the HUD's five-digit strip |
 | `+0x1f24` | `engine_cut_request` | H | `vehicle_reset`, `vehicle_game_init`, `vehicle_load_state`, `car_ai_tick` (as car+0x1f94, 2) | `vehicle_tick_drivetrain` (2), `vehicle_update_visuals`, `vehicle_save_state` | while set `vehicle_tick_drivetrain` saves `+0xca8` into `+0x1f25`, switches the engine off, zeroes both throttles and stops the motor sounds; `car_ai_tick` sets it in the off phase of the random cut-out of a car with `broken_motor` (car `+0x204d`; phases of 100..299 / 100..399 ms, brake 0.3, below 1 m/s the engine switched off) |
 | `+0x1f25` | `engine_on_saved` | H | `vehicle_game_init`, `vehicle_load_state`, `vehicle_tick_drivetrain` | `vehicle_update_visuals`, `vehicle_save_state` | `vehicle_update_visuals` restores `+0xca8` from it |
-| `+0x1f26` | `special_dyn_colls` | H | `vehicle_game_init`, `vehicle_load_state`, `vehicle_reset`, `vehicle_set_special_dynamic_colls` | `vehicle_deactivate`, `vehicle_game_done`, `vehicle_get_special_dynamic_colls`, `vehicle_reset_from_frame`, `vehicle_save_state`, `vehicle_set_dynamic_colls_off`, `vehicle_set_special_dynamic_colls`, `vehicle_update_visuals` | - |
-| `+0x1f28` | `special_coll_boxes` | H | `vehicle_init` (`SPECCOLL*` frames), `vehicle_dtor` (frees it) | `vehicle_game_init`, `vehicle_dtor` | two `S_vector`s per box (minimum, maximum); `vehicle_game_init` builds one `0x48` record per pair into `+0x1f38` (mask `0x201`) |
+| `+0x1f26` | `special_dyn_colls` | H | `vehicle_game_init`, `vehicle_load_state`, `vehicle_reset`, `vehicle_set_special_dynamic_colls` | `vehicle_deactivate`, `vehicle_game_done`, `vehicle_get_special_dynamic_colls`, `vehicle_reset_from_frame`, `vehicle_save_state`, `vehicle_set_dynamic_colls_off`, `vehicle_set_special_dynamic_colls`, `vehicle_update_visuals`, `game_box_place_at_dest` | - |
+| `+0x1f28` | `special_coll_boxes` | H | `vehicle_init` (`SPECCOLL*` frames), `vehicle_dtor` (frees it), `vehicle_ctor` | `vehicle_game_init`, `vehicle_dtor` | two `S_vector`s per box (minimum, maximum); `vehicle_game_init` builds one `0x48` record per pair into `+0x1f38` (mask `0x201`) |
 | `+0x1f38` | `special_dyn_coll_records` | H | `vehicle_ctor`, `vehicle_dtor`, `vehicle_game_done`, `vehicle_set_special_dynamic_colls`, `vehicle_update_visuals` | `vehicle_deactivate`, `vehicle_dtor`, `vehicle_game_done`, `vehicle_game_init`, `vehicle_reset_from_frame`, `vehicle_set_dynamic_colls_off`, `vehicle_set_special_dynamic_colls`, `vehicle_update_visuals` | each record's centre `+0x10` follows `+0x39c` (`vehicle_set_special_dynamic_colls`; `vehicle_update_visuals` while `+0x1f26` is set) |
 
 ### 2a. `light_state` (`+0x19c`) — the lamp bits
 
 Every exterior lamp of a car is one bit of this word. `car_update` and `car_deactivate` reach it as
-`car + 0x20c`.
+`car + 0x20c`. The type is the 4-byte enum `E_light_state`; the names are this project's.
 
 | Value | Meaning | Evidence |
 |---|---|---|
-| `0x1` | left turn indicator | script case `0xc2` `carlight_indic_l`; the Mafia Script Data Reference gives *"left indicator"*; confirmed in game |
-| `0x2` | right turn indicator | case `0xc3` (`script-mapping/artifacts/opcodes-verified.md`); the Mafia Script Data Reference gives *"right indicator"*; confirmed in game |
-| `0x8` | indicators driven automatically from the steering angle | gates both side setters; `vehicle_apply_light_state` lights the side of the steering sign while `abs(+0x6a4)` exceeds `+0x1b0` |
-| `0x10` / `0x20` | the two phases of the emergency light bar | `vehicle_apply_light_state` alternates them while `0x80` is set and clears both once it is off (§5) |
-| `0x80` | emergency light bar | case `0xc1` `carlight_light` through `vehicle_set_emergency_lights`, and the police dispatch paths (§5). An in-game test of `carlight_light` showed no visible effect; only the fire engines and the police cars carry `LIGHTLI*` frames |
-| `0x100` | brake lights | `vehicle_apply_light_state` sets it from `+0x634 > 0` while `0x800` is set (§5) |
-| `0x800` | automatic brake lights | set with `0x8` and `0x8000` when a car is initialised or a driver takes it (§5); `driver_tick` sets it, `driver_reset` clears it |
-| `0x1000` | reverse lights | `vehicle_apply_light_state` sets it from `+0x5d8 < 0` while `0x8000` is set |
-| `0x8000` | automatic reverse lights | set with `0x800` (§5) |
-| `0x10000` | main headlights | case `0xc0` `carlight_main`, confirmed in game; `car_update` drives it while `C_game + 0x2d44` (night mission) is set |
-| `0x0ff00000` | script override sub-field | read and changed by `car_update`, cleared by `car_deactivate`, read / written by `vehicle_get_light_script_override` / `vehicle_set_light_script_override`. One bit per lamp (`0x100000` indicators, `0x200000` light bar, `0x800000` headlights, §5), set when its `carlight_*` command gets the argument 2 (force) |
-| `0x10000000` | the indicator blink phase | toggled by `vehicle_apply_light_state` (§5) |
-| `0x20000000` | the light-bar phase | the same (§5) |
+| `0x1` | `LIGHT_INDICATOR_LEFT`: left turn indicator | script case `0xc2` `carlight_indic_l`; the Mafia Script Data Reference gives *"left indicator"*; confirmed in game |
+| `0x2` | `LIGHT_INDICATOR_RIGHT`: right turn indicator | case `0xc3` (`script-mapping/artifacts/opcodes-verified.md`); the Mafia Script Data Reference gives *"right indicator"*; confirmed in game |
+| `0x8` | `LIGHT_AUTO_INDICATORS`: indicators driven automatically from the steering angle | gates both side setters; `vehicle_apply_light_state` lights the side of the steering sign while `abs(+0x6a4)` exceeds `+0x1b0` |
+| `0x10` / `0x20` | `LIGHT_BAR_PHASE_1` / `_2`: the two phases of the emergency light bar | `vehicle_apply_light_state` alternates them while `0x80` is set and clears both once it is off (§5) |
+| `0x80` | `LIGHT_BAR`: emergency light bar | case `0xc1` `carlight_light` through `vehicle_set_emergency_lights`, and the police dispatch paths (§5). An in-game test of `carlight_light` showed no visible effect; only the fire engines and the police cars carry `LIGHTLI*` frames |
+| `0x100` | `LIGHT_BRAKE`: brake lights | `vehicle_apply_light_state` sets it from `+0x634 > 0` while `0x800` is set (§5) |
+| `0x800` | `LIGHT_AUTO_BRAKE`: automatic brake lights | set with `0x8` and `0x8000` when a car is initialised or a driver takes it (§5); `driver_tick` sets it, `driver_reset` clears it |
+| `0x1000` | `LIGHT_REVERSE`: reverse lights | `vehicle_apply_light_state` sets it from `+0x5d8 < 0` while `0x8000` is set |
+| `0x8000` | `LIGHT_AUTO_REVERSE`: automatic reverse lights | set with `0x800` (§5) |
+| `0x10000` | `LIGHT_HEADLIGHTS`: main headlights | case `0xc0` `carlight_main`, confirmed in game; `car_update` drives it while `C_game + 0x2d44` (night mission) is set |
+| `0x0ff00000` | `LIGHT_SCRIPT_OVERRIDE`: script override sub-field | read and changed by `car_update`, cleared by `car_deactivate`, read / written by `vehicle_get_light_script_override` / `vehicle_set_light_script_override`. One bit per lamp (`0x100000` indicators, `0x200000` light bar, `0x800000` headlights, §5), set when its `carlight_*` command gets the argument 2 (force) |
+| `0x10000000` | `LIGHT_INDICATOR_BLINK`: the indicator blink phase | toggled by `vehicle_apply_light_state` (§5) |
+| `0x20000000` | `LIGHT_BAR_BLINK`: the light-bar phase | the same (§5) |
 
 `driver_do_lights`, the chase AI's light logic, sets `0x800` and `0x8` and flashes `0x10000` on a timed
 pattern after `car_set_auto_headlights_suppressed(1)`.
@@ -854,6 +1354,414 @@ secondary key binding, 0 once the primary binding takes over (`structs/player.md
 writes 0/0/0/0 or 1/1/1/0, `traffic_car_activate_elements` 1/1/1/1 and `car_net_snapshot_state` 0 or
 0/1/1/1 (all as `car + 0x594`..`+0x597`); `vehicle_game_init` zeroes them and the save-state pair keeps them. The ramp gate for the accelerator
 is the brake byte `+0x526`; `+0x525` is written and never read.
+
+### 2d. `S_WHEEL` evidence
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| `+0x000` | `name` | H | `vehicle_cb_enum_objects` | `vehicle_init`, `vehicle_dtor` (frees it) | `vehicle_init` orders the wheels by the axle digit and the `L` / `R` letter after the root name |
+| `+0x004` | `frame` | H | `vehicle_cb_enum_objects` | `vehicle_init`, `vehicle_game_init`, `vehicle_game_done`, `vehicle_load_state`, `vehicle_move`, `vehicle_reset`, `vehicle_reset_from_frame`, `vehicle_update_axis`, `vehicle_update_rotation_wheels`, `car_apply_net_event_msg`, `car_detect_wheel`, `car_hit`, `car_prepare_wheel_dropout`, `car_track_spawn_dropout_part`, `car_get_surface_material_id`, `car_set_transparency`, `pursuit_event_tick` (the chased car's last wheel) | - |
+| `+0x008` | `hub_frame` | H | `vehicle_init` | `vehicle_init_parts_and_defaults`, `vehicle_apply_carinit_params`, `vehicle_game_init`, `vehicle_game_done`, `vehicle_load_state`, `vehicle_reset`, `vehicle_update_axis`, `vehicle_update_visuals`, `vehicle_wheel_contact_solve`, `vehicle_update_steering_wheels`, `car_hit` | `vehicle_init` refuses a wheel whose parent is not named `<root>dwhr` / `<root>dwhl` |
+| `+0x00c` | `lateral_offset` | H | `vehicle_init` (frame `+0x80`) | `vehicle_game_init`, `vehicle_get_wheel_cam_pos`, `vehicle_wheel_contact_solve` | the line test starts at `rest_pos` + (`+0x0c`, 0, 0) |
+| `+0x010` | `rest_pos` | H | `vehicle_init_parts_and_defaults` (the hub frame's position) | `vehicle_deform`, `vehicle_emit_wheel_skid_segment`, `vehicle_game_init`, `vehicle_game_done`, `vehicle_get_wheel_cam_pos`, `vehicle_load_state`, `vehicle_play_tyre_burst_sound`, `vehicle_reset`, `vehicle_update_steering_wheels`, `vehicle_update_strips`, `vehicle_wheel_contact_solve` | `vehicle_reset` and `vehicle_game_done` copy it back into the hub frame; y (`+0x14`) is the top stop, z (`+0x18`) the axle-plane test of `C_Vehicle` `front_axle_mid` |
+| `+0x01c` | `world_pos` | H | `vehicle_game_init`, `vehicle_load_state`, `vehicle_reset`, `vehicle_reset_from_frame`, `vehicle_wheel_contact_solve` | `vehicle_deform`, `vehicle_load_state`, `vehicle_move`, `vehicle_reset_from_frame`, `vehicle_wheel_contact_solve`, `car_detect_wheel`, `car_explosion`, `car_hit` | passed by address to `vehicle_deform` at the bump stop |
+| `+0x028` | `unk_028` | U | `vehicle_reset_from_frame` (`+0x28`..`+0x30`), `vehicle_load_state`, `vehicle_move`, `vehicle_wheel_contact_solve` | `vehicle_emit_wheel_skid_segment`, `vehicle_update_wheel_particles`, `car_on_body_surface_contact` | not decoded |
+| `+0x04c` | `contact_velocity` | H | `vehicle_game_init`, `vehicle_init_parts_and_defaults`, `vehicle_reset` (all 0), `vehicle_load_state`, `vehicle_wheel_contact_solve` | `vehicle_emit_wheel_skid_segment`, `vehicle_move`, `vehicle_save_state`, `vehicle_update_wheel_particles`, `vehicle_wheel_contact_solve`, `vehicle_update_skid_sound`, `car_on_body_surface_contact`, `driver_turn` | its sign along `roll_dir` sets flag `0x10000` (§6) |
+| `+0x058` | `roll_dir` | H | `vehicle_game_init`, `vehicle_init_parts_and_defaults`, `vehicle_reset` (all 0), `vehicle_load_state`, `vehicle_wheel_contact_solve` | `vehicle_move`, `vehicle_save_state`, `vehicle_update_rotation_wheels`, `vehicle_update_visuals`, `vehicle_update_wheel_particles`, `vehicle_wheel_contact_solve` | the odometer of wheel 0 uses it |
+| `+0x064` | `unk_064` | U | `vehicle_game_init`, `vehicle_update_rotation_wheels`, `vehicle_wheel_contact_solve` | `vehicle_wheel_contact_solve` (`+0x68`, `+0x74`), `camera_tick` | not decoded |
+| `+0x088` | `spring_rate` | H | `vehicle_apply_carinit_params` | `vehicle_apply_carinit_params`, `vehicle_load_state`, `vehicle_wheel_contact_solve` | - |
+| `+0x08c` | `spring_length` | H | `vehicle_apply_carinit_params` | `vehicle_apply_carinit_params`, `vehicle_wheel_contact_solve` | - |
+| `+0x090` | `load` | H | `vehicle_game_init`, `vehicle_reset` (0), `vehicle_load_state`, `vehicle_wheel_contact_solve` | `vehicle_move`, `vehicle_wheel_contact_solve`, `car_update` | `(+0x8c - +0x94) * +0x88 + rate * damping` |
+| `+0x094` | `compression` | H | `vehicle_game_init`, `vehicle_init_parts_and_defaults`, `vehicle_reset` (0), `vehicle_load_state`, `vehicle_wheel_contact_solve` | `vehicle_load_state`, `vehicle_save_state`, `vehicle_update_strips`, `vehicle_wheel_contact_solve` | - |
+| `+0x098` | `damping_compress` | H | `vehicle_apply_carinit_params` | `vehicle_apply_carinit_params`, `vehicle_wheel_contact_solve` | - |
+| `+0x09c` | `damping_extend` | H | `vehicle_apply_carinit_params` | `vehicle_apply_carinit_params`, `vehicle_wheel_contact_solve` | - |
+| `+0x0a0` | `forward_grip` | H | `vehicle_move`, `vehicle_load_state` | `vehicle_move`, `vehicle_save_state` | `C_Vehicle` `grip_bonus` is added to it; `min(+0xa0, +0x118)` goes into `forward_force_sum` |
+| `+0x0a4` | `side_grip` | H | `vehicle_move`, `vehicle_load_state` | `vehicle_move`, `vehicle_save_state` | summed into `side_force_sum` |
+| `+0x0a8` | `tyre_id` | H | `vehicle_apply_carinit_params` (the CARINIT axle tyre id `+0x1c0`; -1 when no tyre has it) | `vehicle_apply_carinit_params`, `vehicle_wheel_contact_solve` | `vehicle_wheel_contact_solve` takes no contact while it is negative; `S_TYRE.id` is the key (§2o) |
+| `+0x0ac` | `tyre_index` | H | `vehicle_apply_carinit_params` (the position of `tyre_id` in the tyre list, -1 = none) | `vehicle_move`, `vehicle_wheel_contact_solve`, `vehicle_game_init` | index 0 is the `"user"` entry: `vehicle_move` then reads the own grip set `+0x0b8`..`+0x104` instead of an `S_TYRE_SURFACE`; the surface lookups run only above 0 |
+| `+0x0b0` | `surface_index` | H | `vehicle_game_init` (0, then the lookup), `vehicle_load_state`, `vehicle_wheel_contact_solve` (on a material change) | `vehicle_move`, `vehicle_save_state`, `vehicle_wheel_contact_solve` | the position of the record whose `material_id` equals the wheel's in its tyre's `surfaces` (§2p), -1 when the tyre has none; `vehicle_move` indexes the surface list with it |
+| `+0x0b4` | `material_id` | H | `vehicle_apply_carinit_params` (-1), `vehicle_game_init`, `vehicle_reset` (0), `vehicle_load_state`, `vehicle_wheel_contact_solve`, `car_collision_filter_wheel` (0x1f) | `vehicle_emit_wheel_skid_segment`, `vehicle_game_init`, `vehicle_save_state`, `vehicle_update_skid_sound`, `vehicle_update_visuals`, `vehicle_update_wheel_particles`, `vehicle_wheel_contact_solve`, `car_update`, `car_ai_tick`, `car_is_point_in_path_ahead` | a change resets `bump_distance`; material `+0x2d` = leaves skid marks |
+| `+0x0b8` | `own_grip_cap` | H | `vehicle_apply_carinit_params` (CARINIT axle `+0x1e8` * 1000) | `vehicle_move` | forward and side grip are clamped to it after `grip_bonus`, while `tyre_index` is 0 |
+| `+0x0bc` | `slip_limit` | H | `vehicle_apply_carinit_params` | `vehicle_move`, `vehicle_update_wheel_particles` | `C_Vehicle` `yaw_stability_brake` compares `slip` with it + 1 degree |
+| `+0x0c0` | `own_slide_grip_factor` | H | `vehicle_apply_carinit_params` (CARINIT axle `+0x238`) | `vehicle_move` | both grips times it while wheel bit `0x100` or `0x20` is set |
+| `+0x0c4` | `own_spin_speed_range` | H | `vehicle_apply_carinit_params` (CARINIT axle `+0x260`, km/h to m/s) | `vehicle_move` | the spin ramp's target is (drive speed - `speed`) / it, clamped to 0..1, for every tyre; the drive speed is revs / gear ratio * `drive_circumference` |
+| `+0x0c8` | `spin_ramp` | H | `vehicle_game_init`, `vehicle_move` | `vehicle_move` | while wheel bit `0x80` is set it rises at `+0x0cc` per second toward the target and drops to it at once; both grips blend from the full value toward the spin value by it |
+| `+0x0cc` | `spin_ramp_rate` | H | `vehicle_game_init` (0.7) | `vehicle_move` | not a CARINIT value |
+| `+0x0d0` | `own_forward_grip_spin_drop` | H | `vehicle_apply_carinit_params` (`+0x0d4` - CARINIT axle `+0x288`) | `vehicle_move` | forward grip = (`+0x0d4` - `+0x0d0` * `spin_ramp`) * `load` |
+| `+0x0d4` | `own_forward_grip` | H | `vehicle_apply_carinit_params` (CARINIT axle `+0x2b0`) | `vehicle_move`, `car_prepare_wheel_dropout` | the drop-out copies it into the wheel part it spawns |
+| `+0x0d8` | `own_side_grip_spin_drop` | H | `vehicle_apply_carinit_params` (`+0x0dc` - CARINIT axle `+0x2d8`) | `vehicle_move` | as `+0x0d0` |
+| `+0x0dc` | `own_side_grip` | H | `vehicle_apply_carinit_params` (CARINIT axle `+0x300`) | `vehicle_move`, `car_update` | `car_update` sums it times `load` over the wheels |
+| `+0x0e0` | `own_rolling_resistance` | H | `vehicle_apply_carinit_params` (CARINIT axle `+0x328`) | `vehicle_move`, `car_prepare_wheel_dropout` | over the radius times `load`, along the rolling direction, negated while wheel bit `0x10000` is clear |
+| `+0x0e4` | `burst_grip_cap` | H | `vehicle_apply_carinit_params` | `vehicle_move` | replaces `+0x0b8` while flag `0x80000000` is set (§6) |
+| `+0x0e8` | `burst_slip_limit` | H | `vehicle_apply_carinit_params` | `vehicle_move` | converted like `slip_limit`; `vehicle_move` divides `slip` by it |
+| `+0x0ec` | `burst_slide_grip_factor` | H | `vehicle_apply_carinit_params` | `vehicle_move` | replaces `+0x0c0` on a burst tyre |
+| `+0x0f0` | `burst_spin_speed_range` | U | `vehicle_apply_carinit_params` (km/h to m/s) | - | `vehicle_move` takes `+0x0c4` for both sets |
+| `+0x0f4` | `burst_forward_grip_spin_drop` | H | `vehicle_apply_carinit_params` | `vehicle_move` | replaces `+0x0d0` on a burst tyre |
+| `+0x0f8` | `burst_forward_grip` | H | `vehicle_apply_carinit_params` | `vehicle_move` | replaces `+0x0d4` on a burst tyre |
+| `+0x0fc` | `burst_side_grip_spin_drop` | H | `vehicle_apply_carinit_params` | `vehicle_move` | replaces `+0x0d8` on a burst tyre |
+| `+0x100` | `burst_side_grip` | H | `vehicle_apply_carinit_params` | `vehicle_move` | replaces `+0x0dc` on a burst tyre |
+| `+0x104` | `burst_rolling_resistance` | H | `vehicle_apply_carinit_params` | `vehicle_move` | replaces `+0x0e0` on a burst tyre |
+| `+0x108` | `slip` | H | `vehicle_move`, `vehicle_load_state`, `car_recompute_velocity` | `vehicle_move`, `vehicle_save_state`, `vehicle_update_skid_sound` | above `+0x170` sets flag `0x10`; its sine above 0.6 above 15 m/s sets `0x100` |
+| `+0x10c` | `radius` | H | `vehicle_init` | `vehicle_apply_carinit_params`, `vehicle_load_state`, `vehicle_move`, `vehicle_reset_from_frame`, `vehicle_update_rotation_wheels`, `vehicle_update_strips`, `vehicle_wheel_contact_solve`, `car_detect_wheel`, `car_prepare_wheel_dropout` | half the wheel frame's box height; a driven wheel's sets `drive_circumference` |
+| `+0x110` | `burst_radius` | H | `vehicle_init` | `vehicle_wheel_contact_solve` | used while flag `0x80000000` is set |
+| `+0x114` | `unk_114` | U | `vehicle_init_parts_and_defaults` (0), `vehicle_game_init`, `vehicle_load_state`, `vehicle_reset`, `vehicle_update_rotation_wheels` | `vehicle_save_state`, `vehicle_wheel_contact_solve` | not decoded |
+| `+0x118` | `forward_force_cap` | H | `vehicle_apply_carinit_params` | `vehicle_apply_carinit_params`, `vehicle_move` | summed into `C_Vehicle` `forward_force_cap` |
+| `+0x11c` | `unk_11c` | U | `vehicle_apply_carinit_params` | `vehicle_update_steering_wheels` | not decoded |
+| `+0x120` | `flags` | H | `vehicle_init` (0), `vehicle_apply_carinit_params`, `vehicle_deform`, `vehicle_game_init`, `vehicle_load_state`, `vehicle_move`, `vehicle_reset`, `vehicle_reset_from_frame`, `vehicle_update_visuals`, `vehicle_wheel_contact_solve`, `car_hit`, `car_on_body_surface_contact`, `car_apply_net_event_msg`, `car_prepare_wheel_dropout`, `car_track_spawn_dropout_part`, `car_recompute_velocity`, `car_set_wheel_coll`, `event_msg_car_damage_deserialize` | `vehicle_apply_carinit_params`, `vehicle_deform`, `vehicle_emit_wheel_skid_segment`, `vehicle_game_done`, `vehicle_load_state`, `vehicle_move`, `vehicle_reset`, `vehicle_save_state`, `vehicle_substep_move`, `vehicle_tick_drivetrain`, `vehicle_update_rotation_wheels`, `vehicle_update_skid_sound`, `vehicle_update_steering_wheels`, `vehicle_update_visuals`, `vehicle_update_wheel_particles`, `vehicle_wheel_contact_solve`, `pursuit_event_tick`, `car_apply_net_event_msg`, `car_explosion`, `car_get_wheel_coll`, `car_hit`, `car_on_body_surface_contact`, `car_prepare_wheel_dropout`, `car_recompute_velocity`, `car_set_wheel_coll`, `car_track_spawn_dropout_part`, `car_is_point_in_path_ahead`, `car_is_usable`, `car_post_state_net_event_msg`, `car_set_transparency`, `car_track_record_key`, `event_msg_car_damage_deserialize`, `event_msg_car_damage_serialize` | the bit map is §6 |
+| `+0x124` | `contact` | H | `vehicle_game_init`, `vehicle_reset`, `vehicle_reset_from_frame` (0), `vehicle_wheel_contact_solve` | `vehicle_emit_wheel_skid_segment`, `vehicle_wheel_contact_solve` | - |
+| `+0x128` | `skid_ring` | H | `vehicle_cb_enum_objects` (the allocator byte), `vehicle_game_init` (builds `skid_mark_pairs` slots), `vehicle_deactivate`, `vehicle_emit_wheel_skid_segment` (slot bytes), `vehicle_game_done`, `event_msg_car_damage_deserialize` | `vehicle_emit_wheel_skid_segment`, `vehicle_end_wheel_skid_segment`, `vehicle_game_done`, `vehicle_reset_from_frame`, `vehicle_dtor` (frees it), `event_msg_car_damage_deserialize` | a slot: four objects `+0x00`..`+0x0c`, bytes `+0x10` active, `+0x11` started, `+0x12` the `+0x08` object shown |
+| `+0x138` | `unk_138` | U | `vehicle_init` (the box width), `vehicle_game_init` | `vehicle_emit_wheel_skid_segment`, `car_prepare_wheel_dropout` | not decoded |
+| `+0x13c` | `skid_segment` | H | `vehicle_emit_wheel_skid_segment` | `vehicle_emit_wheel_skid_segment` | four S_vectors; the order inside is not split |
+| `+0x16c` | `skid_cursor` | H | `vehicle_game_init`, `vehicle_reset` (0), `vehicle_emit_wheel_skid_segment`, `vehicle_end_wheel_skid_segment` | `vehicle_emit_wheel_skid_segment`, `vehicle_end_wheel_skid_segment` | wraps at the ring length |
+| `+0x170` | `skid_slip_limit` | H | `vehicle_apply_carinit_params` | `vehicle_move` | - |
+| `+0x174` | `unk_174` | U | `vehicle_apply_carinit_params`, `vehicle_move` | `vehicle_update_skid_sound` | not decoded |
+| `+0x188` | `damage_wobble` | H | `vehicle_init_damage` (0), `vehicle_load_state`, `vehicle_update_visuals` | `vehicle_save_state`, `vehicle_wheel_contact_solve`, `vehicle_update_rotation_wheels` | - |
+| `+0x18c` | `health` | H | `vehicle_deform`, `vehicle_init_damage` (= `+0x190`), `vehicle_load_state`, `car_hit` | `vehicle_deform`, `vehicle_save_state`, `vehicle_update_visuals`, `car_hit`, `event_msg_car_damage_deserialize`, `event_msg_car_damage_serialize` (by address) | zero fires bank slot `+0x37c` (wheel drop-out) |
+| `+0x190` | `health_max` | H | `vehicle_apply_carinit_params` | `vehicle_deform`, `vehicle_init_damage` | `vehicle_deform` scales the loss by it |
+| `+0x194` | `damage_resist` | H | `vehicle_apply_carinit_params` | `vehicle_deform`, `car_hit` | the engine-pool formula |
+| `+0x198` | `damage_divisor` | H | `vehicle_apply_carinit_params` | `vehicle_deform` | - |
+| `+0x19c` | `damage_threshold` | H | `vehicle_apply_carinit_params` | `vehicle_deform` | - |
+| `+0x1a0` | `unk_1a0` | U | `vehicle_apply_carinit_params` | `vehicle_update_visuals` | not decoded |
+| `+0x1a4` | `own_bump` | H | `vehicle_apply_carinit_params` | `vehicle_update_visuals` | used while `C_Vehicle` `own_bump_ranges` is set; one per `S_VEH_MATERIAL` `+0x04`..`+0x14` value |
+| `+0x1b8` | `unk_1b8` | U | `vehicle_game_init`, `vehicle_reset`, `vehicle_update_visuals` | `vehicle_update_visuals` (`+0x1b8`) | not decoded |
+| `+0x1c0` | `bump_height` | H | `vehicle_game_init`, `vehicle_reset` (0), `vehicle_update_visuals` | `vehicle_wheel_contact_solve` | `vehicle_update_visuals` sets it from `+0x1c4` or 0 |
+| `+0x1c4` | `unk_1c4` | U | `vehicle_update_visuals` | `vehicle_update_visuals` | not decoded |
+| `+0x1c8` | `bump_distance` | H | `vehicle_game_init`, `vehicle_reset` (1000), `vehicle_substep_move` (+ step distance), `vehicle_update_visuals`, `vehicle_wheel_contact_solve` | `vehicle_substep_move`, `vehicle_update_visuals` | - |
+| `+0x1cc` | `unk_1cc` | U | `vehicle_game_init`, `vehicle_reset`, `vehicle_update_wheel_particles` | - | not decoded |
+| `+0x1d0` | `next` | H | `vehicle_cb_enum_objects` | `vehicle_cb_enum_objects`, `vehicle_init`, `vehicle_game_done`, `vehicle_reset`, `vehicle_dtor`, `vehicle_update_wheel_particles` | - |
+
+### 2e. `S_SEAT` evidence
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| `+0x00` | `pos` | H | `vehicle_init` | `vehicle_set_seat_mass`, `car_game_init`, `car_get_seat_property` | - |
+| `+0x0c` | `dir` | M | `vehicle_init` | - | no reader among the seat-vector users |
+| `+0x18` | `occupant_mass` | H | `vehicle_init`, `vehicle_game_init` (0), `vehicle_set_seat_mass`, `vehicle_load_state` | `vehicle_set_seat_mass`, `vehicle_save_state`, `car_update`, `car_reset`, `car_reset_seats_and_routes`, `car_set_enter_protect`, `car_set_owner`, `pedestrian_tick` | - |
+| `+0x1c` | `unread_1c` | U | `vehicle_init` (0), `vehicle_load_state` | `vehicle_save_state` | - |
+| `+0x20` | `door` | H | `vehicle_init` (entry `i` of `door_windows`) | `vehicle_open_door`, `vehicle_animate_doors`, `vehicle_animate_windows`, `vehicle_open_window`, `vehicle_is_window_open`, `vehicle_set_max_door_angle`, `vehicle_set_door_open_speed`, `vehicle_play_door_sound`, `vehicle_update_visuals`, `vehicle_init_parts_and_defaults`, `vehicle_save_state`, `vehicle_load_state`, `car_get_seat_property`, `car_init`, `human_intern_use_car`, `human_notify_callback`, `human_put_in_car_at_seat`, `human_update`, `human_use_actor`, `player_start_car_break_in`, `opponent_game_init`; `traffic_car_ai`, `human_movement` | - |
+
+### 2f. `S_DOOR` evidence
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| `+0x00` | `frame` | H | `vehicle_init` | `vehicle_animate_doors`, `vehicle_open_door`, `car_get_seat_property` | `vehicle_animate_doors` writes the frame's rotation |
+| `+0x04` | `closed_rot` | H | `vehicle_init` | `vehicle_animate_doors` | multiplied by the hinge rotation each frame |
+| `+0x14` | `pos` | H | `vehicle_init` | `vehicle_animate_doors`, `vehicle_play_door_sound` | the door sound plays at it |
+| `+0x20` | `angle` | H | `vehicle_animate_doors`, `vehicle_open_door` (instant), `vehicle_load_state` | `vehicle_animate_doors`, `vehicle_save_state`, `car_get_seat_property` | - |
+| `+0x24` | `target_angle` | H | `vehicle_open_door`, `vehicle_load_state` | `vehicle_animate_doors`, `vehicle_open_door`, `vehicle_save_state` | - |
+| `+0x28` | `max_angle` | H | `vehicle_init`, `vehicle_set_max_door_angle` | `vehicle_open_door` | - |
+| `+0x2c` | `open_speed` | H | `vehicle_init`, `vehicle_set_door_open_speed` | `vehicle_animate_doors`, `vehicle_set_door_open_speed` (returns the old value) | - |
+| `+0x30` | `flags` | H | `vehicle_init` (`0x4` for an `I` tag in the name, `0xc` with a negative axis z), `vehicle_open_door` (sets `0x2`), `vehicle_animate_doors` (clears it), `vehicle_load_state` | `vehicle_animate_doors`, `vehicle_update_visuals`, `vehicle_save_state`, `car_get_seat_property` | the door sound fires on opening from below 0.0001 and on reaching the closed target |
+| `+0x34` | `window_frame` | H | `vehicle_init` | `vehicle_animate_windows`, `vehicle_open_window`, `vehicle_is_window_open`, `vehicle_init_parts_and_defaults` | hidden once fully lowered |
+| `+0x38` | `window_closed_pos` | H | `vehicle_init` | `vehicle_animate_windows` | - |
+| `+0x44` | `window_x` | H | `vehicle_init`, `vehicle_animate_windows` | `vehicle_animate_windows` | - |
+| `+0x48` | `window_y` | H | `vehicle_init`, `vehicle_animate_windows` | `vehicle_animate_windows` | - |
+| `+0x4c` | `window_lowest_y` | H | `vehicle_init` | `vehicle_animate_windows` | - |
+| `+0x50` | `window_speed` | H | `vehicle_init` | `vehicle_animate_windows` | - |
+| `+0x54` | `window_zone` | H | `vehicle_init_parts_and_defaults` | `vehicle_animate_windows`, `vehicle_is_window_open` | a broken zone stops the window and makes `vehicle_is_window_open` true |
+| `+0x56` | `window_moving` | H | `vehicle_open_window` (1), `vehicle_animate_windows` (0) | `vehicle_animate_windows` | - |
+| `+0x57` | `window_open` | H | `vehicle_open_window` | `vehicle_open_window`, `vehicle_animate_windows`, `vehicle_is_window_open` | - |
+
+### 2g. `S_BALLAST` evidence
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| `+0x00` | `pos` | H | `vehicle_init` | `vehicle_set_seat_mass` | - |
+| `+0x0c` | `dir` | M | `vehicle_init` | - | no reader among the ballast-vector users |
+| `+0x18` | `mass` | H | `vehicle_init` (0: the record is zero-filled) | `vehicle_set_seat_mass` | no other writer among the ballast-vector users (Open item) |
+
+### 2h. `S_LIGHT` evidence
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| `+0x00` | `frame` | H | `vehicle_init_lights` | `vehicle_apply_light_state`, `vehicle_deform`, `vehicle_init_lights`, `vehicle_save_state`, `vehicle_load_state`, `vec_erase_range_stride_0x20` | the save block stores its encoded position |
+| `+0x04` | `glow` | H | `vehicle_init_lights` | `vehicle_apply_light_state` | follows the lamp bit, the broken bit and `feature_flags` `0x80` |
+| `+0x08` | `projector` | H | `vehicle_init_lights` (`vehicle_create_light_projector`, `vehicle_create_special_light_projector`) | `vehicle_apply_light_state`, `vehicle_deform`, `vehicle_set_projector_size`, `vehicle_reset`, `vehicle_reset_from_frame`, `vehicle_deactivate`, `vehicle_dtor` | linked to `root_parent_frame` while lit; a `'PROJ'` visual: both creators return `create_visual(0x4a4f5250)` |
+| `+0x0c` | `light` | H | `vehicle_init_lights` (the creators' out argument) | `vehicle_apply_light_state`, `vehicle_add_projector_lights_to_sectors`, `vehicle_remove_projector_lights_from_sectors`, `vehicle_reset`, `vehicle_reset_from_frame`, `vehicle_deactivate`, `vehicle_dtor` | registered with the projector-light sectors |
+| `+0x10` | `type` | H | `vehicle_init_lights` | `vehicle_apply_light_state` (the jump table), `vehicle_set_projector_size` | - |
+| `+0x12` | `zone` | H | `vehicle_init_lights` | `vehicle_deform` | the type-5 zone of the lamp frame, else the zone of its nearest ancestor |
+| `+0x14` | `flags` | H | `vehicle_init_lights` (`0x80000000`), `vehicle_deform` (`0x1`), `vehicle_init_damage` (clears `0x1`), `vehicle_load_state` | `vehicle_apply_light_state`, `vehicle_deform`, `vehicle_save_state`, `vehicle_reset`, `vehicle_reset_from_frame`, `vehicle_deactivate`, `vehicle_dtor` | - |
+| `+0x18` | `health` | H | `vehicle_init_damage` (= `lamp_health_init`), `vehicle_deform`, `vehicle_load_state` | `vehicle_deform`, `vehicle_save_state` | a type-5 zone passes its health to its lamps |
+| `+0x1c` | `special_projector` | H | `vehicle_init_lights` | `vehicle_apply_light_state` | valid while `flags` `0x80000000` |
+
+### 2i. `S_LPROJECTOR` evidence
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| `+0x00` | `frame` | H | `vehicle_create_special_light_projector` | `vehicle_switch_special_projector_texture`, `vehicle_apply_light_state` | the lamp's light sits at its world position |
+| `+0x04` | `projector` | H | `vehicle_create_special_light_projector` (also its return value) | `vehicle_switch_special_projector_texture`, `vehicle_init_damage`, `vehicle_reset`, `vehicle_reset_from_frame`, `vehicle_deactivate`, `vehicle_dtor` | the texture goes to its vtable `+0x70` |
+| `+0x08` | `light` | H | `vehicle_create_special_light_projector` | `vehicle_switch_special_projector_texture`, `vehicle_init_damage`, `vehicle_add_projector_lights_to_sectors`, `vehicle_remove_projector_lights_from_sectors`, `vehicle_reset`, `vehicle_reset_from_frame`, `vehicle_deactivate`, `vehicle_dtor` | - |
+| `+0x0c` | `texture_intact` | H | `vehicle_create_special_light_projector` | `vehicle_init_damage`, `vehicle_dtor` | set again on repair |
+| `+0x10` | `texture_2` | H | `vehicle_create_special_light_projector` | `vehicle_switch_special_projector_texture`, `vehicle_dtor` | - |
+| `+0x14` | `texture_1` | H | `vehicle_create_special_light_projector` | `vehicle_switch_special_projector_texture`, `vehicle_dtor` | - |
+| `+0x18` | `state` | H | `vehicle_create_special_light_projector` (0), `vehicle_init_damage` (3), `vehicle_switch_special_projector_texture`, `vehicle_apply_light_state` (bit `0x80`) | `vehicle_switch_special_projector_texture`, `vehicle_apply_light_state` | - |
+
+### 2j. `S_COLBODY_HEAD` evidence
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| `+0x00` | `spheres` | H | `vehicle_cb_enum_coll_sphere` (appends), `vehicle_colbody_head_copy`, `vehicle_colbody_head_dtor` (frees), `vehicle_colbody_sphere_vector_copy_assign` | `vehicle_prepare_body_colls`, `vehicle_body_coll_resolve`, `vehicle_clear_body_coll_add_track`, `vehicle_cb_enum_body_colls`, `vehicle_colbody_head_vector_copy_assign`, `vehicle_colbody_head_vector_insert_n`, `vehicle_colbody_sphere_vector_copy_assign` | - |
+| `+0x10` | `children` | H | `vehicle_body_coll_attach_to_parent` (inserts), `vehicle_colbody_head_copy`, `vehicle_colbody_head_dtor` (frees) | `vehicle_body_coll_attach_to_parent`, `vehicle_collect_coll_spheres`, `vehicle_prepare_body_colls`, `vehicle_body_coll_resolve`, `vehicle_clear_body_coll_add_track`, `vehicle_colbody_head_dtor`, `vehicle_colbody_head_vector_insert_n`, `vehicle_colbody_sphere_vector_copy_assign` | the recursion's argument |
+| `+0x20` | `frame` | H | `vehicle_cb_enum_body_colls`, `vehicle_prepare_body_colls` (0), `vehicle_colbody_head_copy`, `vehicle_colbody_head_vector_insert_n` | `vehicle_body_coll_attach_to_parent`, `vehicle_collect_coll_spheres`, `vehicle_cb_enum_coll_sphere`, `vehicle_prepare_body_colls`, `vehicle_colbody_sphere_vector_copy_assign` | `vehicle_prepare_body_colls` unlinks and deletes the frame of a node not tagged `M` |
+| `+0x24` | `centre_model` | H | `vehicle_cb_enum_body_colls`, `vehicle_prepare_body_colls` (into the parent frame's space), `vehicle_colbody_head_copy`, `vehicle_colbody_head_vector_insert_n`, `vehicle_colbody_sphere_vector_copy_assign` | `vehicle_body_coll_resolve`, `vehicle_colbody_sphere_vector_copy_assign` | - |
+| `+0x30` | `sweep` | H | `vehicle_body_coll_resolve`, `vehicle_colbody_head_copy`, `vehicle_colbody_head_vector_insert_n`, `vehicle_colbody_sphere_vector_copy_assign` | `vehicle_body_coll_resolve`, `vehicle_colbody_sphere_vector_copy_assign` | - |
+| `+0x3c` | `add_track` | H | `vehicle_cb_enum_body_colls`, `vehicle_clear_body_coll_add_track` (both 0), `vehicle_colbody_head_copy`, `vehicle_colbody_head_vector_insert_n`, `vehicle_colbody_sphere_vector_copy_assign` | `vehicle_colbody_sphere_vector_copy_assign` | - |
+| `+0x48` | `centre_world` | H | `vehicle_body_coll_resolve`, `vehicle_colbody_head_copy`, `vehicle_colbody_head_vector_insert_n`, `vehicle_colbody_sphere_vector_copy_assign` | `vehicle_body_coll_resolve`, `vehicle_colbody_sphere_vector_copy_assign` | - |
+| `+0x54` | `radius` | H | `vehicle_cb_enum_body_colls`, `vehicle_colbody_head_copy`, `vehicle_colbody_head_vector_insert_n`, `vehicle_colbody_sphere_vector_copy_assign` | `vehicle_body_coll_resolve`, `vehicle_colbody_sphere_vector_copy_assign` | - |
+| `+0x58` | `is_box` | H | `vehicle_cb_enum_body_colls` (`B` after `BODYCOL`), `vehicle_colbody_head_copy`, `vehicle_colbody_head_vector_insert_n`, `vehicle_colbody_sphere_vector_copy_assign` | `vehicle_body_coll_resolve`, `vehicle_colbody_sphere_vector_copy_assign` | - |
+| `+0x5c` | `box` | H | `vehicle_cb_enum_body_colls`, `vehicle_prepare_body_colls` (+ the centre) | `vehicle_body_coll_resolve` (the moving-box test), `vehicle_colbody_head_copy`, `vehicle_colbody_head_vector_insert_n`, `vehicle_colbody_sphere_vector_copy_assign` | - |
+
+### 2k. `S_COLBODY_SPHERE` evidence
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| `+0x00` | `frame` | H | `vehicle_cb_enum_coll_sphere`, `vehicle_prepare_body_colls` (0), `vehicle_colbody_head_copy`, `vehicle_colbody_sphere_vector_copy_assign`, `vehicle_coll_sphere_list_copy_assign` | `vehicle_prepare_body_colls` | the children of a node frame that are not named `BODYCOL*` |
+| `+0x04` | `centre_model` | H | `vehicle_cb_enum_coll_sphere`, `vehicle_prepare_body_colls` | `vehicle_body_coll_resolve` | - |
+| `+0x10` | `sweep` | H | `vehicle_body_coll_resolve` | `vehicle_body_coll_resolve` | - |
+| `+0x1c` | `add_track` | H | `vehicle_cb_enum_coll_sphere`, `vehicle_clear_body_coll_add_track` (both 0) | - | - |
+| `+0x28` | `centre_world` | H | `vehicle_body_coll_resolve` | `vehicle_body_coll_resolve` | - |
+| `+0x34` | `radius` | H | `vehicle_cb_enum_coll_sphere` | `vehicle_body_coll_resolve` | - |
+| `+0x38` | `impact_ms` | H | `vehicle_cb_enum_coll_sphere` (0), `vehicle_body_coll_resolve` | `vehicle_body_coll_resolve` | - |
+
+### 2l. `S_DEFORM_ZONE` evidence
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| `+0x00` | `frame` | H | `vehicle_cb_enum_deform_zones`, `vehicle_prepare_deform_zone` | `vehicle_deform`, `vehicle_init_lights`, `vehicle_init_parts_and_defaults`, `vehicle_load_state`, `vehicle_encode_part_position`, `vehicle_get_part_name_tag`, `car_apply_net_event_msg`, `car_break_glass`, `car_hit`, `car_prepare_body_part_dropout`, `car_track_spawn_dropout_part`, `car_get_surface_material_id`, `car_set_transparency`, `car_explosion`, `vehicle_find_part_at_encoded_position`, `vehicle_init_deform` | the lamp and window zone matches compare it; an `I3D_object`: `vehicle_deform`, `vehicle_init_deform` and `vehicle_load_state` call its slot 30 (`+0x78`), `vehicle_cb_enum_deform_zones` its slot 28 (`+0x70`, the new mesh), `vehicle_cb_enum_deform_zones` reads its `mesh_object` |
+| `+0x04` | `mesh` | H | `vehicle_cb_enum_deform_zones`, `vehicle_prepare_deform_zone` (the clone in the pristine copy) | `vehicle_deform`, `vehicle_prepare_deform_zone`, `vehicle_init_deform`, `vehicle_deform_glass`, `vehicle_save_state`, `vehicle_load_state`, `vehicle_get_save_state_size` | `vehicle_init_deform` restores the live mesh from the pristine one |
+| `+0x08` | `glass_material` | H | `vehicle_prepare_deform_zone` | `vehicle_deform_glass`, `vehicle_init_deform_glass_texture`, `vehicle_init_deform` | - |
+| `+0x0c` | `type` | H | `vehicle_cb_enum_deform_zones` | `vehicle_apply_carinit_params`, `vehicle_deform`, `vehicle_init_deform`, `vehicle_init_lights`, `vehicle_prepare_deform_zone`, `vehicle_init_deform_glass_texture`, `vehicle_load_state`, `car_hit`, `car_prepare_body_part_dropout`, `car_get_condition_fraction`, `car_get_surface_material_id`, `car_apply_net_event_msg`, `event_msg_car_damage_serialize`, `car_explosion` | `vehicle_prepare_deform_zone` moves the type-2 zones to the end |
+| `+0x0e` | `flags` | H | `vehicle_deform`, `vehicle_deform_glass` (`0x1` at zero health), `vehicle_init_deform` (0), `vehicle_load_state`, `car_prepare_body_part_dropout` | `vehicle_animate_windows`, `vehicle_is_window_open`, `vehicle_deform`, `vehicle_deform_glass`, `vehicle_get_part_name_tag`, `vehicle_load_state`, `car_apply_net_event_msg`, `car_hit`, `car_prepare_body_part_dropout`, `car_track_spawn_dropout_part`, `car_get_surface_material_id`, `car_set_transparency`, `event_msg_car_damage_deserialize`, `car_explosion`, `vehicle_save_state` | health drops only while `0x2` is clear |
+| `+0x10` | `damage_divisor` | H | `vehicle_apply_carinit_params` | `vehicle_deform` | written into both copies |
+| `+0x14` | `damage_threshold` | H | `vehicle_apply_carinit_params` | `vehicle_deform` | written into both copies |
+| `+0x18` | `health_max` | H | `vehicle_apply_carinit_params` (100.0) | `vehicle_deform`, `vehicle_init_deform`, `car_get_condition_fraction` | - |
+| `+0x1c` | `glass_crack_health` | H | `vehicle_apply_carinit_params` | `vehicle_deform_glass` | - |
+| `+0x20` | `health` | H | `vehicle_init_deform` (= `vehicle_load_state`, `health_max`), `vehicle_deform`, `car_apply_net_event_msg`, `car_hit`, `car_explosion` | `vehicle_deform`, `vehicle_deform_glass`, `car_hit`, `car_post_break_glass_net_event_msg`, `car_get_condition_fraction`, `event_msg_car_damage_deserialize`, `vehicle_save_state`, `event_msg_car_damage_serialize` | zero drops the zone through bank slot `+0x378` and zeroes the lamps on its frame |
+| `+0x24` | `damage_resist` | H | `vehicle_apply_carinit_params` | `vehicle_deform`, `car_hit` | - |
+| `+0x28` | `displacement_limit` | H | `vehicle_apply_carinit_params` (CARINIT percent * 0.01), `car_explosion` | `vehicle_deform`, `vehicle_get_save_state_size`, `vehicle_init_deform`, `vehicle_load_state`, `vehicle_prepare_deform_zone`, `vehicle_save_state`, `car_explosion`, `car_hit` | x, y, z |
+
+### 2m. `S_engine_sound_bank` evidence
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| `+0x00` | `pitch_min` | H | `vehicle_apply_carinit_params` | `vehicle_update_engine_pitch` | entry `k` = sound `k` of the bank |
+| `+0x14` | `pitch_max` | H | `vehicle_apply_carinit_params` | `vehicle_update_engine_pitch` | - |
+| `+0x28` | `revs_min` | H | `vehicle_apply_carinit_params` | `vehicle_update_engine_pitch` | - |
+| `+0x3c` | `revs_max` | H | `vehicle_apply_carinit_params` | `vehicle_update_engine_pitch` | - |
+| `+0x50` | `revs_fade_in_end` | H | `vehicle_apply_carinit_params` | `vehicle_update_engine_pitch` | - |
+| `+0x64` | `revs_fade_out_start` | H | `vehicle_apply_carinit_params` | `vehicle_update_engine_pitch` | - |
+| `+0x78` | `volume_load` | H | `vehicle_apply_carinit_params` | `vehicle_update_engine_pitch` | blended by `engine_load` |
+| `+0x8c` | `volume_coast` | H | `vehicle_apply_carinit_params` | `vehicle_update_engine_pitch` | - |
+| `+0xa0` | `mute_in_neutral` | H | `vehicle_apply_carinit_params` | `vehicle_update_engine_pitch` | then 3 bytes of padding |
+
+### 2n. `S_engine_sound_bank_nomute` evidence
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| `+0x00` | `pitch_min` | H | `vehicle_apply_carinit_params` | `vehicle_update_engine_pitch` | entry `k` = sound `k` of the bank |
+| `+0x14` | `pitch_max` | H | `vehicle_apply_carinit_params` | `vehicle_update_engine_pitch` | - |
+| `+0x28` | `revs_min` | H | `vehicle_apply_carinit_params` | `vehicle_update_engine_pitch` | - |
+| `+0x3c` | `revs_max` | H | `vehicle_apply_carinit_params` | `vehicle_update_engine_pitch` | - |
+| `+0x50` | `revs_fade_in_end` | H | `vehicle_apply_carinit_params` | `vehicle_update_engine_pitch` | - |
+| `+0x64` | `revs_fade_out_start` | H | `vehicle_apply_carinit_params` | `vehicle_update_engine_pitch` | - |
+| `+0x78` | `volume_load` | H | `vehicle_apply_carinit_params` | `vehicle_update_engine_pitch` | blended by `engine_load` |
+| `+0x8c` | `volume_coast` | H | `vehicle_apply_carinit_params` | `vehicle_update_engine_pitch` | - |
+
+### 2o. `S_TYRE` evidence
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| `+0x00` | `id` | H | `car_load_tyre_surfaces` (the file), `vehicle_set_tyres` (0 for the `"user"` entry, the copy for the rest) | `vehicle_apply_carinit_params`, `car_pack_save_record`, `car_unpack_save_record` | `vehicle_apply_carinit_params` looks the wheel's `tyre_id` up here and stores the position in `tyre_index`; the car save record stores that position and maps it back to the id |
+| `+0x04` | `name` | M | `car_load_tyre_surfaces`, `vehicle_set_tyres` (`"user"`) | - | shipped `michellin`, `Normal`, `Racing`, `Semi racing`; no reader among the tyre-list users |
+| `+0x24` | `surfaces` | H | `car_load_tyre_surfaces` (one heap vector per tyre, freed after the hand-over), `vehicle_set_tyres` (a fresh vector per list entry, the records copied), `vehicle_close_tyres` (frees it) | `vehicle_move`, `vehicle_wheel_contact_solve`, `vehicle_game_init`, `vehicle_close_tyres` | NULL on entry 0; every reader requires `tyre_index` above 0 |
+
+### 2p. `S_TYRE_SURFACE` evidence
+
+Every field from `+0x04` on is written by `car_convert_tyre_surface` and copied by `vehicle_set_tyres`.
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| `+0x00` | `material_id` | H | `car_load_tyre_surfaces`, `vehicle_set_tyres` | `vehicle_wheel_contact_solve`, `vehicle_game_init` | matched against the wheel's `material_id`; the position becomes its `surface_index` |
+| `+0x04` | `grip_cap` | H | `car_convert_tyre_surface` | `vehicle_move` | forward and side grip are clamped to it after `grip_bonus` |
+| `+0x08` | `slip_limit` | H | `car_convert_tyre_surface` | `vehicle_move` | below it the side force is scaled by `slip` / it |
+| `+0x0c` | `slide_grip_factor` | H | `car_convert_tyre_surface` | `vehicle_move` | both grips times it while wheel bit `0x100` or `0x20` is set |
+| `+0x10` | `spin_speed_range` | U | `car_convert_tyre_surface` | - | the spin ramp of every tyre uses the wheel's `own_spin_speed_range`; shipped 40 and 45 |
+| `+0x14` | `forward_grip_spin` | H | `car_convert_tyre_surface` | - | used only through `+0x1c` |
+| `+0x18` | `forward_grip` | H | `car_convert_tyre_surface` | `vehicle_move` | forward grip = (`+0x18` - `+0x1c` * the wheel's `spin_ramp`) * `load` |
+| `+0x1c` | `forward_grip_spin_drop` | H | `car_convert_tyre_surface` (`+0x18` - `+0x14`) | `vehicle_move` | - |
+| `+0x20` | `side_grip_spin` | H | `car_convert_tyre_surface` | - | used only through `+0x28` |
+| `+0x24` | `side_grip` | H | `car_convert_tyre_surface` | `vehicle_move` | as `+0x18` with `+0x28` |
+| `+0x28` | `side_grip_spin_drop` | H | `car_convert_tyre_surface` (`+0x24` - `+0x20`) | `vehicle_move` | - |
+| `+0x2c` | `rolling_resistance` | H | `car_convert_tyre_surface` | `vehicle_move` | over the radius times `load`, along the rolling direction, negated while wheel bit `0x10000` is clear |
+| `+0x30` | `burst_grip_cap` | H | `car_convert_tyre_surface` | `vehicle_move` | replaces `+0x04` while wheel bit `0x80000000` is set |
+| `+0x34` | `burst_slip_limit` | H | `car_convert_tyre_surface` | `vehicle_move` | replaces `+0x08` on a burst tyre |
+| `+0x38` | `burst_slide_grip_factor` | H | `car_convert_tyre_surface` | `vehicle_move` | replaces `+0x0c` on a burst tyre |
+| `+0x3c` | `burst_spin_speed_range` | U | `car_convert_tyre_surface` | - | as `+0x10`; shipped 40 |
+| `+0x40` | `burst_forward_grip_spin` | H | `car_convert_tyre_surface` | - | used only through `+0x48` |
+| `+0x44` | `burst_forward_grip` | H | `car_convert_tyre_surface` | `vehicle_move` | replaces `+0x18` on a burst tyre |
+| `+0x48` | `burst_forward_grip_spin_drop` | H | `car_convert_tyre_surface` (`+0x44` - `+0x40`) | `vehicle_move` | replaces `+0x1c` on a burst tyre |
+| `+0x4c` | `burst_side_grip_spin` | H | `car_convert_tyre_surface` | - | used only through `+0x54` |
+| `+0x50` | `burst_side_grip` | H | `car_convert_tyre_surface` | `vehicle_move` | replaces `+0x24` on a burst tyre |
+| `+0x54` | `burst_side_grip_spin_drop` | H | `car_convert_tyre_surface` (`+0x50` - `+0x4c`) | `vehicle_move` | replaces `+0x28` on a burst tyre |
+| `+0x58` | `burst_rolling_resistance` | H | `car_convert_tyre_surface` | `vehicle_move` | replaces `+0x2c` on a burst tyre |
+
+### 2q. `S_TYRE_SURFACE_FILE` evidence
+
+`car_load_tyre_surfaces` reads each entry into a heap buffer of the stored size (76) and passes it to `car_convert_tyre_surface`, which reads every field but `+0x48`.
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| `+0x00` | `grip_cap` | H | `car_load_tyre_surfaces` | `car_convert_tyre_surface` | shipped 5..20 |
+| `+0x04` | `slip_limit_deg` | H | `car_load_tyre_surfaces` | `car_convert_tyre_surface` | shipped 8..25 degrees |
+| `+0x08` | `slide_grip_factor` | H | `car_load_tyre_surfaces` | `car_convert_tyre_surface` | shipped 0.5..0.8 |
+| `+0x0c` | `spin_speed_range` | H | `car_load_tyre_surfaces` | `car_convert_tyre_surface` | shipped 40, 45 |
+| `+0x10` | `forward_grip_spin` | H | `car_load_tyre_surfaces` | `car_convert_tyre_surface` | shipped 0.1..0.95 |
+| `+0x14` | `forward_grip` | H | `car_load_tyre_surfaces` | `car_convert_tyre_surface` | shipped 0.65..2.0 |
+| `+0x18` | `side_grip_spin` | H | `car_load_tyre_surfaces` | `car_convert_tyre_surface` | shipped 0.45..0.8 |
+| `+0x1c` | `side_grip` | H | `car_load_tyre_surfaces` | `car_convert_tyre_surface` | shipped 0.6..1.65 |
+| `+0x20` | `rolling_resistance` | H | `car_load_tyre_surfaces` | `car_convert_tyre_surface` | shipped 0.01..0.06 |
+| `+0x24` | `burst_grip_cap` | H | `car_load_tyre_surfaces` | `car_convert_tyre_surface` | shipped 4..10 |
+| `+0x28` | `burst_slip_limit_deg` | H | `car_load_tyre_surfaces` | `car_convert_tyre_surface` | shipped 11 degrees |
+| `+0x2c` | `burst_slide_grip_factor` | H | `car_load_tyre_surfaces` | `car_convert_tyre_surface` | shipped 0.6, 0.7 |
+| `+0x30` | `burst_spin_speed_range` | H | `car_load_tyre_surfaces` | `car_convert_tyre_surface` | shipped 40 |
+| `+0x34` | `burst_forward_grip_spin` | H | `car_load_tyre_surfaces` | `car_convert_tyre_surface` | shipped 0.3..0.6 |
+| `+0x38` | `burst_forward_grip` | H | `car_load_tyre_surfaces` | `car_convert_tyre_surface` | shipped 0.5..1.1 |
+| `+0x3c` | `burst_side_grip_spin` | H | `car_load_tyre_surfaces` | `car_convert_tyre_surface` | shipped 0.3..0.5 |
+| `+0x40` | `burst_side_grip` | H | `car_load_tyre_surfaces` | `car_convert_tyre_surface` | shipped 0.45..1.0 |
+| `+0x44` | `burst_rolling_resistance` | H | `car_load_tyre_surfaces` | `car_convert_tyre_surface` | shipped 0.025..0.1 |
+| `+0x48` | `unread_48` | U | `car_load_tyre_surfaces` | - | shipped 0 in every entry |
+
+### 2r. `S_VEH_MATERIAL` evidence
+
+`car_load_materials` builds each record from the material table (clamps and defaults in `def-files-docs/materialy.md` §1a); `vehicle_set_materials` copies the list and fills the reverse index.
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| `+0x00` | `material_id` | H | `car_load_materials`, `vehicle_set_materials` | `vehicle_set_materials` | `g_vehicle_material_index_by_id[material_id]` = the list position |
+| `+0x04` | `bump_gap_min` | H | `car_load_materials`, `vehicle_set_materials` | `vehicle_update_visuals` | `S_WHEEL.own_bump` replaces `+0x04`..`+0x14` while `own_bump_ranges` is set |
+| `+0x08` | `bump_gap_max` | H | `car_load_materials`, `vehicle_set_materials` | `vehicle_update_visuals` | at least `+0x04` |
+| `+0x0c` | `bump_length_min` | H | `car_load_materials`, `vehicle_set_materials` | `vehicle_update_visuals` | - |
+| `+0x10` | `bump_length_max` | H | `car_load_materials`, `vehicle_set_materials` | `vehicle_update_visuals` | at least `+0x0c` |
+| `+0x14` | `bump_height_max` | H | `car_load_materials`, `vehicle_set_materials` | `vehicle_update_visuals` | 0..0.2 |
+| `+0x18` | `body_friction` | H | `car_load_materials`, `vehicle_set_materials` | `vehicle_body_coll_resolve` | `C_Vehicle.own_friction` replaces it while `own_body_friction` is set |
+| `+0x1c` | `body_impulse_factor` | H | `car_load_materials`, `vehicle_set_materials` | `vehicle_body_coll_resolve` | 1..2; `own_impulse_factor` replaces it the same way |
+| `+0x20` | `wheel_particle_moving` | H | `car_load_materials`, `vehicle_set_materials` | `vehicle_update_wheel_particles` | an `S_VEH_PARTICLE` id |
+| `+0x24` | `wheel_particle_skid` | H | `car_load_materials`, `vehicle_set_materials` | `vehicle_update_wheel_particles` | an `S_VEH_PARTICLE` id |
+| `+0x28` | `body_particle` | H | `car_load_materials`, `vehicle_set_materials` | `vehicle_emit_body_collision_particles`, `car_on_collision_apply_damage` | an `S_VEH_PARTICLE` id |
+| `+0x2c` | `skid_sound` | H | `car_load_materials` (ids 1-4, 9, 10, 38), `vehicle_set_materials` | `vehicle_update_skid_sound` | then 2 bytes of padding |
+| `+0x2d` | `skid_marks` | H | `car_load_materials` (the same ids), `vehicle_set_materials` | `vehicle_emit_wheel_skid_segment` | - |
+
+### 2s. `S_VEH_PARTICLE` evidence
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| `+0x00` | `emitter` | H | `car_load_particle_effects` (a frame of type 17, the record's model child duplicated into it, `SetParam` 0x00..0x1e from the `particles.def` record), `vehicle_set_particles` (the copy) | `vehicle_update_motor_particles`, `vehicle_update_wheel_particles`, `vehicle_update_exhaust_particles`, `vehicle_emit_body_collision_particles`, `vehicle_close_particles` (unlinks and releases it) | id 0 is never emitted: every emitter requires an id above 0; with no particle table the list holds one zeroed record |
+| `+0x04` | `base_velocity` | H | `car_load_particle_effects` (`emitter_param_0x0d`..`0x0f`, `structs/def_tables.md` §2a), `vehicle_set_particles` | the four emitters `vehicle_emit_body_collision_particles`, `vehicle_update_exhaust_particles`, `vehicle_update_motor_particles` and `vehicle_update_wheel_particles` | each emission sets `SetParam` 0x0d..0x0f to the emitting point's velocity plus it; the exhaust adds its exit velocity as well |
+| `+0x10` | `base_velocity_2` | H | `car_load_particle_effects` (`emitter_param_0x10`..`0x12`), `vehicle_set_particles` | the four emitters `vehicle_emit_body_collision_particles`, `vehicle_update_exhaust_particles`, `vehicle_update_motor_particles` and `vehicle_update_wheel_particles` | `SetParam` 0x10..0x12 = 0.1 x that velocity plus it |
+
+### 2t. `S_STRIP` evidence
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| `+0x00` | `frame` | H | `vehicle_init_parts_and_defaults` | `vehicle_update_strips` | placed, aimed and scaled along z each frame |
+| `+0x04` | `rest_length` | H | `vehicle_init_parts_and_defaults` (the frame box's maximum z - minimum z; 0 on kind 0) | `vehicle_update_strips` | scale z = the span / it |
+| `+0x08` | `wheel_index` | H | `vehicle_init_parts_and_defaults` (the axle digit after the prefix * 2, + 1 for an `R` strip) | `vehicle_update_strips`, `vehicle_apply_carinit_params` | - |
+| `+0x0a` | `kind` | H | `vehicle_init_parts_and_defaults` (0 `STRIPL` / `STRIPR`, `0x1` `STRIPM*`, `0x3` `STRIPF*`, `0x5` `STRIPB*`) | `vehicle_update_strips`, `vehicle_apply_carinit_params` | `0x1`: stretched every frame between wheel contact points (rest position minus radius plus compression along y), wheel `wheel_index` to `wheel_index` + 2 while `0x2` and `0x4` are clear; `0x2` / `0x4`: between the frame's own position and wheel `wheel_index`, aimed in opposite directions; kind 0 is not moved; a wheel with a kind-`0x1` strip gets wheel bit `0x200` |
+
+### 2u. `S_AXLE` evidence
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| `+0x00` | `frame` | H | `vehicle_init_axes`, `car_prepare_showroom_model` | `vehicle_update_axis`, `car_prepare_showroom_model` | - |
+| `+0x04` | `axle` | H | `vehicle_init_axes` (the digits after `AXIS_`, below `axle_count`), `car_prepare_showroom_model` | `vehicle_update_axis`, `car_prepare_showroom_model` | its wheels are `axle * 2` and `axle * 2 + 1` |
+| `+0x08` | `offset` | H | `vehicle_init_axes` (the `[x y z]` of the frame name, times 0.01; x negated for an `R` frame), `car_prepare_showroom_model` | `vehicle_update_axis`, `car_prepare_showroom_model` | added to the wheel positions the frame spans |
+| `+0x14` | `left` | H | `vehicle_init_axes` (1 on `L`, 0 on `R` and on `AXIS_<n>0`), `car_prepare_showroom_model` | `vehicle_update_axis` | a side record is stretched toward wheel `axle * 2` while it is set, else `axle * 2 + 1`; then 2 bytes of padding |
+| `+0x15` | `aims_wheels` | H | `vehicle_init_axes` (1 on every `AXIS_<n>0` record and on a side record that is the only one of its side on its axle), `car_prepare_showroom_model` | `vehicle_update_axis` | the record also aims the steered hub frame of its wheel, or of both wheels |
+
+### 2v. `S_EXHAUST` evidence
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| `+0x00` | `pos` | H | `vehicle_init` (the frame's position times the `BODY` frame's matrix) | `vehicle_update_exhaust_particles` | times `world_matrix`: where the smoke is emitted |
+| `+0x0c` | `dir` | H | `vehicle_init` (the frame's local z axis, normalised, times the `BODY` frame's matrix) | `vehicle_update_exhaust_particles` | turned into world space; the exit velocity is minus it times the exit speed (`+0x4e8`..`+0x4ec`) |
+
+### 2w. `S_COL_POM` evidence
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| `+0x00` | `name_skip` | H | `vehicle_init` (the root name's length plus one), `vehicle_collect_coll_spheres` (copies it) | `vehicle_cb_enum_coll_sphere`, `vehicle_collect_coll_spheres` | `strncmp("BODYCOL", name + name_skip, 7)` |
+| `+0x04` | `root_frame` | M | `vehicle_init` | - | the model root, stored next to the name offset; the walker leaves the slot unset |
+| `+0x08` | `list` | H | `vehicle_init` (`&body_coll_heads`), `vehicle_collect_coll_spheres` (a head, then the head's `+0x10` child vector) | `vehicle_cb_enum_coll_sphere` (appends `0x3c`-byte spheres), `vehicle_collect_coll_spheres` (walks `0x74`-byte heads) | one record type serves both passes |
+
+### 2x. `C_Vehicle_vtbl` evidence
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| `+0x00` | `open_sound` | H | `g_vehicle_vt` | `vehicle_sound_slot_init` | slot 0: `vehicle_open_sound` |
+
+### 2y. `S_vehicle_callbacks` evidence
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| `+0x00` | `collision` | H | `vehicle_ctor`; `vehicle_set_callback_collision` | - | installs `car_react_to_and_report_collision` |
+| `+0x04` | `collision_quiet` | H | `vehicle_ctor`; `vehicle_set_callback_collision_quiet` | - | installs `car_react_to_collision` |
+| `+0x08` | `collision_info` | H | `vehicle_ctor`; `vehicle_set_callback_collision_info` | - | installs `car_get_collision_info` |
+| `+0x0c` | `actor_filter` | H | `vehicle_ctor`; `vehicle_set_callback_actor_filter` | - | installs `car_collision_filter_actor` |
+| `+0x10` | `was_collision` | H | `vehicle_ctor`; `vehicle_set_callback_was_collision` | - | installs `car_on_collision_apply_damage` |
+| `+0x14` | `prepare_dropout` | H | `vehicle_ctor`; `vehicle_set_callback_prepare_dropout` | - | installs `car_prepare_body_part_dropout` |
+| `+0x18` | `prepare_wheel_dropout` | H | `vehicle_ctor`; `vehicle_set_callback_prepare_wheel_dropout` | - | installs `car_prepare_wheel_dropout` |
+| `+0x1c` | `break_glass` | H | `vehicle_ctor`; `vehicle_set_callback_break_glass` | - | installs `car_break_glass` |
+| `+0x20` | `init_hook` | M | `vehicle_ctor` | `vehicle_init` | no setter; `__fastcall`: the owning `C_car` in ECX, the element's frame in EDX (§10b) |
+| `+0x24` | `wake_up` | H | `vehicle_ctor`; `vehicle_set_callback_wake_up` | - | installs `car_wake_up` |
+| `+0x28` | `body_collision_filter` | H | `vehicle_ctor`; `vehicle_set_callback_body_collision_filter` | - | installs `car_on_body_surface_contact` |
+| `+0x2c` | `wheel_collision_filter` | H | `vehicle_ctor`; `vehicle_set_callback_wheel_collision_filter` | - | installs `car_collision_filter_wheel` |
+| `+0x30` | `deform_part` | H | `vehicle_ctor`; `vehicle_set_callback_deform_part` | - | installs `car_add_deform_scratch` |
+| `+0x34` | `repair` | H | `vehicle_ctor`; `vehicle_set_callback_repair` | - | installs `car_clear_damage_decals` |
+
+### 2z. `S_skid_slot`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | start_frame | H | `vehicle_game_init` | `vehicle_deactivate`, `vehicle_emit_wheel_skid_segment`, `vehicle_game_done`, `vehicle_game_init`, `vehicle_reset_from_frame` | placed at the start of the mark |
+| +0x04 | start_mark | H | `vehicle_game_init` | `vehicle_emit_wheel_skid_segment` | scaled to the tyre width |
+| +0x08 | body_frame | H | `vehicle_game_init` | `vehicle_deactivate`, `vehicle_emit_wheel_skid_segment`, `vehicle_game_done`, `vehicle_reset_from_frame` | shown once the mark is started |
+| +0x0c | body_mark | M | `vehicle_game_init` | `vehicle_emit_wheel_skid_segment` | the fourth frame |
+| +0x10 | active | H | `vehicle_game_init`, `vehicle_emit_wheel_skid_segment` | `vehicle_emit_wheel_skid_segment`, `vehicle_end_wheel_skid_segment` | the slot shows a mark |
+| +0x11 | started | H | `vehicle_game_init`, `vehicle_emit_wheel_skid_segment` | `vehicle_emit_wheel_skid_segment` | the first segment was placed |
+| +0x12 | body_shown | H | `vehicle_game_init`, `vehicle_emit_wheel_skid_segment` | `vehicle_emit_wheel_skid_segment` | body_frame is on |
+
+### 2aa. `U_vector_or_vector_i3d_frame_ptr`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | position | H | `vehicle_init_lights` (`S_vector::operator*`) | `vehicle_init_lights` | the lamp frame's transformed position |
+| +0x00 | frames | H | `vehicle_init_lights`, `vehicle_cb_enum_object_list` (through the pointer) | `vehicle_init_lights` | the count is compared with 2 |
+
+### 2ab. `S_vehicle_zone_save`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | part_tag | H | `vehicle_save_state` | `vehicle_load_state` | - |
+| +0x04 | flags | H | `vehicle_save_state` | `vehicle_load_state` | - |
+| +0x06 | health | H | `vehicle_save_state` | `vehicle_load_state` | - |
+| +0x0a | moved_lod0 | H | `vehicle_save_state` | `vehicle_save_state`, `vehicle_load_state` | counted, then the codes |
+| +0x0e | moved_lod1 | H | `vehicle_save_state` | `vehicle_save_state`, `vehicle_load_state` | - |
+
+### 2ac. `E_lamp_type` — the values of `S_LIGHT.type`
+
+A 2-byte enum. The names are this project's, after the lamp bit each type follows (§2a, §5).
+
+| Value | Name | Frame prefix | Lamp |
+|---|---|---|---|
+| 1 | `LAMP_INDICATOR_LEFT` | `LIGHTIN*` | left turn indicator |
+| 2 | `LAMP_INDICATOR_RIGHT` | `LIGHTIN*` | right turn indicator |
+| 3 | `LAMP_BRAKE_INDICATOR_LEFT` | `LIGHTBI*` | left brake lamp and indicator |
+| 4 | `LAMP_BRAKE_INDICATOR_RIGHT` | `LIGHTBI*` | right brake lamp and indicator |
+| 5 | `LAMP_LIGHT_BAR_1` | `LIGHTLI*` | light bar, lamp bit `0x10` |
+| 6 | `LAMP_LIGHT_BAR_2` | `LIGHTLI*` | light bar, lamp bit `0x20` |
+| 7 | `LAMP_HEADLIGHT` | `LIGHTRE*` | main headlight |
+| 8 | `LAMP_BRAKE` | `LIGHTBR*` | brake lamp |
+| 9 | `LAMP_REVERSE` | `LIGHTBA*` | reverse lamp |
 
 ## 3. Method family
 
@@ -943,9 +1851,9 @@ One load or store of one `this` field. The 13 callback setters are the bank of �
 |---|---|---|---|---|---|
 | 0x00425460 | `vehicle_get_seat_count` | - | - | - | `(end - begin) / 0x24` over the seat vector `+0xd1c`, 0 when empty; `entity_action_tick` 4, `program_process_command` 3 (§12) |
 | 0x004f5a70 | `vehicle_is_throttle_applied` | - | - | - | `+0x634 > 0.9 && +0x5bc > 0.0`; `pursuit_event_tick` |
-| 0x004f5ac0 | `vehicle_get_wheel_at` | - | - | - | indexes `+0xcb4`; `pursuit_event_tick` 2 |
+| 0x004f5ac0 | `vehicle_get_wheel_at` | - | - | - | returns `wheels[i]`, an `S_WHEEL *`; `pursuit_event_tick` 2 |
 | 0x00509bb0 | `vehicle_init` | `Init__9C_VehicleFP9I3D_frame` | 0x0022daf0 | CONFIRMED | builds the vehicle from the model: the `BODYCOL*`, `WINDOW*`, `BALLAST*` and `SEAT*` frames (§7, §9), the wheels and the size; calls the hook `+0x384` when it is set (§10b) |
-| 0x0050b6f0 | `vehicle_init_strip_and_smoke_emitters` | - | - | - | the PS2 build holds this inside `Init` (§12) |
+| 0x0050b6f0 | `vehicle_init_parts_and_defaults` | - | - | - | the PS2 build holds this inside `Init` (§12) |
 | 0x0050cc10 | `vehicle_init_axes` | `InitAxis__9C_VehicleFv` | 0x00231650 | CONFIRMED | - |
 | 0x0050d0c0 | `vehicle_init_lights` | `InitLights__9C_VehicleFv` | 0x00232000 | CONFIRMED | types every lamp frame (§5); calls `vehicle_create_light_projector` 6 times |
 | - | - | `InitSpecialLightProjectors__9C_VehicleFv` | 0x002331c0 | inlined | inlined into the tail of `vehicle_init_lights`: the same two frame enumerations (§12) |
@@ -1088,7 +1996,7 @@ No `C_Vehicle` receiver: the frame-enumeration callbacks the model walks call (f
 | PC VA | PC name | PS2 twin | PS2 VA | Status | Role |
 |---|---|---|---|---|---|
 | 0x0051ccf0 | `vehicle_cb_enum_objects` | `CbEnumObj__FP9I3D_frameUi` | 0x00246cb0 | CONFIRMED | appends one node per frame to a linked list (`+0x1d0` next) |
-| 0x0051cdc0 | `vehicle_cb_enum_first_object` | `CbEnumObj1__FP9I3D_frameUi` | 0x00246de0 | CONFIRMED | stores the first frame |
+| 0x0051cdc0 | `vehicle_cb_enum_one_object` | `CbEnumObj1__FP9I3D_frameUi` | 0x00246de0 | CONFIRMED | stores the frame of each call; with several matches the last one stays |
 | 0x0051cdd0 | `vehicle_cb_enum_object_list` | `CbEnumObj6__FP9I3D_frameUi` | 0x00246df0 | CONFIRMED | pushes each frame onto a vector |
 | 0x0051cf80 | `vehicle_cb_enum_body_colls` | `CbEnumBodyColl__FP9I3D_frameUi` | 0x00246f10 | CONFIRMED | builds the `+0x528` tree |
 | 0x0051d280 | `vehicle_body_coll_attach_to_parent` | `IsParent__FP14S_COLBODY_HEADP14S_COLBODY_HEAD` | 0x00246e40 | CONFIRMED | - |
@@ -1097,8 +2005,8 @@ No `C_Vehicle` receiver: the frame-enumeration callbacks the model walks call (f
 | 0x0051d9a0 | `vehicle_cb_enum_deform_zones` | `CbEnumDeform__FP9I3D_frameUi` | 0x00247670 | CONFIRMED | builds the deform-zone vector (§7) |
 | 0x0051dec0 | `vehicle_colbody_head_vector_destroy` | - | - | - | container helper of the head vector |
 | 0x0051df00 | `std_vector18_insert_at` | - | - | - | shared template |
-| 0x0051e100 | `vehicle_window_list_insert_at` | - | - | - | container helper of the window vector `+0xd2c` |
-| 0x0051e310 | `vehicle_window_list_size` | - | - | - | the same |
+| 0x0051e100 | `vehicle_door_list_insert_at` | - | - | - | container helper of the door vector `+0xd2c` |
+| 0x0051e310 | `vehicle_door_list_size` | - | - | - | the same |
 | 0x0051e340 | `vehicle_colbody_head_vector_insert_n` | - | - | - | container helper of the head vector |
 | 0x0051e6d0 | `std_vector20_insert_n` | - | - | - | shared template |
 | 0x0051e970 | `std_vector24_insert_n` | - | - | - | shared template; `vehicle_init` inserts the seats with it |
@@ -1176,7 +2084,7 @@ previous word `+0x1a0` had it, both phase bits are cleared. `LIGHTLI*` frames sh
 
 **The automatic bits.** `0x8` (indicators from the steering), `0x800` (brake lights from
 `+0x634 > 0`) and `0x8000` (reverse lights from `+0x5d8 < 0`) are set together by `car_game_init`,
-`human_intern_use_car` and `human_put_in_vehicle_at_seat`. `driver_tick` sets `0x800` on its own,
+`human_intern_use_car` and `human_put_in_car_at_seat`. `driver_tick` sets `0x800` on its own,
 and `driver_reset` clears `0x8` and `0x800` and sets `0x8000`.
 
 **The notify hook.** Every light setter that changes a lamp calls the wake-up slot `+0x388` when it
@@ -1232,103 +2140,16 @@ record when any wheel of the target carries it. The spike strip does not write i
 
 ## 7. The records the class owns
 
-| Record | Size | Offset | Field | Evidence |
-|---|---|---|---|---|
-| wheel (pointed to by `+0xcb4`) | `0x1d4` | `+0x04` | `I3D_frame *` | `vehicle_reset_from_frame` |
-| wheel | `0x1d4` | `+0x0c` | lateral offset of the hub: the line test starts at `+0x10` + (`+0x0c`, 0, 0) | `vehicle_get_wheel_cam_pos`, `vehicle_wheel_contact_solve` |
-| wheel | `0x1d4` | `+0x14` | the hub's top stop, local y | `vehicle_wheel_contact_solve` |
-| wheel | `0x1d4` | `+0x1c` | world hub position | `vehicle_reset_from_frame` |
-| wheel | `0x1d4` | `+0x88` | the spring rate | `vehicle_wheel_contact_solve` |
-| wheel | `0x1d4` | `+0x8c` | the spring's free length | `vehicle_wheel_contact_solve` |
-| wheel | `0x1d4` | `+0x90` | the load: `(+0x8c - +0x94) * +0x88 + rate * damping`; the wheel leaves the ground at a negative load | `vehicle_wheel_contact_solve` |
-| wheel | `0x1d4` | `+0x94` | the hub's distance below its top stop | `vehicle_wheel_contact_solve` |
-| wheel | `0x1d4` | `+0x98` / `+0x9c` | the damping while the spring compresses / extends | `vehicle_wheel_contact_solve` |
-| wheel | `0x1d4` | `+0xa8` | the tyre id; negative: no contact is taken | `vehicle_wheel_contact_solve` |
-| wheel | `0x1d4` | `+0xb4` | the struck material id (`g_vehicle_material_index_by_id`; material `+0x2d` = leaves skid marks); a change resets the bump distance `+0x1c8` and re-resolves `+0xb0` | `vehicle_wheel_contact_solve`, `vehicle_emit_wheel_skid_segment` |
-| wheel | `0x1d4` | `+0x10c` | radius | `vehicle_wheel_contact_solve` |
-| wheel | `0x1d4` | `+0x110` | the burst radius, 0.8 * radius, used while bit `0x80000000` is set | `vehicle_wheel_contact_solve` |
-| wheel | `0x1d4` | `+0x120` | flag word: the role bits, the runtime bits and `0x40000000` (§6) | §6 |
-| wheel | `0x1d4` | `+0x124` | the contact record; its flag `0x10000` ends the skid mark | `vehicle_wheel_contact_solve`, `vehicle_emit_wheel_skid_segment` |
-| wheel | `0x1d4` | `+0x12c` | skid-mark ring, `0x14`-byte slots: four objects `+0x00`..`+0x0c`, bytes `+0x10` active, `+0x11` started, `+0x12` the `+0x08` object shown | `vehicle_emit_wheel_skid_segment`, `vehicle_end_wheel_skid_segment` |
-| wheel | `0x1d4` | `+0x13c`..`+0x168` | the open skid segment: two edge points, its direction and its last point | `vehicle_emit_wheel_skid_segment` |
-| wheel | `0x1d4` | `+0x16c` | the ring cursor, wrapping at the ring length | `vehicle_end_wheel_skid_segment` |
-| wheel | `0x1d4` | `+0x188` | the damage wobble, zeroed on repair | `vehicle_init_damage`, `vehicle_update_visuals` |
-| wheel | `0x1d4` | `+0x18c` / `+0x190` | health and its repair value | `vehicle_deform`, `vehicle_init_damage` |
-| wheel | `0x1d4` | `+0x194` / `+0x198` / `+0x19c` | resistance percent, divisor, threshold; zero health fires bank slot `+0x37c` | `vehicle_deform` |
-| wheel | `0x1d4` | `+0x1c0` | the bump height, added to the radius | `vehicle_wheel_contact_solve` |
-| `S_SEAT` (`+0xd1c`) | `0x24` | `+0x00` | position, one per `SEAT*` frame | `vehicle_init`, `vehicle_set_seat_mass` |
-| `S_SEAT` | `0x24` | `+0x18` | occupant mass | `vehicle_set_seat_mass` |
-| `S_SEAT` | `0x24` | `+0x20` | the seat's door / window record (`+0xd2c` entry) | `vehicle_init`, `vehicle_open_door` |
-| door / window (`+0xd2c`) | `0x58` | `+0x00` | the door frame object | `vehicle_open_door` |
-| door / window | `0x58` | `+0x04`..`+0x10` | the closed rotation, a quaternion | `vehicle_animate_doors` |
-| door / window | `0x58` | `+0x14` | a float whose sign picks the hinge axis | `vehicle_animate_doors` |
-| door / window | `0x58` | `+0x20` | current door angle | `vehicle_open_door` |
-| door / window | `0x58` | `+0x24` | target door angle = fraction x `+0x28` | `vehicle_open_door` |
-| door / window | `0x58` | `+0x28` | maximum door angle | `vehicle_set_max_door_angle` |
-| door / window | `0x58` | `+0x2c` | opening speed | `vehicle_set_door_open_speed` |
-| door / window | `0x58` | `+0x30` | flags: `0x2` the door is moving, `0x4` / `0x8` axis variants; the door sound fires on opening from below 0.0001 and on reaching the closed target | `vehicle_open_door`, `vehicle_animate_doors` |
-| door / window | `0x58` | `+0x34` | the window frame | `vehicle_animate_windows` |
-| door / window | `0x58` | `+0x38`..`+0x40` | the window's closed position | `vehicle_animate_windows` |
-| door / window | `0x58` | `+0x44` / `+0x48` | its current x / y | `vehicle_animate_windows` |
-| door / window | `0x58` | `+0x4c` | its lowest y | `vehicle_animate_windows` |
-| door / window | `0x58` | `+0x50` | its speed | `vehicle_open_window`, `vehicle_animate_windows` |
-| door / window | `0x58` | `+0x54` | ushort deform-zone index: a broken zone stops the window and makes `vehicle_is_window_open` true | `vehicle_animate_windows`, `vehicle_is_window_open` |
-| door / window | `0x58` | `+0x56` / `+0x57` | moving byte, open byte (the frame is hidden once fully lowered) | `vehicle_open_window`, `vehicle_animate_windows`, `vehicle_is_window_open` |
-| `S_BALLAST` (`+0xd3c`) | `0x1c` | `+0x00` | position, one per `BALLAST*` frame | `vehicle_init` |
-| `S_BALLAST` | `0x1c` | `+0x18` | mass | `vehicle_set_seat_mass` |
-| lamp (`+0x17c`) | `0x20` | `+0x04` | the glow object: follows the lamp bit, the broken bit and `feature_flags` `0x80` | `vehicle_apply_light_state` |
-| lamp | `0x20` | `+0x08` / `+0x0c` | the two light objects (vtable `+0x0c` direction, `+0x24` on / off, `+0x2c` parent), handled only while the arm's override bit is set (§5) | `vehicle_apply_light_state`, `vehicle_add_projector_lights_to_sectors` |
-| lamp | `0x20` | `+0x10` | lamp type (§5); 1 / 2 = projector | `vehicle_set_projector_size` |
-| lamp | `0x20` | `+0x14` | flags: `0x1` broken (set by `vehicle_deform`, cleared on repair), `0x80000000` the lamp has a special projector, whose index is the ushort `+0x1c` | `vehicle_deform`, `vehicle_init_damage`, `vehicle_apply_light_state` |
-| lamp | `0x20` | `+0x18` | health, reset to `+0x14c` | `vehicle_init_damage` |
-| special projector (`+0x18c`) | `0x1c` | `+0x00` | `I3D_frame *` | `vehicle_switch_special_projector_texture` |
-| special projector | `0x1c` | `+0x04` / `+0x08` | the light and the object, released by the destructor | `vehicle_dtor` |
-| special projector | `0x1c` | `+0x0c` / `+0x10` / `+0x14` | three textures | `vehicle_dtor` |
-| special projector | `0x1c` | `+0x18` | state: bits `0x1` / `0x2` select texture `+0x14` / `+0x10` (`vehicle_init_damage` sets 3); byte bit `0x80` = in use this frame | `vehicle_switch_special_projector_texture`, `vehicle_init_damage`, `vehicle_apply_light_state` |
-| `S_COLBODY_HEAD` (`+0x528`) | `0x74` | `+0x00` | the sphere vector, `0x3c`-byte spheres, `add_track` at sphere `+0x1c` | `vehicle_clear_body_coll_add_track` |
-| `S_COLBODY_HEAD` | `0x74` | `+0x10` | the child-head vector, the recursion's argument | `vehicle_clear_body_coll_add_track`, `vehicle_body_coll_resolve` |
-| `S_COLBODY_HEAD` | `0x74` | `+0x24` | the centre, model space | `vehicle_body_coll_resolve` |
-| `S_COLBODY_HEAD` | `0x74` | `+0x30` | the centre's sweep over the step | `vehicle_body_coll_resolve` |
-| `S_COLBODY_HEAD` | `0x74` | `+0x3c` | `add_track`, three floats | `vehicle_clear_body_coll_add_track` |
-| `S_COLBODY_HEAD` | `0x74` | `+0x48` | the centre, world space | `vehicle_body_coll_resolve` |
-| `S_COLBODY_HEAD` | `0x74` | `+0x54` | the radius | `vehicle_body_coll_resolve` |
-| `S_COLBODY_HEAD` | `0x74` | `+0x58` / `+0x5c` | a byte selecting the moving-box test, and the box | `vehicle_body_coll_resolve` |
-| sphere (`S_COLBODY_HEAD +0x00`) | `0x3c` | `+0x04` / `+0x28` | the centre, model / world space | `vehicle_body_coll_resolve` |
-| sphere | `0x3c` | `+0x10` | the sweep over the step | `vehicle_body_coll_resolve` |
-| sphere | `0x3c` | `+0x34` | the radius | `vehicle_body_coll_resolve` |
-| sphere | `0x3c` | `+0x38` | ms since its last impact particle | `vehicle_body_coll_resolve` |
-| deform zone (`+0x294`) | `0x34` | `+0x00` / `+0x04` | the zone frame and its mesh | `vehicle_deform`, `vehicle_prepare_deform_zone` |
-| deform zone | `0x34` | `+0x08` | the cracked-glass material of a type-3 zone | `vehicle_prepare_deform_zone`, `vehicle_deform_glass` |
-| deform zone | `0x34` | `+0x0c` | type 1..9; `vehicle_prepare_deform_zone` moves the type-2 zones to the end | `vehicle_prepare_deform_zone`, `vehicle_deform` |
-| deform zone | `0x34` | `+0x0e` | flags: `0x1` broken (skipped by the impact and window code; set by `vehicle_deform_glass` at zero health), `0x2` hit since the last `vehicle_update_visuals` pass (health drops only while it is clear); `vehicle_init_deform` clears the word | `vehicle_get_part_name_tag`, `vehicle_deform`, `vehicle_deform_glass`, `vehicle_init_deform` |
-| deform zone | `0x34` | `+0x10` / `+0x14` | divisor and threshold (km/h times mass) | `vehicle_deform` |
-| deform zone | `0x34` | `+0x18` | the health scale and the repair value of `+0x20` | `vehicle_deform`, `vehicle_init_deform` |
-| deform zone | `0x34` | `+0x1c` | the glass crack threshold: below it the cracked material is swapped in | `vehicle_deform_glass` |
-| deform zone | `0x34` | `+0x20` | health; zero drops the zone through bank slot `+0x378` and zeroes the lamps on its frame | `vehicle_deform` |
-| deform zone | `0x34` | `+0x24` | resistance percent | `vehicle_deform` |
-| deform zone | `0x34` | `+0x28`..`+0x30` | the per-axis limit of a vertex's displacement from the pristine copy | `vehicle_deform` |
-| `S_dyn_coll_record` (`+0x2ac`, `+0x2f4`) | `0x48` | `+0x00` | type `0x40`, the transformed box | `vehicle_game_init` |
-| `S_dyn_coll_record` | `0x48` | `+0x04` | the root frame | `vehicle_game_init` |
-| `S_dyn_coll_record` | `0x48` | `+0x08` | the query-exclusion mask: `0x201` (`+0x2ac`, the `+0x1f38` records), `0x202` (`+0x2f4`) | `vehicle_game_init` |
-| `S_dyn_coll_record` | `0x48` | `+0x0c` | the grid-bucket back-link, set by `collision_dyn_insert` | `vehicle_game_init` (0) |
-| `S_dyn_coll_record` | `0x48` | `+0x10` | the centre: the root world position `+0x39c` | `vehicle_game_init`, `vehicle_reset`, `vehicle_reset_from_frame`, `vehicle_update_visuals` |
-| `S_dyn_coll_record` | `0x48` | `+0x1c` | the bounding radius | `vehicle_game_init` |
-| `S_dyn_coll_record` | `0x48` | `+0x24` / `+0x30` | the box: the `CENTRE` box +/- 0.1, its minimum y lowered by 0.5 in `+0x2f4` | `vehicle_game_init` |
-| `S_dyn_coll_record` | `0x48` | `+0x3c` / `+0x40` | `&+0xd64` / `&+0xda4` | `vehicle_game_init` |
-| `S_dyn_coll_record` | `0x48` | `+0x44` | the owner, `+0xcf0` | `vehicle_game_init` |
-| `S_engine_sound_bank` (`+0x768`, `+0x810`, `+0xa5c`, `+0xb04`) | `0xa8` | `+0x00` / `+0x14` | `pitch_min[5]` / `pitch_max[5]`: the pitch at the lowest / highest audible revs | `vehicle_apply_carinit_params`, `vehicle_update_engine_pitch` |
-| `S_engine_sound_bank` | `0xa8` | `+0x28` / `+0x3c` | `revs_min[5]` / `revs_max[5]`: the audible band, percent of idle..max revs | `vehicle_apply_carinit_params`, `vehicle_update_engine_pitch` |
-| `S_engine_sound_bank` | `0xa8` | `+0x50` / `+0x64` | `revs_fade_in_end[5]` / `revs_fade_out_start[5]` | `vehicle_apply_carinit_params`, `vehicle_update_engine_pitch` |
-| `S_engine_sound_bank` | `0xa8` | `+0x78` / `+0x8c` | `volume_load[5]` / `volume_coast[5]`: the `p6` / `p7` volumes, 0..1 | `vehicle_apply_carinit_params`, `vehicle_update_engine_pitch` |
-| `S_engine_sound_bank` | `0xa8` | `+0xa0` | `uint8_t mute_in_neutral[5]`, then 3 bytes of padding | `vehicle_apply_carinit_params`, `vehicle_update_engine_pitch` |
-| `S_engine_sound_bank_nomute` (`+0x8b8`, `+0xbac`) | `0xa0` | `+0x00`..`+0x8c` | the same eight arrays, no mute bytes | `vehicle_apply_carinit_params`, `vehicle_update_engine_pitch` |
+Each record has its typedef in §1a–§1s and its evidence in §2d–§2v: the wheel (`S_WHEEL`), the seat, door and ballast records, the lamp and special projector, the two body-collision records, the deform zone, the two engine-bank layouts, the strip, axle and exhaust records, and the elements of the three file-scope lists of §8a (the tyre with its surface records and their file form, the vehicle material and the particle emitter).
 
-`S_SEAT`, `S_BALLAST` and `S_COLBODY_HEAD` are the developers' record names (§12). The deform zones
-are one per model frame tagged `[DEFORM BODY]` .. `[DEFORM ROOF]` (types 1..9, `structs/car.md`
+**The dynamic-collision records** `+0x2ac`, `+0x2f4` and the `+0x1f38` elements are `tDynamicCollObject` (`structs/collision_records.md` §1e). `vehicle_game_init` fills them: type `0x40` (a transformed box), the root frame, mask `0x201` for `+0x2ac` and the `+0x1f38` records and `0x202` for `+0x2f4`, the centre `+0x39c`, the `CENTRE` box +/- 0.1 (its minimum y lowered by 0.5 in `+0x2f4`), `&world_matrix` / `&world_matrix_inv` and the owner `owner_car`. `vehicle_reset`, `vehicle_reset_from_frame`, `vehicle_update_visuals` and `vehicle_set_special_dynamic_colls` keep the centres on `+0x39c`.
+
+The deform zones are one per model frame tagged `[DEFORM BODY]` .. `[DEFORM ROOF]` (types 1..9, `structs/car.md`
 §4c); `vehicle_cb_enum_deform_zones` builds them from `vehicle_init`'s frame walk and
 `vehicle_prepare_deform_zone` clones each mesh into the pristine copy `+0x284`, from which
 `vehicle_init_deform` restores them. The `add_track` vectors are written only as zero: none of the
-functions that hold a head or a sphere pointer stores to them or passes their address on.
+functions that hold a head or a sphere pointer stores another value or passes their address on;
+`vehicle_colbody_head_copy` and `vehicle_colbody_head_vector_insert_n` copy them with the record.
 
 ## 8. The translation units
 
@@ -1344,8 +2165,8 @@ method has to say which of the four it searched.
 | `0x005373b0`..`0x0053c280` | `C_Vehicle_sounds.cpp` | 26 | 20 176 | 31 320 | 0.64 |
 
 The 206 starts are all named. Three foreign functions sit inside, emitted into whichever object first
-used them: `i3d_frame_get_local_direction_normalized` and `i3d_frame_get_parent_ptr` in the effects
-unit, `string_ensure_buffer` at the tail of the sounds unit. The next unit, `C_wagon.cpp`
+used them: `i3d_frame_get_local_forward_normalized` and `i3d_frame_get_parent_ptr` in the effects
+unit, `i3d_sound_data_get_file_name` at the tail of the sounds unit. The next unit, `C_wagon.cpp`
 (`structs/wagon.md`), opens at `crt_static_init_guard_0053c280`; PC and PS2 link order agree across
 `C_turnout.cpp`, the four `C_Vehicle*.cpp` and `C_wagon.cpp`.
 
@@ -1356,9 +2177,9 @@ unit, `string_ensure_buffer` at the tail of the sounds unit. The next unit, `C_w
 
 | Guard bit | Begin pointer | What | Element |
 |---|---|---|---|
-| `0x01` | `g_vehicle_tyre_list_begin` | the tyre list | `S_TYRE`, stride `0x28` |
-| `0x02` | `g_vehicle_materials_begin` | the material list | `S_VEH_MATERIAL`, stride `0x30` |
-| `0x04` | `g_vehicle_particles_begin` | the particle list | `S_VEH_PARTICLE`, stride `0x1c` |
+| `0x01` | `g_vehicle_tyre_list_begin` | the tyre list | `S_TYRE` (§1l), stride `0x28` |
+| `0x02` | `g_vehicle_materials_begin` | the material list | `S_VEH_MATERIAL` (§1o), stride `0x30` |
+| `0x04` | `g_vehicle_particles_begin` | the particle list | `S_VEH_PARTICLE` (§1p), stride `0x1c` |
 | `0x08` | `g_vehicle_projector_light_sectors_begin` | the sectors the projector lights are registered with | `I3D_sector *` |
 | `0x10` | `g_vehicle_sound_sectors_begin` | the sectors the sounds are registered with | `I3D_sector *` |
 
@@ -1538,7 +2359,13 @@ state 0. Eleven class functions call the slot when it is non-null: the light set
 (`vehicle_set_headlights`, `_left_indicator`, `_right_indicator`, `_emergency_lights`,
 `_light_script_override`), the motion setters `vehicle_set_velocity`, `vehicle_set_angular_velocity`,
 `vehicle_apply_external_force`, `vehicle_apply_external_impulse` and `vehicle_settle`, and
-`vehicle_open_door`; `car_unpack_light_state` does the same. They are consumers of the slot: changing
+`vehicle_open_door`. Seventeen functions outside the class call it inline the same way:
+`car_deactivate`, `car_explosion`, `car_game_init`, `car_unpack_light_state`, `car_update`,
+`driver_do_lights`, `human_intern_use_car`, `human_put_in_car_at_seat`, `opponent_game_init`,
+`police_manager_deploy_vehicle_from_pool`, `pursuit_event_save_game_load`,
+`traffic_car_activate_elements`, `traffic_car_change_state`, `traffic_car_deactivate_element`,
+`traffic_car_game_init`, `traffic_car_spawn_mafia_pursuit_car` and
+`traffic_car_take_over_cruising_car`. They are consumers of the slot: changing
 a lamp, a door or the motion of a car that is asleep (act state 1) wakes it, and on an awake car the
 slot is NULL. `car_wake_up`'s whole body is `actor_set_act_state(0)`.
 
@@ -1546,7 +2373,8 @@ slot is NULL. `car_wake_up`'s whole body is `actor_set_act_state(0)`.
 
 `vehicle_ctor` zeroes it and `vehicle_init` calls it when it is non-null, once per element of a list
 it is building. No setter exists and no instruction writes any other value, so in the shipped game the
-call never happens.
+call never happens. The call (`0x0050adfb`) passes `owner_car` (`+0xcf0`) in ECX and the frame of the list
+element in EDX, with no stack argument: the slot type is the `__fastcall` `C_Vehicle_cb_init_hook`.
 
 ## 11. `C_car` is a different class
 
@@ -1609,8 +2437,23 @@ measured: the PS2 method reads its offset where its PC twin reads the PC one.
 
 **Record names.** The PS2 symbols name the point-mass records `C_Vehicle::S_SEAT` and
 `C_Vehicle::S_BALLAST` (`gif::vector` helpers, PS2-only table) and a third, `C_Vehicle::S_DOOR`, with
-its own vector; the PC holds its door data in the `0x58`-byte records of `+0xd2c` that each seat
-points at (§7). Which PC vector corresponds to `S_DOOR` is Open item 8.
+its own vector; the PC door records of `+0xd2c` carry that name (§1c), and their layout against
+the PS2 record is Open item 8. `S_LIGHT`, `S_LPROJECTOR`, `S_COLBODY_HEAD` and `S_DEFORM_ZONE` are
+PS2 names too. The PS2 lamp copy moves `0x34` bytes per `S_LIGHT` against the PC's `0x20`, a
+different layout; `S_LPROJECTOR` has the PC layout field for field; the PS2 `S_DEFORM_ZONE` is
+`0x3c` bytes with its fields reordered, and the PS2 keeps a separate `S_DEFORM_ZONE_ORIG` where the
+PC keeps a second `S_DEFORM_ZONE` vector.
+
+`S_COL_POM` is the parameter type of `EnumColSphere__FP9S_COL_POM`, the PS2 twin of
+`vehicle_collect_coll_spheres`.
+
+`S_TYRE`, `S_VEH_MATERIAL`, `S_VEH_PARTICLE`, `S_STRIP`, `S_AXLE` and `S_EXHAUST` are the PS2 element
+types of the matching containers (`SetTyres`, `SetVehicleMaterials`, `AddParticle`, the
+`vector<S_STRIP>` and `vector<S_AXLE>` templates and `gif::vector<S_EXHAUST,8>`); on the PS2 too one
+`S_AXLE` type serves both axle vectors. The PS2 calls the tyre surface record `S_SRFC` and its file
+form `S_TSRFC` (`ConvertTyres__5C_carFP7S_TSRFCP6S_SRFC`); this document calls them `S_TYRE_SURFACE`
+and `S_TYRE_SURFACE_FILE`. The PS2 `SetTyres` and `SetVehicleMaterials` step through their lists at
+the PC strides `0x28` and `0x30`.
 
 **`DoLights` fixes the PC lamp bits.** The PS2 method at `0x00250e90` reads the flag word `+0x578`
 with the PC's bit numbers:
@@ -1721,7 +2564,7 @@ PS2 also has.
   bool into the `+0x1f26` read, and its parameter is the inverse of the PS2 `on`.
 * `CloseParticles` + N x `AddParticle` are fused into `vehicle_set_particles`, which is why that twin
   is STRUCTURAL.
-* The PS2 inlined `vehicle_init_strip_and_smoke_emitters` into `Init`:
+* The PS2 inlined `vehicle_init_parts_and_defaults` into `Init`:
   `6976 + 5408 = 12 384` against `Init`'s 13 560 = 0.91.
 * `CreateLightProjector`'s PS2 symbol is an 8-byte stub against 1456 B of PC code, so its twin is
   STRUCTURAL.
@@ -1786,17 +2629,31 @@ slot `0x14` against `0x0c`.
 5. **Undecoded bits:** `gearbox_state` bit `0x8`, set during the launch when the speed falls below
    `+0x61c`, has no decoded reader. Bit `0x2000` of `feature_flags`, which the ctor leaves clear, is
    not traced.
-6. **External users.** Code outside the class reaches these fields as `car + N + 0x70` and through a
-   `C_Vehicle *`; §2 lists the external accesses read for this document. The rest, among them
-   `driver_set_car` (size and pivot), `entity_action_tick` and `pursuit_event_tick` (speed, velocity,
-   wheels), are not read.
+6. **Accesses the typed code does not resolve.** §2 names every function whose typed decompilation
+   accesses a field. Not named: accesses through a local typed as another class (a frame or model
+   local typed `C_car` in `car_explosion`, `car_extended_scan_frame_tags`,
+   `car_prepare_showroom_model` and `loadsave_freeride_setup_scene`; a merged local in `human_ai`;
+   the railway arm of `ai_follow_manager_get_car_seat_for_follower`; the kind test of
+   `police_manager_npc_list_tick`), and accesses through an untyped pointer or an accessor, among
+   them `driver_set_car` (size and pivot), `entity_action_tick` and `pursuit_event_tick` (speed,
+   velocity, wheels), which are not read.
 7. **`traffic_car_adopt_car_with_new_driver`'s sub-step**: its argument to `vehicle_set_cut_time` is not
    rendered by the decompiler and is not read from the disassembly.
-8. **`S_DOOR`.** The PS2 `C_Vehicle` has a third record vector of `S_DOOR`; whether the PC door /
-   window vector `+0xd2c` is its counterpart is not diffed.
-9. **The collision masks.** What the record masks `0x201` / `0x202` (§7 `S_dyn_coll_record`) and
+8. **`S_DOOR`.** The PC door / window records of `+0xd2c` carry the PS2 name; their layout against
+   the PS2 `S_DOOR` is not diffed.
+9. **The collision masks.** What the record masks `0x201` / `0x202` (§7) and
    the test masks `0xf02` / 2 (`+0x11c`, `+0x124`) select is not in `structs/collision.md`.
 10. **`build_flags` and `vehicle_deform`'s flags from outside.** What `car_explosion` (3),
     `traffic_car_game_init` (1) and `police_manager_apply_state` (3) mean by the bits they store in
     `+0xcec`, and the flag arguments (bits `0x1`, `0x2`) of `vehicle_deform`'s callers, are not read
     beyond the store.
+11. **`S_BALLAST.mass`** is read by `vehicle_set_seat_mass`, and the only store located is the
+    zero fill of `vehicle_init`; the scope was the functions that hold the ballast vector.
+12. **The `unk_` runs of `S_WHEEL`** (`+0x028`, `+0x064`, `+0x114`, `+0x11c`, `+0x138`, `+0x174`,
+    `+0x1a0`, `+0x1b8`, `+0x1c4`, `+0x1cc`) are not decoded; several are accessed (§2d), and the
+    skid-segment order inside `skid_segment` is not split.
+13. **The emitter parameters.** What `SetParam` indices `0x0d`..`0x12` mean inside the engine is
+    not decoded; `S_VEH_PARTICLE` names its two vectors by the velocity the emitters add to them (§2s).
+14. **Fields with no reader among the tyre users:** `S_TYRE.name`, `S_TYRE_SURFACE.spin_speed_range`
+    and `burst_spin_speed_range` (`vehicle_move` takes the wheel's `own_spin_speed_range` instead),
+    and `S_TYRE_SURFACE_FILE.unread_48`.

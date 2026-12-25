@@ -1,11 +1,11 @@
 # `C_game` — the game-world manager singleton
 
-**Created** 2026-07-18 18:46 +0200 · **Modified** 2026-11-15 18:46 +0100
+**Created** 2026-07-18 18:46 +0200 · **Modified** 2026-12-25 17:48 +0100
 
 The world-manager singleton that owns sound, the breakage and particle effects, the actor lists (active /
 inactive / temporary / invisible / dying / death queue), fake shadows, save/load, the scene lifecycle and
 the per-frame tick of all of the above. The object is `*(int *)(g_act_mission + 0x24)`, reached in code
-through `act_mission_get_game` or inline; any function taking that pointer as its `this` (ECX) is a
+through `mission_get_game` or inline; any function taking that pointer as its `this` (ECX) is a
 `C_game` method. It is heap-allocated by `mission_init` and owned by `C_mission`.
 
 | | |
@@ -28,74 +28,74 @@ Only the class's own band; the embedded classes are pointers to their own docume
 
 ```c
 typedef struct C_game {                    // 0x3698 bytes; heap, owned by C_mission
-    /* +0x00 */ std_vector frame_placements;         // [H] S_frame_placement elements (§1a)
-    /* +0x10 */ std_vector broken_models;            // [H] I3D_frame * scene models broken into crash pieces
-    /* +0x20 */ std_vector created_frames;           // [H] I3D_frame * script-created frames
-    /* +0x30 */ std_vector box_saved_info;           // [H] S_box_placement_temp elements (§1b)
-    /* +0x40 */ u8 running;                          // [H] set for the whole of a scene: the run guard
+    /* +0x00 */ std::vector<S_frame_placement> frame_placements;         // [H] S_frame_placement elements (§1a)
+    /* +0x10 */ std::vector<I3D_frame *> broken_models;            // [H] I3D_frame * scene models broken into crash pieces
+    /* +0x20 */ std::vector<I3D_frame *> created_frames;           // [H] I3D_frame * script-created frames
+    /* +0x30 */ std::vector<S_box_placement_temp> box_saved_info;           // [H] S_box_placement_temp elements (§1b)
+    /* +0x40 */ uint8_t running;                     // [H] set for the whole of a scene: the run guard
     /* +0x44 */ C_mission *mission;                  // [H] back-pointer to the owner; no reader (class census)
-    /* +0x48 */ int mission_end_action;              // [H] 1, 2 or 3, from the game-over menu
+    /* +0x48 */ int32_t mission_end_action;          // [H] 1, 2 or 3, from the game-over menu
     /* +0x4c */ G_Camera camera;                     // [H] embedded (§6)
-    /* +0xe4 */ C_actor *player;                     // [H] the player's actor
+    /* +0xe4 */ C_player *player;                    // [H] the player's actor
     /* +0xe8 */ C_actor *camera_human;               // [H] the human the camera follows; no reader (class census)
-    /* +0xec */ std_vector active_actors;            // [H] C_actor *: every actor in act state 0
-    /* +0xfc */ std_vector inactive_actors;          // [H] C_actor *: every actor in act state 1
-    /* +0x10c */ u8 act_state_dirty;                 // [H] the two lists need re-sorting
-    /* +0x110 */ std_vector dying_humans;            // [H] C_human * running their death animation
-    /* +0x120 */ std_vector temp_actors;             // [H] C_actor *: the master temporary-actor vector
-    /* +0x130 */ std_vector temp_retire_queue;       // [H] C_actor *: temporaries awaiting removal
-    /* +0x140 */ std_vector carried_actors;          // [H] C_actor *: the player and car of `change_mission`
-    /* +0x150 */ std_vector lightness_records;       // [H] the ambient-lightness records
-    /* +0x160 */ int lightness_cursor;               // [H] round-robin cursor over the records
-    /* +0x164 */ u8 actor_lightness_on;              // [H] enables the lightness pass
-    /* +0x168 */ std_vector light_cache;             // [H] I3D_light * of the scene
-    /* +0x178 */ int light_cache_countdown;          // [H] re-test countdown, reloaded with `0x7e7`
-    /* +0x17c */ std_vector invisible_actors;        // [H] S_invisible_actor elements (§1c)
-    /* +0x18c */ int traffic_pick_timer;             // [H] traffic-generator pick timer, ms
-    /* +0x190 */ int traffic_pick_period;            // [H] its period: 200 from the ctor, 6000 from `game_init`
-    /* +0x194 */ int signal_elapsed_ms;              // [H] traffic-light clock
-    /* +0x198 */ int signal_period_ms;               // [H] phase period: 200 from the ctor, 3000 from `game_init`
-    /* +0x19c */ int signal_phase_a;                 // [H] phase of one crossing axis, 0..9
-    /* +0x1a0 */ int signal_phase_b;                 // [H] phase of the other axis, 0..9
-    /* +0x1a4 */ std_vector signals;                 // [H] S_semaphore elements (§1d)
-    /* +0x1b4 */ std_vector road_blocks;             // [H] S_RoadBlock elements (§1e)
-    /* +0x1c4 */ std_vector telephones;              // [H] S_Telephone elements (§1f)
-    /* +0x1d4 */ std_vector shoots;                  // [H] S_shoot: the in-flight bullets (§1g)
-    /* +0x1e4 */ std_vector signal_model_ids;        // [H] u16 ids of the `dopravni1B..8B.I3D` models
-    /* +0x1f4 */ std_vector taxi_points;             // [H] I3D_frame * of the `taxi_point` scene objects
+    /* +0xec */ std::vector<C_actor *> active_actors;            // [H] C_actor *: every actor in act state 0
+    /* +0xfc */ std::vector<C_actor *> inactive_actors;          // [H] C_actor *: every actor in act state 1
+    /* +0x10c */ uint8_t act_state_dirty;            // [H] the two lists need re-sorting
+    /* +0x110 */ std::vector<C_human *> dying_humans;            // [H] C_human * running their death animation
+    /* +0x120 */ std::vector<C_actor *> temp_actors; // [H] C_actor *: the master temporary-actor vector
+    /* +0x130 */ std::vector<C_actor *> temp_retire_queue;       // [H] C_actor *: temporaries awaiting removal
+    /* +0x140 */ std::vector<C_actor *> carried_actors;          // [H] C_actor *: the player and car of `change_mission`
+    /* +0x150 */ std::vector<S_lightness_record *> lightness_records; // [H] the ambient-lightness records
+    /* +0x160 */ int32_t lightness_cursor;           // [H] round-robin cursor over the records
+    /* +0x164 */ uint8_t actor_lightness_on;         // [H] enables the lightness pass
+    /* +0x168 */ std::vector<I3D_light *> light_cache;             // [H] I3D_light * of the scene
+    /* +0x178 */ int32_t light_cache_countdown;      // [H] re-test countdown, reloaded with `0x7e7`
+    /* +0x17c */ std::vector<S_invisible_actor> invisible_actors;        // [H] S_invisible_actor elements (§1c)
+    /* +0x18c */ int32_t traffic_pick_timer;         // [H] traffic-generator pick timer, ms
+    /* +0x190 */ int32_t traffic_pick_period;        // [H] its period: 200 from the ctor, 6000 from `game_init`
+    /* +0x194 */ int32_t signal_elapsed_ms;          // [H] traffic-light clock
+    /* +0x198 */ int32_t signal_period_ms;           // [H] phase period: 200 from the ctor, 3000 from `game_init`
+    /* +0x19c */ int32_t signal_phase_a;             // [H] phase of one crossing axis, 0..9
+    /* +0x1a0 */ int32_t signal_phase_b;             // [H] phase of the other axis, 0..9
+    /* +0x1a4 */ std::vector<S_semaphore> signals;   // [H] S_semaphore elements (§1d)
+    /* +0x1b4 */ std::vector<S_RoadBlock> road_blocks;             // [H] S_RoadBlock elements (§1e)
+    /* +0x1c4 */ std::vector<S_Telephone> telephones;              // [H] S_Telephone elements (§1f)
+    /* +0x1d4 */ std::vector<S_shoot> shoots;        // [H] S_shoot: the in-flight bullets (§1g)
+    /* +0x1e4 */ std::vector<uint16_t> road_sign_model_ids;     // [H] u16 ids of the `dopravni1B..8B.I3D` models
+    /* +0x1f4 */ std::vector<I3D_frame *> taxi_points;             // [H] I3D_frame * of the `taxi_point` scene objects
     /* +0x204 */ C_actor *taxi_passenger;            // [H] the current taxi-passenger candidate
     /* +0x208 */ C_Break_plain_glass glass;          // [H] embedded (§6)
     /* +0x240 */ C_Debris debris;                    // [H] embedded (§6)
     /* +0x26c */ C_compass compass;                  // [H] embedded (§6)
-    /* +0x280 */ std_vector shadow_meshes;           // [H] S_shadow_temp source meshes
-    /* +0x290 */ std_vector shadow_items_a;          // [H] S_shadow_item casters, `E_shadow_type` 0
-    /* +0x2a0 */ std_vector shadow_items_b;          // [H] S_shadow_item casters, other types
-    /* +0x2b0 */ int shadow_lod_timer;               // [H] fake-shadow LOD timer
-    /* +0x2b4 */ int shadow_lod_period;              // [H] its period: 200 from the ctor, 823 from `game_init`
-    /* +0x2b8 */ u8 shadow_lod_toggle;               // [H] which caster vector this pass walks
+    /* +0x280 */ std::vector<S_shadow_temp> shadow_meshes;           // [H] S_shadow_temp source meshes
+    /* +0x290 */ std::vector<S_shadow_item> shadow_items_a;          // [H] S_shadow_item casters, `E_shadow_type` 0
+    /* +0x2a0 */ std::vector<S_shadow_item> shadow_items_b;          // [H] S_shadow_item casters, other types
+    /* +0x2b0 */ int32_t shadow_lod_timer;           // [H] fake-shadow LOD timer
+    /* +0x2b4 */ int32_t shadow_lod_period;          // [H] its period: 200 from the ctor, 823 from `game_init`
+    /* +0x2b8 */ uint8_t shadow_lod_toggle;          // [H] which caster vector this pass walks
     /* +0x2bc */ C_rmorf rmorf;                      // [H] embedded (§6)
-    /* +0x2c4 */ std_vector level_effects;           // [H] S_hydrant: the live level-effect registry (§1h)
-    /* +0x2d4 */ std_vector paused_sounds;           // [H] S_paused_sound elements (§1w)
-    /* +0x2e4 */ std_vector paused_media;            // [H] media ids that were playing
-    /* +0x2f4 */ std_vector sounds;                  // [H] S_sound_play: the active 3-D sounds (§1i)
-    /* +0x304 */ int sound_walk_timer;               // [H] sound-list walk timer
-    /* +0x308 */ int sound_walk_period;              // [H] its period: 200 from the ctor, 813 from `game_init`
-    /* +0x30c */ int sound_handle_next;              // [H] the next play handle
-    /* +0x310 */ int sounds_fading;                  // [H] records still fading
-    /* +0x314 */ std_vector fires;                   // [H] C_fire * registered by `game_new_fire`
+    /* +0x2c4 */ std::vector<S_hydrant> level_effects;           // [H] S_hydrant: the live level-effect registry (§1h)
+    /* +0x2d4 */ std::vector<S_paused_sound> paused_sounds;           // [H] S_paused_sound elements (§1w)
+    /* +0x2e4 */ std::vector<undefined> paused_media;            // [H] media ids that were playing
+    /* +0x2f4 */ std::vector<S_sound_play> sounds;   // [H] S_sound_play: the active 3-D sounds (§1i)
+    /* +0x304 */ int32_t sound_walk_timer;           // [H] sound-list walk timer
+    /* +0x308 */ int32_t sound_walk_period;          // [H] its period: 200 from the ctor, 813 from `game_init`
+    /* +0x30c */ int32_t sound_handle_next;          // [H] the next play handle
+    /* +0x310 */ int32_t sounds_fading;              // [H] records still fading
+    /* +0x314 */ std::vector<C_fire *> fires;        // [H] C_fire * registered by `game_new_fire`
     /* +0x324 */ C_smoke_trail *smoke_trails[32];    // [H] the smoke-trail actor ring
-    /* +0x3a4 */ int smoke_trail_cursor;             // [H] its ring cursor
+    /* +0x3a4 */ int32_t smoke_trail_cursor;         // [H] its ring cursor
     /* +0x3a8 */ C_cartridge *cartridges_a[100];     // [H] casings, model `2nabojnice.i3d`
-    /* +0x538 */ int cartridge_a_cursor;             // [H] its ring cursor
+    /* +0x538 */ int32_t cartridge_a_cursor;         // [H] its ring cursor
     /* +0x53c */ C_cartridge *cartridges_b[30];      // [H] casings, model `2nabojniceb.i3d`
-    /* +0x5b4 */ int cartridge_b_cursor;             // [H] its ring cursor
+    /* +0x5b4 */ int32_t cartridge_b_cursor;         // [H] its ring cursor
     /* +0x5b8 */ I3D_frame *bullet_holes[100];       // [H] the bullet-hole frames, named `dUra_fiRe`
-    /* +0x748 */ int bullet_hole_cursor;             // [H] its ring cursor
-    /* +0x74c */ std_vector bullet_hole_materials;   // [H] I3D_material *: one per hole class
+    /* +0x748 */ int32_t bullet_hole_cursor;         // [H] its ring cursor
+    /* +0x74c */ std::vector<I3D_object *> bullet_hole_templates;     // [H] one OBJ_ hole template per hole model
     /* +0x75c */ S_decal_projector projectors[100];  // [H] the decal projector pool (§1j)
-    /* +0x29bc */ I3D_material *decal_materials[10]; // [H] the decal textures
-    /* +0x29e4 */ int decal_cursor;                  // [H] the decal ring cursor
-    /* +0x29e8 */ int decals_growing;                // [H] decals still growing in
+    /* +0x29bc */ I3D_material *decal_materials[10];  // [H] the decal textures
+    /* +0x29e4 */ int32_t decal_cursor;              // [H] the decal ring cursor
+    /* +0x29e8 */ int32_t decals_growing;            // [H] decals still growing in
     /* +0x29ec */ C_using_object using_object;       // [H] embedded (§6)
     /* +0x2a0c */ float player_speed;                // [H] the player's speed, units per second
     /* +0x2a10 */ S_vector player_prev_pos;          // [H] the player frame's position last tick
@@ -103,84 +103,84 @@ typedef struct C_game {                    // 0x3698 bytes; heap, owned by C_mis
     /* +0x2a20 */ I3D_sound *impact_sounds[10];      // [H] pool of positional impact sounds
     /* +0x2a48 */ S_shoot_light shoot_lights[10];    // [H] the shoot-light pool (§1k)
     /* +0x2ac0 */ S_flyby_sound flyby_sounds[3];     // [H] bullet fly-by sounds (§1l)
-    /* +0x2ad8 */ u8 player_in_death_volume;         // [H] the player touched a death-collision volume
-    /* +0x2ad9 */ u8 clear_differences_request;      // [H] one-shot: drop the difference data
-    /* +0x2adc */ std_vector diff_added_frames;      // [H] I3D_frame *: the frames a difference file added
-    /* +0x2aec */ std_vector diff_added_actors;      // [H] C_actor *: the actors a difference file added
-    /* +0x2afc */ std_vector global_programs;        // [H] the global script programs
-    /* +0x2b0c */ int frame_time_ms;                 // [H] the frame timestamp, ms: the global game clock
-    /* +0x2b10 */ int tick_stamp;                    // [H] tick counter stored in the save
+    /* +0x2ad8 */ uint8_t player_in_death_volume;    // [H] the player touched a death-collision volume
+    /* +0x2ad9 */ uint8_t clear_differences_request; // [H] one-shot: drop the difference data
+    /* +0x2adc */ std::vector<I3D_frame *> diff_added_frames;      // [H] I3D_frame *: the frames a difference file added
+    /* +0x2aec */ std::vector<C_actor *> diff_added_actors;      // [H] C_actor *: the actors a difference file added
+    /* +0x2afc */ std::vector<C_program *> global_programs;      // [H] the global script programs
+    /* +0x2b0c */ int32_t frame_time_ms;             // [H] the frame timestamp, ms: the global game clock
+    /* +0x2b10 */ int32_t tick_stamp;                // [H] tick counter stored in the save
     /* +0x2b14 */ u32 frame_counter;                 // [H] frames since `game_init`
-    /* +0x2b18 */ pursuit_event pursuit_events;       // [H] embedded (§6)
+    /* +0x2b18 */ C_pursuit_event pursuit_events;     // [H] embedded (§6)
     /* +0x2b3c */ soundArena sound_arena;            // [H] embedded (§6)
-    /* +0x2d44 */ u8 night_mission;                  // [H] 0 = day, 1 = night
+    /* +0x2d44 */ uint8_t night_mission;             // [H] 0 = day, 1 = night
     /* +0x2d48 */ S_script_event script_events[4];   // [H] timer timeout, fire, horn, water fall (§1m)
-    /* +0x2d68 */ std_vector npc_kill_events;        // [H] S_npc_kill_event elements (§1n)
-    /* +0x2d78 */ std_vector driver_men;             // [H] S_driver_man: the driver rigs (§1o)
+    /* +0x2d68 */ std::vector<S_npc_kill_event> npc_kill_events;        // [H] S_npc_kill_event elements (§1n)
+    /* +0x2d78 */ std::vector<S_driver_man> driver_men;             // [H] S_driver_man: the driver rigs (§1o)
     /* +0x2d88 */ float wheel_frames_car;            // [H] frame count of `AutoRidicVolant.I3D`, kept as a float
     /* +0x2d8c */ float wheel_frames_formula;        // [H] frame count of `FormuleVolant.I3D`, kept as a float
     /* +0x2d90 */ C_blood_manager blood;             // [H] embedded (§6)
-    /* +0x2da0 */ police_manager police;               // [H] embedded (§6)
-    /* +0x2e4c */ u8 stacks_clear_pending;           // [H] the next push of a script stack empties all three first
-    /* +0x2e50 */ std_vector inventory_stack;        // [H] inventory snapshots
-    /* +0x2e60 */ std_vector character_stack;        // [H] character stat snapshots
-    /* +0x2e70 */ std_vector float_stack;            // [H] script floats
-    /* +0x2e80 */ std_vector boxes;                  // [H] S_box_placement *: the placeable boxes (§1p)
-    /* +0x2e90 */ std_vector box_dests;              // [H] S_box_dest *: the box destinations (§1q)
+    /* +0x2da0 */ C_police_manager police;             // [H] embedded (§6)
+    /* +0x2e4c */ uint8_t stacks_clear_pending;      // [H] the next push of a script stack empties all three first
+    /* +0x2e50 */ std::vector<G_Inventory *> inventory_stack;    // [H] inventory snapshots
+    /* +0x2e60 */ std::vector<float> character_stack;            // [H] character stat snapshots
+    /* +0x2e70 */ std::vector<float> float_stack;                // [H] script floats
+    /* +0x2e80 */ std::vector<S_box_placement *> boxes;                  // [H] S_box_placement *: the placeable boxes (§1p)
+    /* +0x2e90 */ std::vector<S_box_dest *> box_dests;              // [H] S_box_dest *: the box destinations (§1q)
     /* +0x2ea0 */ S_using_object carried_box_node;   // [H] the carried box's destination record (`structs/using_object.md` §1a)
-    /* +0x2ed8 */ u8 tearing_down;                   // [H] `game_done` is running
-    /* +0x2edc */ int race_state;                    // [H] the mission-6 race state
+    /* +0x2ed8 */ uint8_t tearing_down;              // [H] `game_done` is running
+    /* +0x2edc */ int32_t race_state;                // [H] the mission-6 race state
     /* +0x2ee0 */ float *race_result_register;       // [H] the script float register the race publishes its result into
-    /* +0x2ee4 */ std_vector death_queue;            // [H] C_actor *: the queued dead actors
-    /* +0x2ef4 */ char cheat_buffer[0x20];           // [H] the typed cheat characters
+    /* +0x2ee4 */ std::vector<C_actor *> death_queue;            // [H] C_actor *: the queued dead actors
+    /* +0x2ef4 */ char cheat_buffer[32];             // [H] the typed cheat characters
     /* +0x2f14 */ u32 cheat_flags;                   // [H] gameplay flag word (§2z)
-    /* +0x2f18 */ std_vector media;                  // [H] S_i_show: the media / in-game-FMV vector (§1r)
-    /* +0x2f28 */ std_vector media_fades;            // [H] S_i_show_fade elements (§1x)
-    /* +0x2f38 */ int media_id_next;                 // [H] the media id counter
-    /* +0x2f40 */ std_vector talk_queue;             // [H] S_enemy_talk: the human-talk queue (§1s)
+    /* +0x2f18 */ std::vector<S_i_show> media;       // [H] S_i_show: the media / in-game-FMV vector (§1r)
+    /* +0x2f28 */ std::vector<S_i_show_fade> media_fades;            // [H] S_i_show_fade elements (§1x)
+    /* +0x2f38 */ int32_t media_id_next;             // [H] the media id counter
+    /* +0x2f40 */ std::vector<S_enemy_talk> talk_queue;             // [H] S_enemy_talk: the human-talk queue (§1s)
     /* +0x2f50 */ I3D_frame *car_gun_frame;          // [H] the gun frame linked under the player's car; nothing creates it
     /* +0x2f54 */ I3D_frame *unk_2f54[2];            // [U] zeroed by `game_init`, released by `game_done`; nothing creates them
     /* +0x2f5c */ I3D_frame *car_gun_muzzle_frames[2]; // [H] the two muzzle frames; no writer (.text scan)
     /* +0x2f64 */ I3D_frame *car_gun_eject_frames[2]; // [H] the two casing-eject frames; no writer (.text scan)
-    /* +0x2f6c */ C_actor *car_gun_car;              // [H] the player's car the gun is on
+    /* +0x2f6c */ C_car *car_gun_car;                // [H] the player's car the gun is on
     /* +0x2f70 */ C_actor *car_gun_target;           // [H] the car or human it aims at
-    /* +0x2f74 */ int car_gun_fire_timer;            // [H] ms to the next double shot, reloads 330
-    /* +0x2f78 */ int car_gun_scan_timer;            // [H] target-scan countdown: reloads 20 / 250
-    /* +0x2f7c */ std_vector pending_actor_lookups;  // [H] S_find_actor elements (§1y)
-    /* +0x2f8c */ std_vector script_particles;       // [H] script particle guids
-    /* +0x2f9c */ u8 heavy_init;                     // [H] run the heavy half of `game_init`
-    /* +0x2fa0 */ std_vector city_music_areas;       // [H] the city-music area frames
-    /* +0x2fb0 */ int city_music_timer;              // [H] re-evaluation countdown, reloads 10000 ms
-    /* +0x2fb4 */ int city_music_track;              // [H] the current track id
-    /* +0x2fb8 */ int city_music_pending;            // [H] the pending track id
-    /* +0x2fbc */ int city_music_channel;            // [H] the active channel handle, -1 = none
-    /* +0x2fc0 */ u8 city_music_paused;              // [H] the paused gate
-    /* +0x2fc4 */ std_vector film_music;             // [H] the film-sequence music handles
-    /* +0x2fd4 */ int game_over_delay;               // [H] ms from the player's death to the game-over screen
+    /* +0x2f74 */ int32_t car_gun_fire_timer;        // [H] ms to the next double shot, reloads 330
+    /* +0x2f78 */ int32_t car_gun_scan_timer;        // [H] target-scan countdown: reloads 20 / 250
+    /* +0x2f7c */ std::vector<S_find_actor> pending_actor_lookups;  // [H] S_find_actor elements (§1y)
+    /* +0x2f8c */ std::vector<undefined> script_particles;       // [H] script particle guids
+    /* +0x2f9c */ uint8_t heavy_init;                // [H] run the heavy half of `game_init`
+    /* +0x2fa0 */ std::vector<I3D_area *> city_music_areas;      // [H] the city-music area frames
+    /* +0x2fb0 */ int32_t city_music_timer;          // [H] re-evaluation countdown, reloads 10000 ms
+    /* +0x2fb4 */ int32_t city_music_area;           // [H] the `I3D_area` whose music was chosen last, 0 = none
+    /* +0x2fb8 */ int32_t city_music_current;        // [H] media id of the track that plays now, -1 = none
+    /* +0x2fbc */ int32_t city_music_outgoing;       // [H] media id of the track that fades out, -1 = none
+    /* +0x2fc0 */ uint8_t city_music_paused;         // [H] the paused gate
+    /* +0x2fc4 */ std::vector<undefined> film_music; // [H] the film-sequence music handles
+    /* +0x2fd4 */ int32_t game_over_delay;           // [H] ms from the player's death to the game-over screen
     /* +0x2fd8 */ S_scratch scratches[100];          // [H] the car scratch decal pool (§1t)
-    /* +0x3618 */ std_vector scream_areas;           // [H] S_scream_area elements (§1u)
-    /* +0x3628 */ u32 scream_mask;                   // [H] OR of the camera's area masks, 1 when none hit
-    /* +0x362c */ int scream_timer;                  // [H] scream-area pass timer, reloads `0x201` ms
-    /* +0x3630 */ u8 weather_on;                     // [H] the weather enable flag
-    /* +0x3634 */ int weather_particles;             // [H] the base particle count
-    /* +0x3638 */ int rain_buffer_size;              // [H] the script's rain buffer size
-    /* +0x363c */ u8 load_pending;                   // [H] the scene load latch of `game_init`
-    /* +0x363d */ u8 done_intern_ran;                // [H] `game_done_intern` has run
-    /* +0x363e */ u8 score_on;                       // [H] freeride score-display flag
-    /* +0x3640 */ int score;                         // [H] freeride bonus score
-    /* +0x3644 */ u8 camera_rot_repair;              // [H] repair the camera rotation
+    /* +0x3618 */ std::vector<S_scream_area> scream_areas;           // [H] S_scream_area elements (§1u)
+    /* +0x3628 */ uint16_t scream_mask;              // [H] OR of the camera's area masks, 1 when none hit
+    /* +0x362c */ int32_t scream_timer;              // [H] scream-area pass timer, reloads `0x201` ms
+    /* +0x3630 */ uint8_t weather_on;                // [H] the weather enable flag
+    /* +0x3634 */ int32_t weather_particles;         // [H] the base particle count
+    /* +0x3638 */ int32_t rain_buffer_size;          // [H] the script's rain buffer size
+    /* +0x363c */ uint8_t load_pending;              // [H] the scene load latch of `game_init`
+    /* +0x363d */ uint8_t pools_built;               // [H] 1 while the object pools of `game_init` exist; `game_done_intern` frees them
+    /* +0x363e */ uint8_t score_on;                  // [H] freeride score-display flag
+    /* +0x3640 */ int32_t score;                     // [H] freeride bonus score
+    /* +0x3644 */ uint8_t camera_rot_repair;         // [H] repair the camera rotation
     /* +0x3648 */ S_quat camera_rot_saved;           // [H] the saved orientation
     /* +0x3658 */ I3D_model *sheet_model;            // [H] `9sheet.i3d`
     /* +0x365c */ I3D_model *unk_365c;               // [U] a model slot: only 0 is stored; hidden and released when set
     /* +0x3660 */ I3D_model *money_model;            // [H] `9money.i3d`
-    /* +0x3664 */ u8 heal_cheat_ready;               // [H] one-shot gate of `KREFJEZIVOT`
-    /* +0x3665 */ u8 script_mission_end;             // [H] the mission is ending under script control
-    /* +0x3668 */ int car_sound_budget;              // [H] the nearest N cars get sound
-    /* +0x366c */ int car_sound_timer;               // [H] the budget pass timer, reloads 200 / 800 ms
-    /* +0x3670 */ u8 car_sound_pass;                 // [H] which of the two passes is next
-    /* +0x3674 */ std_vector name_free_list;         // [H] recycled `0x20`-byte shadow names
-    /* +0x3684 */ u8 item_blur_on;                   // [H] gates `game_item_blur_tick`
-    /* +0x3688 */ std_vector item_blurs;             // [H] S_item_blur: motion-blur streak trails (§1v)
+    /* +0x3664 */ uint8_t heal_cheat_ready;          // [H] one-shot gate of `KREFJEZIVOT`
+    /* +0x3665 */ uint8_t script_mission_end;        // [H] the mission is ending under script control
+    /* +0x3668 */ int32_t car_sound_budget;          // [H] the nearest N cars get sound
+    /* +0x366c */ int32_t car_sound_timer;           // [H] the budget pass timer, reloads 200 / 800 ms
+    /* +0x3670 */ uint8_t car_sound_pass;            // [H] which of the two passes is next
+    /* +0x3674 */ std::vector<undefined> name_free_list;         // [H] recycled `0x20`-byte shadow names
+    /* +0x3684 */ uint8_t item_blur_on;              // [H] gates `game_item_blur_tick`
+    /* +0x3688 */ std::vector<S_item_blur> item_blurs;             // [H] S_item_blur: motion-blur streak trails (§1v)
 } C_game;
 ```
 
@@ -217,7 +217,7 @@ typedef struct S_frame_placement {                   // 0x34 bytes
     /* +0x10 */ S_quat rotation;               // [H] `frame+0x9c`
     /* +0x20 */ S_vector scale;                // [H] `frame+0x90`
     /* +0x2c */ I3D_frame *parent;             // [H] `frame+0x120`
-    /* +0x30 */ u8 enabled;                    // [H] bit 0 of `frame+0xac`
+    /* +0x30 */ uint8_t enabled;               // [H] bit 0 of `frame+0xac`
 } S_frame_placement;
 ```
 
@@ -249,7 +249,7 @@ typedef struct S_semaphore {                         // 0x14 bytes
     /* +0x04 */ I3D_frame *red;                // [H] child frame `RED`
     /* +0x08 */ I3D_frame *orange;             // [H] child frame `ORANGE`
     /* +0x0c */ I3D_frame *green;              // [H] child frame `GREEN`
-    /* +0x10 */ int *phase;                    // [H] points at `signal_phase_a` or `_b`
+    /* +0x10 */ int32_t *phase;                // [H] points at `signal_phase_a` or `_b`
 } S_semaphore;
 ```
 
@@ -258,8 +258,8 @@ typedef struct S_semaphore {                         // 0x14 bytes
 ```c
 typedef struct S_RoadBlock {                         // 0x14 bytes
     /* +0x00 */ u16 node;                      // [H] from `roads_get_near_node`
-    /* +0x02 */ u8 engaged;                    // [H] a roadblock-eligible suspect is near: the block is manned and collides
-    /* +0x04 */ std_vector actors;             // [H] C_actor * of the cars and officers spawned there
+    /* +0x02 */ uint8_t engaged;               // [H] a roadblock-eligible suspect is near: the block is manned and collides
+    /* +0x04 */ std::vector<C_actor *> actors; // [H] C_actor * of the cars and officers spawned there
 } S_RoadBlock;
 ```
 
@@ -269,7 +269,7 @@ typedef struct S_RoadBlock {                         // 0x14 bytes
 typedef struct S_Telephone {                         // 0xc bytes
     /* +0x00 */ I3D_frame *frame;              // [H] the key; 0 for a device of the city cache
     /* +0x04 */ S_cache_model_inbb *cache_instance; // [H] the city-cache instance of a device with no frame
-    /* +0x08 */ u8 type;                       // [H] 0 = wall alarm box, 1 = phone booth; no reader (class census)
+    /* +0x08 */ uint8_t type;                  // [H] 0 = wall alarm box, 1 = phone booth
 } S_Telephone;
 ```
 
@@ -280,19 +280,19 @@ every byte but the alignment gaps after `hit` and `material`.
 
 ```c
 typedef struct S_shoot {                             // 0x5c bytes
-    /* +0x00 */ S_vector pos;                  // [H] the current position
-    /* +0x0c */ S_vector velocity;             // [H] advanced by `dt * 0.3`
+    /* +0x00 */ S_vector origin;               // [H] where the shot started; not written after `game_new_shoot`
+    /* +0x0c */ S_vector flight;               // [H] vector from `origin` to the end of the flight
     /* +0x18 */ float range;                   // [H] the remaining range
-    /* +0x1c */ S_vector prev_pos;             // [H] the start of the tested segment
+    /* +0x1c */ S_vector cur_pos;              // [H] the current position, moved 0.3 units per ms along `flight`
     /* +0x28 */ float damage;                  // [H] the hit's base damage; `game_tick_shoot` scales it down against `range`
     /* +0x2c */ C_actor *owner;                // [H] the shooter
     /* +0x30 */ I3D_frame *hit_frame;          // [H] the struck breakable frame, 0 = none
     /* +0x34 */ void *hit_face;                // [H] the struck face record
     /* +0x38 */ S_vector hit_pos;              // [H] the hit point
     /* +0x44 */ S_vector hit_normal;           // [H] the hit normal
-    /* +0x50 */ u8 hit;                        // [H] a face was struck
-    /* +0x54 */ int impact_sound;              // [H] the struck material's sound, -1 = none
-    /* +0x58 */ u8 material;                   // [H] the struck material's index
+    /* +0x50 */ uint8_t hit;                   // [H] a face was struck
+    /* +0x54 */ int32_t impact_sound;          // [H] the struck material's sound, -1 = none
+    /* +0x58 */ uint8_t material;              // [H] the struck material's index
 } S_shoot;
 ```
 
@@ -300,8 +300,8 @@ typedef struct S_shoot {                             // 0x5c bytes
 
 ```c
 typedef struct S_hydrant {                           // 0x18 bytes
-    /* +0x00 */ int particle_guid;             // [H] the effect's particle: `game_tick` tests it alive, `game_del_all_hydrants` destroys it
-    /* +0x04 */ u8 covered;                    // [H] something is overhead: emission is stopped
+    /* +0x00 */ int32_t particle_guid;         // [H] the effect's particle: `game_tick` tests it alive, `game_del_all_hydrants` destroys it
+    /* +0x04 */ uint8_t covered;               // [H] something is overhead: emission is stopped
     /* +0x08 */ S_vector pos;                  // [H] the effect's position, a hydrant's frame position `+0x40`; `game_tick` reads it
     /* +0x14 */ I3D_sound *sound;              // [H] the looping sound object, 0 = none; `game_del_all_hydrants` stops and deletes it
 } S_hydrant;
@@ -312,11 +312,11 @@ typedef struct S_hydrant {                           // 0x18 bytes
 ```c
 typedef struct S_sound_play {                        // 0x18 bytes
     /* +0x00 */ I3D_sound *sound;              // [H] the playing sound object; `game_tick` retires it once stopped
-    /* +0x04 */ int handle;                    // [H] the play handle
+    /* +0x04 */ int32_t handle;                // [H] the play handle
     /* +0x08 */ float target_volume;           // [H] of a fade-in
     /* +0x0c */ float fade_rate;               // [H] signed, per ms; positive fades in, otherwise out and stops at 0
-    /* +0x10 */ u8 fading;                     // [H] 1 = `game_stop_3d_sound` asked for a fade-out, counted in `sounds_fading`
-    /* +0x14 */ int last_position;             // [H] shows when a sound has finished
+    /* +0x10 */ uint8_t fading;                // [H] 1 = `game_stop_3d_sound` asked for a fade-out, counted in `sounds_fading`
+    /* +0x14 */ int32_t last_position;         // [H] shows when a sound has finished
 } S_sound_play;
 ```
 
@@ -324,10 +324,10 @@ typedef struct S_sound_play {                        // 0x18 bytes
 
 ```c
 typedef struct S_decal_projector {                   // 0x58 bytes
-    /* +0x00 */ I3D_frame *projector;          // [H] the decal's projector frame; `game_clear_projectors_for_frame` hides it
+    /* +0x00 */ I3D_projector *projector;      // [H] the decal's projector frame; `game_clear_projectors_for_frame` hides it
     /* +0x04 */ tDynamicCollObject coll;       // [H] type `0x48`
-    /* +0x4c */ u8 registered;                 // [H] `coll` is in the dynamic grid
-    /* +0x4d */ u8 growing;                    // [H] 1 while `grow_scale` ramps; `game_tick` clears it at 1.0
+    /* +0x4c */ uint8_t registered;            // [H] `coll` is in the dynamic grid
+    /* +0x4d */ uint8_t growing;               // [H] 1 while `grow_scale` ramps; `game_tick` clears it at 1.0
     /* +0x50 */ float grow_scale;              // [H] the frame's scale factor: starts at 0.1, `game_tick` adds `dt * 0.0003` up to 1.0
     /* +0x54 */ I3D_frame *owner;              // [H] the frame the decal is bound to; `game_clear_projectors_for_frame` matches it
 } S_decal_projector;
@@ -338,7 +338,7 @@ typedef struct S_decal_projector {                   // 0x58 bytes
 ```c
 typedef struct S_shoot_light {                       // 0xc bytes
     /* +0x00 */ I3D_light *light;              // [H] the pool's light; `game_add_shoot_light` moves it and switches it on
-    /* +0x04 */ int lifetime_ms;               // [H] seeded -1 by `game_init`
+    /* +0x04 */ int32_t lifetime_ms;           // [H] seeded -1 by `game_init`
     /* +0x08 */ u16 flags;                     // [H] bit 0 = flicker, then fade over the last 500 ms
 } S_shoot_light;
 ```
@@ -348,7 +348,7 @@ typedef struct S_shoot_light {                       // 0xc bytes
 ```c
 typedef struct S_flyby_sound {                       // 0x8 bytes
     /* +0x00 */ I3D_sound *sound;              // [H] sound id `0xbf`
-    /* +0x04 */ int delay_ms;                  // [H] -1 = idle; the sound starts when it runs out
+    /* +0x04 */ int32_t delay_ms;              // [H] -1 = idle; the sound starts when it runs out
 } S_flyby_sound;
 ```
 
@@ -357,7 +357,7 @@ typedef struct S_flyby_sound {                       // 0x8 bytes
 ```c
 typedef struct S_script_event {                      // 0x8 bytes
     /* +0x00 */ C_program *program;            // [H] the program the event is raised on, 0 = no hook
-    /* +0x04 */ int event;                     // [H] the event id passed to `program_set_event`
+    /* +0x04 */ int32_t event;                 // [H] the event id passed to `program_set_event`
 } S_script_event;
 ```
 
@@ -366,8 +366,8 @@ typedef struct S_script_event {                      // 0x8 bytes
 ```c
 typedef struct S_npc_kill_event {                    // 0x28 bytes
     /* +0x00 */ C_program *program;            // [H] the program the event is raised on
-    /* +0x04 */ int event;                     // [H] the event id `game_do_npc_kill_event` raises
-    /* +0x08 */ char name[0x20];               // [H] the model name it matches; `0x20` is the copy's capacity
+    /* +0x04 */ int32_t event;                 // [H] the event id `game_do_npc_kill_event` raises
+    /* +0x08 */ char name[32];                 // [H] the model name it matches; `0x20` is the copy's capacity
 } S_npc_kill_event;
 ```
 
@@ -376,9 +376,9 @@ typedef struct S_npc_kill_event {                    // 0x28 bytes
 ```c
 typedef struct S_driver_man {                        // 0x10 bytes
     /* +0x00 */ I3D_model *model;              // [H] the key
-    /* +0x04 */ I3D_animation_set *anim_set;   // [H] the wheel animation
-    /* +0x08 */ C_car *car;                    // [H] the car whose steering sets the wheel animation's frame (§8a)
-    /* +0x0c */ u8 formula;                    // [H] `FormuleVolant.I3D` rather than `AutoRidicVolant.I3D`
+    /* +0x04 */ C_car *car;                    // [H] the car whose steering sets the wheel animation's frame (§8a)
+    /* +0x08 */ int32_t anim_channel;          // [H] the model channel the wheel animation is bound to
+    /* +0x0c */ uint8_t formula;               // [H] `FormuleVolant.I3D` rather than `AutoRidicVolant.I3D`
 } S_driver_man;
 ```
 
@@ -392,8 +392,8 @@ typedef struct S_box_placement {                     // 0x98 bytes
     /* +0x04 */ S_using_object *use_node;      // [H] its pick-up record, registered while the box can be picked up
     /* +0x08 */ tDynamicCollObject coll;       // [H] type `0x40`
     /* +0x50 */ S_matrix inv_world;            // [H] the inverse of the frame's world matrix; no reader (class census)
-    /* +0x90 */ int owner;                     // [H] `0x1d97c` = no owner yet
-    /* +0x94 */ u8 usable;                     // [H] 1 = can be picked up; 0 while loaded on a car
+    /* +0x90 */ int32_t group;                 // [H] the script's group number, `0x1d97c` = no group
+    /* +0x94 */ uint8_t usable;                // [H] 1 = can be picked up; 0 while loaded on a car
 } S_box_placement;
 ```
 
@@ -402,7 +402,7 @@ typedef struct S_box_placement {                     // 0x98 bytes
 ```c
 typedef struct S_box_dest {                          // 0x8 bytes
     /* +0x00 */ I3D_frame *frame;              // [H] the destination frame, the record's key
-    /* +0x04 */ int owner;                     // [H] the owner id; `game_box_dest_count_owned` counts its matches
+    /* +0x04 */ int32_t group;                 // [H] the script's group number; boxes of the same group go here
 } S_box_dest;
 ```
 
@@ -411,7 +411,7 @@ typedef struct S_box_dest {                          // 0x8 bytes
 ```c
 typedef struct S_i_show {                            // 0x14 bytes
     /* +0x00 */ IShow *show;                   // [H] the media player object; `game_media_get` returns it
-    /* +0x04 */ int id;                        // [H] the entry's id from `media_id_next`, the key of the `game_media_*` lookups
+    /* +0x04 */ int32_t id;                    // [H] the entry's id from `media_id_next`, the key of the `game_media_*` lookups
     /* +0x08 */ u32 flags;                     // [H] bit 0 = loop, bit 1 = left out of the save
     /* +0x0c */ char *name;                    // [H] a heap copy of the opened file name
     /* +0x10 */ float volume;                  // [H] the entry's volume; the player runs at `g_music_volume` times this
@@ -423,7 +423,7 @@ typedef struct S_i_show {                            // 0x14 bytes
 ```c
 typedef struct S_enemy_talk {                        // 0x8 bytes
     /* +0x00 */ C_human *human;                // [H] the speaking human; `game_human_talk_stop_for_human` erases by it
-    /* +0x04 */ int speech_id;                 // [H] the speech id; `game_human_talk_del` erases by it
+    /* +0x04 */ int32_t speech_id;             // [H] the speech id; `game_human_talk_del` erases by it
 } S_enemy_talk;
 ```
 
@@ -431,10 +431,10 @@ typedef struct S_enemy_talk {                        // 0x8 bytes
 
 ```c
 typedef struct S_scratch {                           // 0x10 bytes
-    /* +0x00 */ I3D_frame *scratch_frame;      // [H] the scratch's own mesh frame; `game_scratch_recompile` rebuilds it
+    /* +0x00 */ I3D_projector *scratch_frame;  // [H] the scratch's decal projector; `game_scratch_recompile` rebuilds it
     /* +0x04 */ C_car *car;                    // [H] 0 = free slot
-    /* +0x08 */ I3D_frame *source_frame;       // [H] the frame the mesh is built from; with `car` the key of `game_scratch_recompile`
-    /* +0x0c */ int age;                       // [H] reuse count: `game_scratch_get_free_idx` zeroes it on a new slot, adds 1 per reuse
+    /* +0x08 */ I3D_object *source_frame;      // [H] the frame the mesh is built from; with `car` the key of `game_scratch_recompile`
+    /* +0x0c */ int32_t age;                   // [H] reuse count: `game_scratch_get_free_idx` zeroes it on a new slot, adds 1 per reuse
 } S_scratch;
 ```
 
@@ -442,7 +442,7 @@ typedef struct S_scratch {                           // 0x10 bytes
 
 ```c
 typedef struct S_scream_area {                       // 0x8 bytes
-    /* +0x00 */ I3D_frame *frame;              // [H] named `enm_scrm_*`
+    /* +0x00 */ I3D_area *frame;               // [H] named `enm_scrm_*`, a type-14 area frame
     /* +0x04 */ u16 mask;                      // [H] the hexadecimal number in the frame name
 } S_scream_area;
 ```
@@ -455,11 +455,11 @@ Nothing appends a record to `item_blurs`, so the fields the tick only reads have
 typedef struct S_item_blur {                         // 0x28 bytes
     /* +0x00 */ C_actor *actor;                // [H] the actor the trail follows; no writer
     /* +0x04 */ I3D_frame *frame;              // [H] the frame the streaks start from; no writer
-    /* +0x08 */ I3D_frame **sub_items;         // [H] the streak quads; no writer
-    /* +0x0c */ int sub_item_count;            // [H] entries of `sub_items`; `game_item_blur_del_item` destroys each; no writer
+    /* +0x08 */ I3D_frame **pieces;            // [H] the streak quads; no writer
+    /* +0x0c */ int32_t sub_item_count;        // [H] entries of `pieces`; `game_item_blur_del_item` destroys each; no writer
     /* +0x10 */ S_vector prev_pos;             // [H] the actor frame's camera-space position last tick
     /* +0x1c */ float speed;                   // [H] smoothed speed: (old + distance / dt) / 2
-    /* +0x20 */ u8 shown;                      // [H] the streaks are drawn
+    /* +0x20 */ uint8_t shown;                 // [H] the streaks are drawn
     /* +0x24 */ float max_length;              // [H] the streak length cap; no writer
 } S_item_blur;
 ```
@@ -472,10 +472,10 @@ The name is the project's. `game_pause_scene_sounds_recursive` builds one for ev
 ```c
 typedef struct S_paused_sound {                      // 0x14 bytes
     /* +0x00 */ I3D_sound *sound;              // [H] the paused sound frame
-    /* +0x04 */ int volume;                    // [H] its `volume` (`+0x18c`)
-    /* +0x08 */ int unk_08;                    // [U] its `+0x188`; put back through the sound's vtable `+0x64`
-    /* +0x0c */ u8 looped;                     // [H] its byte `+0x164`; put back through the vtable `+0x6c`
-    /* +0x10 */ int play_position;             // [H] the result of its vtable `+0x80`; put back through `+0x70`
+    /* +0x04 */ int32_t volume;                // [H] its `volume` (`+0x18c`)
+    /* +0x08 */ int32_t out_volume;            // [M] its `+0x188`; put back through `set_out_vol`, vtable `+0x64`
+    /* +0x0c */ uint8_t looped;                // [H] its byte `+0x164`; put back through the vtable `+0x6c`
+    /* +0x10 */ int32_t play_position;         // [H] the result of its vtable `+0x80`; put back through `+0x70`
 } S_paused_sound;
 ```
 
@@ -483,7 +483,7 @@ typedef struct S_paused_sound {                      // 0x14 bytes
 
 ```c
 typedef struct S_i_show_fade {                       // 0x10 bytes
-    /* +0x00 */ int media_id;                  // [H] the `S_i_show.id` it fades
+    /* +0x00 */ int32_t media_id;              // [H] the `S_i_show.id` it fades
     /* +0x04 */ float from_volume;             // [H] the start volume
     /* +0x08 */ float to_volume;               // [H] the target volume
     /* +0x0c */ s16 elapsed_ms;                // [H] advanced by the frame time
@@ -498,76 +498,103 @@ Nothing appends a record to `pending_actor_lookups` (§2y).
 ```c
 typedef struct S_find_actor {                        // 0xc bytes
     /* +0x00 */ C_program *program;            // [H] the program the lookup runs on, skipped when 0; no writer
-    /* +0x04 */ int actor_reg;                 // [M] the first argument of `program_find_actor_later`
-    /* +0x08 */ u32 guid;                      // [M] its second argument
+    /* +0x04 */ int32_t actor_reg;             // [H] the `act[]` register that takes the actor
+    /* +0x08 */ u32 guid;                      // [H] the `net_guid` of the actor to find
 } S_find_actor;
+```
+
+### 1z. `S_car_by_distance` — one car of the engine-sound budget, `0x8` bytes
+
+`game_tick_car_sound_manager` collects every active car into a `std::vector<S_car_by_distance>` on its stack
+and sorts it nearest first (`crt_qsort` with `compare_car_snd_by_distance`). On alternate ticks
+(`car_sound_pass`) it switches the sounds off for the cars past the first `car_sound_budget` and on for the
+nearest ones that are silent (§2aa).
+
+```c
+typedef struct S_car_by_distance {                  // 0x8 bytes
+    /* +0x00 */ C_car *car;                    // [H] an active car (`kind` == `KIND_C_car`)
+    /* +0x04 */ float distance_sq;             // [H] squared distance to the camera; the sort key
+} S_car_by_distance;
+```
+
+### 1aa. `U_i_show_or_fade` — a stack slot `game_save_game_load` shares, `0x14` bytes
+
+`game_save_game_load` fills the `media` vector with a blank `S_i_show` built in a 20-byte stack slot,
+and later fills `media_fades` with a blank `S_i_show_fade` built in the same slot. Both temporaries
+start at the slot's base, so the slot is a union and the decompiler picks the member per access.
+
+```c
+typedef union U_i_show_or_fade {                    // 0x14 bytes; a stack slot two temporaries share
+    /* +0x00 */ S_i_show show;                 // [H] the blank media entry (§1r)
+    /* +0x00 */ S_i_show_fade fade;            // [H] the blank media fade (§1x)
+} U_i_show_or_fade;
 ```
 
 ## 2. Field evidence
 
 The cells come from a register census over all of `.text`: a register holds `C_game *` when it is
-ECX on entry to a `game_` method, or it loads `[g_act_mission + 0x24]`, or it receives `act_mission_get_game`;
+ECX on entry to a `game_` method, or it loads `[g_act_mission + 0x24]`, or it receives `mission_get_game`;
 tags follow moves, stack slots and jumps. A function that reaches the object through a path the census cannot
 follow (an argument, a pointer kept in a member) appears only when a body read found it, and those cells were
 checked for the field's displacement in the function's disassembly. The bound of the census is Open item 3.
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x00 | `frame_placements` | H | `game_add_frame_placement`, `game_ctor`, `game_del_frame_placement`, `game_done`, `game_init` | `game_add_frame_placement`, `game_del_frame_placement`, `game_done`, `game_init`, `human_collision`, `railway_ai`, `railway_hit` | the spawn transform of each registered frame; records are keyed by frame |
-| +0x10 | `broken_models` | H | `game_ctor`, `crash_obj_create_from_model` | `game_done`, `game_init` | `crash_obj_create_from_model` pushes each scene model it breaks and switches it off; `game_done` switches every one back on (frame vtable `+0x24` with 1); `game_init` empties it |
-| +0x20 | `created_frames` | H | `game_add_created_frame`, `game_ctor`, `game_del_created_frame` | `game_add_created_frame`, `game_del_created_frame`, `game_done`, `game_init` | `game_done` releases each frame |
-| +0x30 | `box_saved_info` | H | `game_box_del_info`, `game_box_restore_info`, `game_ctor` | `game_box_del_info`, `game_box_get_start_point`, `game_box_restore_info`, `game_box_save_info`, `game_done`, `game_init` | - |
-| +0x40 | `running` | H | `game_ctor`, `game_done`, `game_init` | `game_apply_weather_detail_level`, `game_done`, `game_init`, `game_tick`, `game_update_controls`, `door_set_state`, `engine_game_loop` and 19 more | `game_done` returns unless it is set and clears it; `game_init` returns at once while it is set; `game_update_controls` gates on it |
+| +0x00 | `frame_placements` | H | `game_add_frame_placement`, `game_ctor`, `game_del_frame_placement`, `game_done`, `game_init`, `game_invalidate_frame_recursive` | `game_add_frame_placement`, `game_del_frame_placement`, `game_done`, `game_init`, `human_collision`, `railway_ai`, `railway_hit`, `game_free_frame_placement_recursive`, `game_invalidate_frame_recursive` | the spawn transform of each registered frame; records are keyed by frame |
+| +0x10 | `broken_models` | H | `game_ctor`, `crash_obj_create_from_model`, `game_done`, `game_init` | `game_done`, `game_init` | `crash_obj_create_from_model` pushes each scene model it breaks and switches it off; `game_done` switches every one back on (frame vtable `+0x24` with 1); `game_init` empties it |
+| +0x20 | `created_frames` | H | `game_add_created_frame`, `game_ctor`, `game_del_created_frame`, `game_done`, `game_init` | `game_add_created_frame`, `game_del_created_frame`, `game_done`, `game_init` | `game_done` releases each frame |
+| +0x30 | `box_saved_info` | H | `game_box_del_info`, `game_box_restore_info`, `game_ctor`, `game_box_save_info`, `game_done`, `game_init` | `game_box_del_info`, `game_box_get_start_point`, `game_box_restore_info`, `game_box_save_info`, `game_done`, `game_init` | - |
+| +0x40 | `running` | H | `game_ctor`, `game_done`, `game_init` | `game_apply_weather_detail_level`, `game_done`, `game_init`, `game_tick`, `game_update_controls`, `door_set_state`, `engine_game_loop` and 19 more, `player_update_controls` | `game_done` returns unless it is set and clears it; `game_init` returns at once while it is set; `game_update_controls` gates on it |
 | +0x44 | `mission` | H | `mission_init` | - | `mission_init` stores its own `this` right after `game_ctor`; no access from the class's own code (Open item 3) |
 | +0x48 | `mission_end_action` | H | `game_init`, `game_set_mission_end_action`, `game_tick`, `police_manager_tick` | `engine_game_loop` | `game_tick` writes it when the game-over screen closes; `engine_game_loop` acts on it |
-| +0x4c | `camera` | H | `game_ctor` | `game_done`, `game_get_camera`, `game_init`, `game_tick`, `car_explosion`, `engine_new_mission`, `human_animation_evaluate_and_dispatch` and 17 more | `game_get_camera` returns its address; 13 callsites |
-| +0xe4 | `player` | H | `game_done`, `game_init`, `game_invalidate_actor`, `engine_new_mission`, `human_change_model`, `loadsave_savegame_load`, `racing_activate_racers` | `game_box_repose_dest_player`, `game_character_stack_pop`, `game_cheat_check`, `game_done`, `game_get_player_actor`, `game_init`, `game_invalidate_actor` and 79 more | `game_init` clears it, then takes the last kind-2 actor of the mission list whose `+0x04` track bit `0x10` is clear; `engine_new_mission`, `racing_activate_racers` and `loadsave_savegame_load` set it too; `game_done` clears it, and `game_invalidate_actor` when the dying actor is the player. Read through `game_get_player_actor` and inline, also as the `*(world+0xe4) == this` am-I-the-player gate of several `C_human` methods |
+| +0x4c | `camera` | H | `game_ctor` | `game_done`, `game_get_camera`, `game_init`, `game_tick`, `car_explosion`, `engine_new_mission`, `human_animation_evaluate_and_dispatch` and 17 more, `player_save_game_load`, `player_ai_walk`, `player_ai`, `player_ai_car_fire`, `player_ai_drive`, `player_hit`, `player_add_shot_accuracy_penalty`, `player_do_action_button_in_car`, `player_indicator_set_aimed`, `player_lock_controls`, `player_set_sniper_mode`, `player_start_car_break_in` | `game_get_camera` returns its address; 13 callsites |
+| +0xe4 | `player` | H | `game_done`, `game_init`, `game_invalidate_actor`, `engine_new_mission`, `human_change_model`, `loadsave_savegame_load`, `racing_activate_racers` | `game_box_repose_dest_player`, `game_character_stack_pop`, `game_cheat_check`, `game_done`, `game_get_player_actor`, `game_init`, `game_invalidate_actor` and 79 more, `entity_process_command`, `pedestrian_tick`, `police_manager_tick`, `player_save_game_load`, `player_hit`, `human_drop_out_items`, `human_shooting` | `game_init` clears it, then takes the last kind-2 actor of the mission list whose `+0x04` track bit `0x10` is clear; `engine_new_mission`, `racing_activate_racers` and `loadsave_savegame_load` set it too; `game_done` clears it, and `game_invalidate_actor` when the dying actor is the player. Read through `game_get_player_actor` and inline, also as the `*(world+0xe4) == this` am-I-the-player gate of several `C_human` methods; every writer stores a `C_player`: `game_init` picks a kind-2 actor, `engine_new_mission` and `loadsave_savegame_load` test `kind == KIND_C_player`, `racing_activate_racers` stores the `C_player *` of its player entrant, and `human_change_model` puts back the pointer it read |
 | +0xe8 | `camera_human` | H | `game_init`, `game_set_human`, `engine_new_mission`, `loadsave_savegame_load`, `racing_activate_racers` | - | `game_set_human` accepts kinds 2 and `0x1b` only and calls `camera_set_player`; `game_init` copies `+0xe4` here. No reader in the class or in the functions that call a `game_` method (Open item 3) |
-| +0xec | `active_actors` | H | `game_ctor`, `game_init`, `garage_game_done` | `game_add_temporary_actor`, `game_change_act_state`, `game_cheat_check`, `game_clear_differences`, `game_done`, `game_entity_block`, `game_get_active_actor_list` and 20 more | scene-placed and runtime alike; §4b. Address accessor `game_get_active_actor_list` |
-| +0xfc | `inactive_actors` | H | `game_change_act_state`, `game_ctor`, `game_init`, `game_remove_temporary_actor_intern`, `garage_game_done` | `game_add_temporary_actor`, `game_change_act_state`, `game_clear_differences`, `game_done`, `game_entity_block`, `game_init`, `game_invalidate_coll` and 10 more | §4b. It has no address accessor: every reader reads `+0x100` / `+0x104` inline |
+| +0xec | `active_actors` | H | `game_ctor`, `game_init`, `garage_game_done`, `game_done`, `garage_destroy_car` | `game_add_temporary_actor`, `game_change_act_state`, `game_cheat_check`, `game_clear_differences`, `game_done`, `game_entity_block`, `game_get_active_actor_list` and 20 more | scene-placed and runtime alike; §4b. Address accessor `game_get_active_actor_list` |
+| +0xfc | `inactive_actors` | H | `game_change_act_state`, `game_ctor`, `game_init`, `game_remove_temporary_actor_intern`, `garage_game_done`, `game_done`, `garage_destroy_car` | `game_add_temporary_actor`, `game_change_act_state`, `game_clear_differences`, `game_done`, `game_entity_block`, `game_init`, `game_invalidate_coll` and 10 more | §4b. It has no address accessor: every reader reads `+0x100` / `+0x104` inline |
 | +0x10c | `act_state_dirty` | H | `game_change_act_state`, `game_init`, `actor_rebirth`, `actor_set_act_state` | `game_init`, `game_tick` | `actor_set_act_state` and `actor_rebirth` set it, `game_change_act_state` clears it |
-| +0x110 | `dying_humans` | H | `game_ctor`, `game_dying_human_del`, `game_dying_human_tick`, `game_init` | `game_done`, `game_dying_human_add`, `game_dying_human_del`, `game_dying_human_tick`, `game_init`, `game_tick` | - |
-| +0x120 | `temp_actors` | H | `game_clear_temporary_actors`, `game_ctor`, `game_remove_temporary_actor_now` | `game_add_temporary_actor`, `game_add_temporary_actor_intern`, `game_clear_differences`, `game_clear_temporary_actors`, `game_new_smoke_trail`, `game_remove_temporary_actor_intern`, `game_remove_temporary_actor_now` | §4b |
-| +0x130 | `temp_retire_queue` | H | `game_ctor`, `game_init` | `game_done`, `game_init`, `game_remove_temporary_actor`, `game_remove_temporary_actor_intern`, `game_tick` | §4b: the deferred half of the removal |
+| +0x110 | `dying_humans` | H | `game_ctor`, `game_dying_human_del`, `game_dying_human_tick`, `game_init`, `game_done`, `game_dying_human_add` | `game_done`, `game_dying_human_add`, `game_dying_human_del`, `game_dying_human_tick`, `game_init`, `game_tick` | - |
+| +0x120 | `temp_actors` | H | `game_clear_temporary_actors`, `game_ctor`, `game_remove_temporary_actor_now`, `game_add_temporary_actor`, `game_add_temporary_actor_intern` | `game_add_temporary_actor`, `game_add_temporary_actor_intern`, `game_clear_differences`, `game_clear_temporary_actors`, `game_new_smoke_trail`, `game_remove_temporary_actor_intern`, `game_remove_temporary_actor_now` | §4b |
+| +0x130 | `temp_retire_queue` | H | `game_ctor`, `game_init`, `game_done`, `game_remove_temporary_actor`, `game_tick` | `game_done`, `game_init`, `game_remove_temporary_actor`, `game_remove_temporary_actor_intern`, `game_tick` | §4b: the deferred half of the removal |
 | +0x140 | `carried_actors` | H | `game_ctor`, `game_done`, `engine_new_mission` | `game_done`, `game_init`, `loadsave_savegame_save` | `engine_new_mission` pushes them after `game_init` (from `g_new_mission_actors`), sets `owns_frame` (`+0x6c`) on the one that is not a car and clears the frame parent `+0x58` of both; `game_done` first drops a car parked in the garage, then calls `mission_active_actor_drop` and `mission_del_actor` on every entry; `loadsave_savegame_save` writes these actors into a mission save |
-| +0x150 | `lightness_records` | H | `game_ctor`, `game_lightness_clear`, `game_lightness_del` | `game_lightness_add`, `game_lightness_clear`, `game_lightness_del`, `game_lightness_tick`, `game_tick` | `structs/lightness.md` §1 |
+| +0x150 | `lightness_records` | H | `game_ctor`, `game_lightness_clear`, `game_lightness_del`, `game_lightness_add` | `game_lightness_add`, `game_lightness_clear`, `game_lightness_del`, `game_lightness_tick`, `game_tick` | `structs/lightness.md` §1 |
 | +0x160 | `lightness_cursor` | H | `game_init`, `game_lightness_tick` | `game_lightness_tick` | `structs/lightness.md` §1 |
 | +0x164 | `actor_lightness_on` | H | `game_init`, `game_set_actor_lightness_flag` | `game_tick` | ¹ |
-| +0x168 | `light_cache` | H | `game_ctor` | `game_done`, `game_init`, `game_recompute_light_cache`, `game_tick`, `game_use_light_cache_system` | `structs/lightness.md` |
+| +0x168 | `light_cache` | H | `game_ctor`, `game_init`, `game_use_light_cache_system` | `game_done`, `game_init`, `game_recompute_light_cache`, `game_tick`, `game_use_light_cache_system` | `structs/lightness.md` |
 | +0x178 | `light_cache_countdown` | H | `game_init`, `game_recompute_light_cache`, `game_tick`, `game_use_light_cache_system` | `game_tick` | `structs/lightness.md` |
-| +0x17c | `invisible_actors` | H | `game_ctor` | `game_add_invisible_actor`, `game_init`, `game_tick` | - |
+| +0x17c | `invisible_actors` | H | `game_ctor`, `game_add_invisible_actor`, `game_init` | `game_add_invisible_actor`, `game_init`, `game_tick` | - |
 | +0x18c | `traffic_pick_timer` | H | `game_ctor`, `game_init`, `game_tick` | `game_tick` | §8a |
 | +0x190 | `traffic_pick_period` | H | `game_ctor`, `game_init` | `game_init`, `game_tick` | §8a |
 | +0x194 | `signal_elapsed_ms` | H | `game_ctor`, `game_init`, `game_tick` | `game_tick` | §4d, `structs/driver.md` §4 |
 | +0x198 | `signal_period_ms` | H | `game_ctor`, `game_init` | `game_tick` | §4d |
-| +0x19c | `signal_phase_a` | H | `game_init`, `game_tick` | `game_tick` | `game_init` seeds it 0; `game_tick` advances it mod 10 |
-| +0x1a0 | `signal_phase_b` | H | `game_init`, `game_tick` | `game_tick` | `game_init` seeds it 5; `game_tick` advances it mod 10 |
-| +0x1a4 | `signals` | H | `game_ctor`, `game_del_traffic_signal`, `game_free_traffic_signals` | `game_del_traffic_signal`, `game_free_traffic_signals`, `game_load_traffic_signals`, `game_tick_traffic_signals` | built wholesale at scene load (§4d) |
-| +0x1b4 | `road_blocks` | H | `game_ctor`, `game_done` | `game_done`, `game_load_road_blocks`, `actor_is_possible_coll_all`, `police_manager_spawn_roadblock_in_neighbor_cells`, `police_manager_tick` | built by `game_load_road_blocks` |
-| +0x1c4 | `telephones` | H | `game_ctor`, `game_done`, `game_telephone_list_erase_by_key` | `game_done`, `game_get_telephone_list`, `game_load_telephones`, `game_telephone_list_contains_key`, `game_telephone_list_erase_by_key` | ² |
-| +0x1d4 | `shoots` | H | `game_ctor`, `game_new_shoot`, `game_tick_shoot` | `game_done`, `game_invalidate_actor`, `game_new_shoot`, `game_tick_shoot` | `game_new_shoot` produces them through `std_vector5c_insert_at`, `game_tick_shoot` consumes them |
-| +0x1e4 | `signal_model_ids` | H | `game_ctor`, `game_done` | `game_build_traffic_signal_model_idx`, `game_destroy_control_signal`, `game_done` | produced by `game_build_traffic_signal_model_idx`, consumed by `game_destroy_control_signal` |
-| +0x1f4 | `taxi_points` | H | `game_ctor`, `game_done` | `game_done`, `game_load_taxi_points`, `pedestrian_manager_generate_passenger_for_taxi`, `pedestrian_wave_at_taxi` | built by `game_load_taxi_points` |
+| +0x19c | `signal_phase_a` | H | `game_init`, `game_tick` | `game_tick`, `pursuit_event_recompile_path`, `game_enum_traffic_signal_frames` | `game_init` seeds it 0; `game_tick` advances it mod 10 |
+| +0x1a0 | `signal_phase_b` | H | `game_init`, `game_tick` | `game_tick`, `game_enum_traffic_signal_frames` | `game_init` seeds it 5; `game_tick` advances it mod 10 |
+| +0x1a4 | `signals` | H | `game_ctor`, `game_del_traffic_signal`, `game_free_traffic_signals`, `game_load_traffic_signals` | `game_del_traffic_signal`, `game_free_traffic_signals`, `game_load_traffic_signals`, `game_tick_traffic_signals` | built wholesale at scene load (§4d) |
+| +0x1b4 | `road_blocks` | H | `game_ctor`, `game_done`, `game_load_road_blocks` | `game_done`, `game_load_road_blocks`, `actor_is_possible_coll_all`, `police_manager_spawn_roadblock_in_neighbor_cells`, `police_manager_tick` | built by `game_load_road_blocks` |
+| +0x1c4 | `telephones` | H | `game_ctor`, `game_done`, `game_telephone_list_erase_by_key`, `game_load_telephones` | `game_done`, `game_get_telephone_list`, `game_load_telephones`, `game_telephone_list_contains_key`, `game_telephone_list_erase_by_key`, `police_action_tick` | ² |
+| +0x1d4 | `shoots` | H | `game_ctor`, `game_new_shoot`, `game_tick_shoot`, `game_done` | `game_done`, `game_invalidate_actor`, `game_new_shoot`, `game_tick_shoot` | `game_new_shoot` produces them through `std_vector5c_insert_at`, `game_tick_shoot` consumes them |
+| +0x1e4 | `road_sign_model_ids` | H | `game_ctor`, `game_done`, `game_build_road_sign_model_idx` | `game_build_road_sign_model_idx`, `game_destroy_control_signal`, `game_done` | produced by `game_build_road_sign_model_idx`, consumed by `game_destroy_control_signal` |
+| +0x1f4 | `taxi_points` | H | `game_ctor`, `game_done`, `game_load_taxi_points` | `game_done`, `game_load_taxi_points`, `pedestrian_manager_generate_passenger_for_taxi`, `pedestrian_wave_at_taxi` | built by `game_load_taxi_points` |
 | +0x204 | `taxi_passenger` | H | `game_init`, `game_invalidate_actor`, `pedestrian_wave_at_taxi` | `game_invalidate_actor`, `game_is_valid_taxi_passenger` | - |
 | +0x208 | `glass` | H | `game_ctor` | `game_done`, `game_init`, `game_tick`, `game_tick_shoot` | - |
 | +0x240 | `debris` | H | `game_ctor` | `game_done`, `game_init`, `game_tick`, `car_explosion` | - |
 | +0x26c | `compass` | H | `game_ctor` | `game_done`, `game_init` | - |
-| +0x280 | `shadow_meshes` | H | `game_ctor`, `game_done_intern` | `game_add_fake_shadow_buffer`, `game_add_frame_for_shadow`, `game_bind_fake_shadow_buffer`, `game_done_intern`, `game_init`, `game_set_frame_for_shadow`, `game_tick` | `structs/fake_shadow.md` |
-| +0x290 | `shadow_items_a` | H | `game_ctor` | `game_add_frame_for_shadow`, `game_done`, `game_init`, `game_set_frame_for_shadow`, `game_tick` | `structs/fake_shadow.md` |
-| +0x2a0 | `shadow_items_b` | H | `game_ctor` | `game_add_frame_for_shadow`, `game_done`, `game_init`, `game_set_frame_for_shadow`, `game_tick` | `structs/fake_shadow.md` |
+| +0x280 | `shadow_meshes` | H | `game_ctor`, `game_done_intern`, `game_add_fake_shadow_buffer` | `game_add_fake_shadow_buffer`, `game_add_frame_for_shadow`, `game_bind_fake_shadow_buffer`, `game_done_intern`, `game_init`, `game_set_frame_for_shadow`, `game_tick` | `structs/fake_shadow.md` |
+| +0x290 | `shadow_items_a` | H | `game_ctor`, `game_done`, `game_init` | `game_add_frame_for_shadow`, `game_done`, `game_init`, `game_set_frame_for_shadow`, `game_tick` | `structs/fake_shadow.md` |
+| +0x2a0 | `shadow_items_b` | H | `game_ctor`, `game_add_frame_for_shadow`, `game_done`, `game_init` | `game_add_frame_for_shadow`, `game_done`, `game_init`, `game_set_frame_for_shadow`, `game_tick` | `structs/fake_shadow.md` |
 | +0x2b0 | `shadow_lod_timer` | H | `game_ctor`, `game_init`, `game_tick` | `game_init`, `game_tick` | §8a |
 | +0x2b4 | `shadow_lod_period` | H | `game_ctor`, `game_init` | `game_init`, `game_tick` | §8a |
 | +0x2b8 | `shadow_lod_toggle` | H | `game_init`, `game_tick` | `game_init`, `game_tick` | §8a |
 | +0x2bc | `rmorf` | H | `game_ctor` | `game_done`, `game_init`, `game_tick` | ³ |
-| +0x2c4 | `level_effects` | H | `game_ctor`, `game_del_all_hydrants` | `game_add_hydrant`, `game_del_all_hydrants`, `game_tick` | §4c |
-| +0x2d4 | `paused_sounds` | H | `game_ctor`, `game_play_all_sounds` | `game_done`, `game_init`, `game_pause_all_sounds`, `game_play_all_sounds` | `game_pause_all_sounds` fills it, `game_play_all_sounds` replays it; §2w |
-| +0x2e4 | `paused_media` | H | `game_ctor`, `game_play_all_sounds` | `game_done`, `game_init`, `game_pause_all_sounds`, `game_play_all_sounds` | the same pair |
-| +0x2f4 | `sounds` | H | `game_clear_effects`, `game_ctor` | `game_clear_effects`, `game_play_3d_sound_by_name`, `game_stop_3d_sound`, `game_tick` | §4e |
+| +0x2c4 | `level_effects` | H | `game_ctor`, `game_del_all_hydrants`, `game_add_hydrant` | `game_add_hydrant`, `game_del_all_hydrants`, `game_tick` | §4c |
+| +0x2d4 | `paused_sounds` | H | `game_ctor`, `game_play_all_sounds`, `game_init`, `game_pause_all_sounds` | `game_done`, `game_init`, `game_pause_all_sounds`, `game_play_all_sounds` | `game_pause_all_sounds` fills it, `game_play_all_sounds` replays it; §2w |
+| +0x2e4 | `paused_media` | H | `game_ctor`, `game_play_all_sounds`, `game_init`, `game_pause_all_sounds` | `game_done`, `game_init`, `game_pause_all_sounds`, `game_play_all_sounds` | the same pair |
+| +0x2f4 | `sounds` | H | `game_clear_effects`, `game_ctor`, `game_play_3d_sound` | `game_clear_effects`, `game_play_3d_sound_by_name`, `game_stop_3d_sound`, `game_tick` | §4e |
 | +0x304 | `sound_walk_timer` | H | `game_ctor`, `game_init`, `game_tick` | `game_tick` | §8a |
 | +0x308 | `sound_walk_period` | H | `game_ctor`, `game_init` | `game_tick` | §8a |
 | +0x30c | `sound_handle_next` | H | `game_init`, `game_play_3d_sound_by_name` | `game_play_3d_sound`, `game_play_3d_sound_by_name` | - |
 | +0x310 | `sounds_fading` | H | `game_init`, `game_play_3d_sound_by_name`, `game_stop_3d_sound`, `game_tick` | `game_stop_3d_sound`, `game_tick` | while non-zero the walk runs every frame; `game_stop_3d_sound` increments it, `game_tick` decrements it |
-| +0x314 | `fires` | H | `game_ctor`, `game_init`, `game_tick` | `game_done`, `game_init`, `game_invalidate_actor`, `game_new_fire`, `game_tick` | `game_tick` retires them, `game_done` clears them, `game_invalidate_actor` drops them |
+| +0x314 | `fires` | H | `game_ctor`, `game_init`, `game_tick`, `game_done`, `game_invalidate_actor` | `game_done`, `game_init`, `game_invalidate_actor`, `game_new_fire`, `game_tick` | `game_tick` retires them, `game_done` clears them, `game_invalidate_actor` drops them |
 | +0x324 | `smoke_trails` | H | `game_init` (by address: zeroes the 32 slots, then stores each `C_smoke_trail` it builds) | `game_done_intern`, `game_init`, `game_new_smoke_trail` | built by `game_init`, served by `game_new_smoke_trail` |
 | +0x3a4 | `smoke_trail_cursor` | H | `game_init`, `game_new_smoke_trail` | `game_new_smoke_trail` | - |
 | +0x3a8 | `cartridges_a` | H | `game_init` (by address: zeroes the 100 slots, then stores each `C_cartridge` it builds) | `game_clear_cartridges`, `game_done`, `game_done_intern`, `game_init`, `game_new_cartridge` | §4l |
@@ -576,81 +603,81 @@ checked for the field's displacement in the function's disassembly. The bound of
 | +0x5b4 | `cartridge_b_cursor` | H | `game_init`, `game_new_cartridge` | `game_new_cartridge` | §4l |
 | +0x5b8 | `bullet_holes` | H | `game_init` (by address: zeroes the 100 slots, then stores each `dUra_fiRe` frame it creates), `game_done_intern` (by address: 0 after releasing each frame) | `game_clear_frame_from_bullet_holes`, `game_done`, `game_done_intern`, `game_init`, `game_tick_shoot` | `game_init` creates them, `game_tick_shoot` places one per wall hit, `game_clear_frame_from_bullet_holes` detaches those on a frame |
 | +0x748 | `bullet_hole_cursor` | H | `game_init`, `game_tick_shoot` | `game_tick_shoot` | - |
-| +0x74c | `bullet_hole_materials` | H | `game_ctor`, `game_done_intern` | `game_done_intern`, `game_init`, `game_tick_shoot` | `game_tick_shoot` indexes it with the surface table's hole class (`g_surface_material_table + 0x3c`, stride `0x170`), falling back to 0 |
-| +0x75c | `projectors` | H | `game_ctor` (by address: zeroes each record's `coll`), `game_init` (each record's `projector` and `registered`), `game_create_track_effect`, `game_create_track_effect_between`, `game_tick` (§2j) | `game_clear_projectors_for_frame`, `game_create_track_effect`, `game_create_track_effect_between`, `game_ctor`, `game_done`, `game_done_intern`, `game_tick` | `structs/blood.md` §7a |
+| +0x74c | `bullet_hole_templates` | H | `game_ctor`, `game_done_intern`, `game_dtor`, `game_init` | `game_done_intern`, `game_init`, `game_tick_shoot` | each element is an `OBJ_` visual that `game_init` duplicates from a hole model's `Rectangle01` frame; `game_tick_shoot` indexes it with the surface table's hole class (`g_surface_material_table + 0x3c`, stride `0x170`), falling back to 0, and duplicates the template into the next bullet-hole frame |
+| +0x75c | `projectors` | H | `game_ctor` (by address: zeroes each record's `coll`), `game_init` (each record's `projector` and `registered`), `game_create_track_effect`, `game_create_track_effect_with_up`, `game_tick` (§2j) | `game_clear_projectors_for_frame`, `game_create_track_effect`, `game_create_track_effect_with_up`, `game_ctor`, `game_done`, `game_done_intern`, `game_tick` | `structs/blood.md` §7a |
 | +0x29bc | `decal_materials` | H | `game_init` | `game_init`, `game_scratch_add` | loaded by name in `game_init`: `2blood.bmp`, `2flek.bmp`, `2dirbet.bmp`, `2dirdre.bmp`, `2dirple.bmp`, `2dirsklo.bmp`, `2bfootprint.bmp`, `2blood3.bmp`, `2dogfoot.bmp`, `skrob.tga`; `structs/blood.md` §7 |
-| +0x29e4 | `decal_cursor` | H | `game_init`, `game_projector_advance_ring_cursor` | `game_create_track_effect`, `game_create_track_effect_between`, `game_done_intern`, `game_projector_advance_ring_cursor`, `game_tick` | wraps above 99; `game_init` resets it |
-| +0x29e8 | `decals_growing` | H | `game_create_track_effect`, `game_create_track_effect_between`, `game_init`, `game_tick` | `game_create_track_effect`, `game_create_track_effect_between`, `game_tick` | gates the grow loop; `structs/blood.md` §7c |
-| +0x29ec | `using_object` | H | `game_ctor` | `game_box_dest_set_ou`, `game_box_repose_dest_player`, `game_done`, `game_get_using_object`, `game_init`, `game_save_game_get_size`, `game_save_game_load` and 7 more | - |
+| +0x29e4 | `decal_cursor` | H | `game_init`, `game_projector_advance_ring_cursor` | `game_create_track_effect`, `game_create_track_effect_with_up`, `game_done_intern`, `game_projector_advance_ring_cursor`, `game_tick` | wraps above 99; `game_init` resets it |
+| +0x29e8 | `decals_growing` | H | `game_create_track_effect`, `game_create_track_effect_with_up`, `game_init`, `game_tick` | `game_create_track_effect`, `game_create_track_effect_with_up`, `game_tick` | gates the grow loop; `structs/blood.md` §7c |
+| +0x29ec | `using_object` | H | `game_ctor` | `game_box_dest_set_ou`, `game_box_repose_dest_player`, `game_done`, `game_get_using_object`, `game_init`, `game_save_game_get_size`, `game_save_game_load` and 7 more, `player_ai_walk`, `player_do_action_button_on_foot`, `using_object_save_game_load` | - |
 | +0x2a0c | `player_speed` | H | `game_init`, `game_tick` | `game_tick`, `pedestrian_activate` | `game_tick`: the distance moved since `player_prev_pos` times `1000 / dt`; read by `pedestrian_activate` |
 | +0x2a10 | `player_prev_pos` | H | `game_init`, `game_tick` | `game_init`, `game_tick` | falls back to the scene camera's in `game_init` when there is no player |
 | +0x2a1c | `crowd_proxy` | H | `game_done`, `game_init` | `game_done`, `actor_is_possible_coll_all`, `pedestrian_create_model`, `pedestrian_set_model`, `pumper_hit`, `pumper_on_collision`, `railway_hit` and 1 more | built by `pedestrian_crowd_ctor` in `game_init`; `structs/pedestrian.md` §8c |
 | +0x2a20 | `impact_sounds` | H | `game_init` | `game_done`, `game_done_intern`, `game_init`, `game_tick_shoot` | `game_init` creates them; `game_tick_shoot` starts the first that is not playing, with the shot's sound id |
-| +0x2a48 | `shoot_lights` | H | `game_init` | `game_add_shoot_light`, `game_done`, `game_done_intern`, `game_init`, `game_tick` | §4a; `structs/lightness.md` §1b |
+| +0x2a48 | `shoot_lights` | H | `game_init`, `game_add_shoot_light` | `game_add_shoot_light`, `game_done`, `game_done_intern`, `game_init`, `game_tick` | §4a; `structs/lightness.md` §1b |
 | +0x2ac0 | `flyby_sounds` | H | `game_init` | `game_add_shoot_light`, `game_done`, `game_done_intern`, `game_init`, `game_new_shoot`, `game_tick` | ⁴ |
 | +0x2ad8 | `player_in_death_volume` | H | `game_init`, `car_on_body_surface_contact`, `human_movement_intern` | `game_tick`, `race_game_loop`, `race_game_loop_net` | material 40 (`def-files-docs/materialy.md`); `human_movement_intern` (on foot) and `car_on_body_surface_contact` (a car the player drives) set it, each also raising the water-fall script event; `game_init` clears it; `game_tick` then opens the game-over screen, and `race_game_loop` / `race_game_loop_net` read it |
 | +0x2ad9 | `clear_differences_request` | H | `game_init`, `game_request_clear_differences`, `game_tick`, `race_winners_replay_end` | `game_tick` | `game_request_clear_differences` and `race_winners_replay_end` set it; sole reader `game_tick` |
-| +0x2adc | `diff_added_frames` | H | `game_clear_differences`, `game_ctor`, `game_load_differences` | `game_clear_differences`, `game_init` | the frames `game_load_differences` built and linked into the scene; `game_clear_differences` deletes each frame's actor, frees its placement and takes the frame out of the scene (§4h) |
-| +0x2aec | `diff_added_actors` | H | `game_ctor`, `game_dtor`, `game_load_differences` | `game_clear_differences`, `game_init`, `game_load_differences` | `game_clear_differences` deletes every actor of it (§4h) |
+| +0x2adc | `diff_added_frames` | H | `game_clear_differences`, `game_ctor`, `game_load_differences`, `game_init` | `game_clear_differences`, `game_init` | the frames `game_load_differences` built and linked into the scene; `game_clear_differences` deletes each frame's actor, frees its placement and takes the frame out of the scene (§4h) |
+| +0x2aec | `diff_added_actors` | H | `game_ctor`, `game_dtor`, `game_load_differences`, `game_init` | `game_clear_differences`, `game_init`, `game_load_differences` | `game_clear_differences` deletes every actor of it (§4h) |
 | +0x2afc | `global_programs` | H | `game_clear_differences`, `game_ctor`, `game_dtor` | `game_clear_differences`, `game_global_program_run`, `game_load_differences` | scanned by name in `game_global_program_run` |
-| +0x2b0c | `frame_time_ms` | H | `game_init`, `game_save_game_load`, `game_tick` | `game_get_frame_time_ms`, `game_lightness_tick`, `game_save_game_save`, `game_tick`, `ai_action_new_back_look`, `ai_action_new_barricade_fight`, `ai_action_new_blocked_way` and 102 more | `game_get_frame_time_ms`, 148 callsites |
+| +0x2b0c | `frame_time_ms` | H | `game_init`, `game_save_game_load`, `game_tick` | `game_get_frame_time_ms`, `game_lightness_tick`, `game_save_game_save`, `game_tick`, `ai_action_new_back_look`, `ai_action_new_barricade_fight`, `ai_action_new_blocked_way` and 102 more, `ai_blob_log_add_blob`, `player_ai_walk`, `human_shooting`, `program_set_event` | `game_get_frame_time_ms`, 148 callsites |
 | +0x2b10 | `tick_stamp` | H | `game_init`, `game_save_game_load`, `game_tick` | `game_save_game_save`, `game_tick` | `game_tick` increments it and compares it with the `S_invisible_actor` stamps |
 | +0x2b14 | `frame_counter` | H | `game_init`, `game_tick` | `game_get_frame_count`, `game_tick`, `police_manager_register_collision_offence_for_target`, `police_manager_tick` | `game_init` zeroes it; `game_tick` increments it and runs its staged start-up switch while it is below 7 |
 | +0x2b18 | `pursuit_events` | H | `game_ctor` | `game_done`, `game_get_pursuit_event_manager`, `game_init`, `game_invalidate_actor`, `game_save_game_get_size`, `game_save_game_load`, `game_save_game_save` and 8 more | - |
 | +0x2b3c | `sound_arena` | H | `game_init` (by address, `sound_arena_init`), `game_invalidate_actor` (by address, `sound_arena_invalidate_actor`), `game_new_shoot` (by address, `sound_arena_emit_sound`), `human_notify_callback` (by address, `sound_arena_emit_sound`), `race_winners_replay_end` (by address, `sound_arena_init`) | `game_get_sound_arena` (returns the address), `entity_ai` (by address, `sound_arena_update_entity_sound_contacts`), `game_invalidate_actor`, `game_new_shoot`, `human_notify_callback` | `structs/sound_arena.md` |
 | +0x2d44 | `night_mission` | H | `game_init`, `game_set_night_mission` | `actor_shot_set_weapon`, `car_deactivate`, `car_game_init`, `car_reset`, `car_reset_seats_and_routes`, `car_update`, `hud_load_speedometer_odometer_texture` and 6 more | ⁵ |
 | +0x2d48 | `script_events` | H | `game_init`, `game_invalidate_actor`, `game_set_player_fire_event`, `game_set_player_horn_event`, `game_set_player_water_fall_event`, `game_set_timer_timeout_event` | `game_invalidate_actor`, `game_raise_horn_script_event`, `game_raise_player_fire_script_event`, `game_raise_timer_timeout_script_event`, `game_raise_water_fall_script_event` | the four `game_raise_*_script_event` functions |
-| +0x2d68 | `npc_kill_events` | H | `game_ctor` | `game_add_npc_kill_event`, `game_do_npc_kill_event`, `game_done`, `game_init` | matched by a killed entity's model name |
-| +0x2d78 | `driver_men` | H | `game_ctor`, `game_del_driver_man` | `game_add_driver_man`, `game_del_driver_man`, `game_done`, `game_init`, `game_tick` | - |
+| +0x2d68 | `npc_kill_events` | H | `game_ctor`, `game_done`, `game_dtor`, `game_init` | `game_add_npc_kill_event`, `game_do_npc_kill_event`, `game_done`, `game_init` | matched by a killed entity's model name |
+| +0x2d78 | `driver_men` | H | `game_ctor`, `game_del_driver_man`, `game_add_driver_man`, `game_done`, `game_dtor`, `game_init` | `game_add_driver_man`, `game_del_driver_man`, `game_done`, `game_init`, `game_tick` | - |
 | +0x2d88 | `wheel_frames_car` | H | `game_init` | `game_tick`, `human_movement` | `game_init` stores the frame count converted to a float; `human_movement` multiplies by it; §8a |
 | +0x2d8c | `wheel_frames_formula` | H | `game_init` | `game_tick` | `game_init` stores the frame count converted to a float; §8a |
 | +0x2d90 | `blood` | H | `game_ctor` | `game_done`, `game_init`, `game_tick` | - |
-| +0x2da0 | `police` | H | `game_ctor` | `game_destroy_control_signal`, `game_done`, `game_get_police_manager`, `game_init`, `game_tick`, `actor_is_possible_coll_all`, `car_ai_tick` and 26 more | address accessor `game_get_police_manager` |
+| +0x2da0 | `police` | H | `game_ctor` | `game_destroy_control_signal`, `game_done`, `game_get_police_manager`, `game_init`, `game_tick`, `actor_is_possible_coll_all`, `car_ai_tick` and 26 more, `player_ai`, `player_do_action_button_in_car`, `player_lock_controls`, `player_start_car_break_in`, `human_shooting` | address accessor `game_get_police_manager` |
 | +0x2e4c | `stacks_clear_pending` | H | `game_character_stack_push`, `game_float_stack_push`, `game_init`, `game_inventory_stack_push` | `game_character_stack_push`, `game_float_stack_push`, `game_inventory_stack_push` | §4f; `game_init` sets it; the first push of any of the three stacks after that clears it and empties all three; `game_save_game_load` refills the stacks and leaves the byte alone |
-| +0x2e50 | `inventory_stack` | H | `game_ctor`, `game_inventory_stack_clear` | `game_inventory_stack_clear`, `game_inventory_stack_pop`, `game_inventory_stack_push`, `game_save_game_get_size`, `game_save_game_load`, `game_save_game_save` | §4f |
-| +0x2e60 | `character_stack` | H | `game_character_stack_clear`, `game_ctor` | `game_character_stack_clear`, `game_character_stack_pop`, `game_character_stack_push`, `game_save_game_get_size`, `game_save_game_load`, `game_save_game_save` | §4f |
-| +0x2e70 | `float_stack` | H | `game_ctor`, `game_float_stack_clear`, `game_float_stack_pop` | `game_float_stack_clear`, `game_float_stack_pop`, `game_float_stack_push`, `game_save_game_get_size`, `game_save_game_load`, `game_save_game_save` | §4f |
-| +0x2e80 | `boxes` | H | `game_box_del`, `game_ctor` | `game_box_add`, `game_box_count_owned`, `game_box_count_owned_on_car`, `game_box_del`, `game_box_dest_set_ou`, `game_box_get_enemy_dest`, `game_box_move_to_dest` and 5 more | §4k |
-| +0x2e90 | `box_dests` | H | `game_ctor` | `game_box_dest_add`, `game_box_dest_count_owned`, `game_box_dest_set_ou`, `game_box_get_enemy_dest`, `game_box_move_to_dest`, `game_box_place_at_next_dest`, `game_box_repose_dest_player` and 2 more | §4k |
+| +0x2e50 | `inventory_stack` | H | `game_ctor`, `game_inventory_stack_clear`, `game_dtor`, `game_inventory_stack_pop` | `game_inventory_stack_clear`, `game_inventory_stack_pop`, `game_inventory_stack_push`, `game_save_game_get_size`, `game_save_game_load`, `game_save_game_save` | §4f |
+| +0x2e60 | `character_stack` | H | `game_character_stack_clear`, `game_ctor`, `game_character_stack_pop`, `game_dtor`, `game_save_game_load` | `game_character_stack_clear`, `game_character_stack_pop`, `game_character_stack_push`, `game_save_game_get_size`, `game_save_game_load`, `game_save_game_save` | §4f |
+| +0x2e70 | `float_stack` | H | `game_ctor`, `game_float_stack_clear`, `game_float_stack_pop`, `game_dtor`, `game_float_stack_push`, `game_save_game_load` | `game_float_stack_clear`, `game_float_stack_pop`, `game_float_stack_push`, `game_save_game_get_size`, `game_save_game_load`, `game_save_game_save` | §4f |
+| +0x2e80 | `boxes` | H | `game_box_del`, `game_ctor`, `game_box_add`, `game_done`, `game_dtor`, `game_init` | `game_box_add`, `game_box_count_owned`, `game_box_count_owned_on_car`, `game_box_del`, `game_box_dest_set_ou`, `game_box_get_next_frame`, `game_box_move_to_dest` and 5 more | §4k |
+| +0x2e90 | `box_dests` | H | `game_ctor`, `game_box_dest_add`, `game_done`, `game_dtor`, `game_init` | `game_box_dest_add`, `game_box_dest_count_owned`, `game_box_dest_set_ou`, `game_box_get_next_frame`, `game_box_move_to_dest`, `game_box_place_at_dest`, `game_box_repose_dest_player` and 2 more | §4k |
 | +0x2ea0 | `carried_box_node` | H | `game_box_dest_set_ou`, `game_box_repose_dest_player`, `game_ctor` | `game_box_dest_set_ou`, `game_box_repose_dest_player`, `game_ctor` | an `S_using_object` (`structs/using_object.md` §1a): `game_ctor` zeroes the members a new record gets; `game_box_dest_set_ou` and `game_box_repose_dest_player` fill it (the destination frame and its world position, `radius_sq` 1.0, `item_id` 1, `action_code` `0x7db`, `self`) and register it with `using_object_add_object` |
 | +0x2ed8 | `tearing_down` | H | `game_done`, `game_init` | `human_game_done`, `police_manager_free_temp_enemy` | `game_done` sets it, `game_init` clears it; `human_game_done` and `police_manager_free_temp_enemy` test it |
 | +0x2edc | `race_state` | H | `game_init`, `game_set_race_state`, `game_tick` | `game_get_race_state`, `game_tick` | - |
 | +0x2ee0 | `race_result_register` | H | `game_set_race_result_register`, `game_tick` | `game_tick` | - |
-| +0x2ee4 | `death_queue` | H | `game_ctor`, `game_dtor`, `game_process_death_actors` | `game_death_actor_add`, `game_done`, `game_init`, `game_process_death_actors`, `game_tick` | `game_process_death_actors` forces each death |
+| +0x2ee4 | `death_queue` | H | `game_ctor`, `game_dtor`, `game_process_death_actors`, `game_death_actor_add`, `game_init` | `game_death_actor_add`, `game_done`, `game_init`, `game_process_death_actors`, `game_tick` | `game_process_death_actors` forces each death |
 | +0x2ef4 | `cheat_buffer` | H | `game_init` | `game_cheat_check` | holds 31 characters and a NUL: `game_cheat_check` clears it above 30 |
-| +0x2f14 | `cheat_flags` | H | `game_cheat_check`, `game_init` | `game_car_gun_tick`, `game_cheat_check`, `gui_action_menu_ctor`, `gui_action_menu_tick`, `human_ai`, `human_do_castrate`, `human_do_hard_head` and 5 more | §2z; `basic/artifacts/cheats.md` |
-| +0x2f18 | `media` | H | `game_ctor`, `game_media_destroy`, `game_media_destroy_all` | `game_init`, `game_media_apply_volumes`, `game_media_create`, `game_media_destroy`, `game_media_destroy_all`, `game_media_fade_all`, `game_media_get` and 8 more | the `game_media_*` family |
-| +0x2f28 | `media_fades` | H | `game_ctor`, `game_media_destroy_all` | `game_init`, `game_media_destroy_all`, `game_media_fade`, `game_save_game_get_size`, `game_save_game_load`, `game_save_game_save`, `game_tick` | `game_media_fade` fills it, `game_tick` advances it; §2x |
+| +0x2f14 | `cheat_flags` | H | `game_cheat_check`, `game_init` | `game_car_gun_tick`, `game_cheat_check`, `gui_action_menu_ctor`, `gui_action_menu_tick`, `human_ai`, `human_do_castrate`, `human_do_hard_head` and 5 more, `player_do_action_button_on_foot`, `player_start_car_break_in`, `human_shooting` | §2z; `basic/artifacts/cheats.md` |
+| +0x2f18 | `media` | H | `game_ctor`, `game_media_destroy`, `game_media_destroy_all`, `game_dtor`, `game_init`, `game_media_create`, `game_save_game_load` | `game_init`, `game_media_apply_volumes`, `game_media_create`, `game_media_destroy`, `game_media_destroy_all`, `game_media_fade_all`, `game_media_get` and 8 more | the `game_media_*` family |
+| +0x2f28 | `media_fades` | H | `game_ctor`, `game_media_destroy_all`, `game_dtor`, `game_init`, `game_media_fade`, `game_save_game_load`, `game_tick` | `game_init`, `game_media_destroy_all`, `game_media_fade`, `game_save_game_get_size`, `game_save_game_load`, `game_save_game_save`, `game_tick` | `game_media_fade` fills it, `game_tick` advances it; §2x |
 | +0x2f38 | `media_id_next` | H | `game_init`, `game_media_create`, `game_save_game_load` | `game_media_create`, `game_save_game_save` | - |
-| +0x2f40 | `talk_queue` | H | `game_ctor`, `game_human_talk_del`, `game_human_talk_stop_for_human` | `game_human_talk_add`, `game_human_talk_del`, `game_human_talk_stop_for_human`, `game_init` | §4g |
+| +0x2f40 | `talk_queue` | H | `game_ctor`, `game_human_talk_del`, `game_human_talk_stop_for_human`, `game_dtor`, `game_human_talk_add`, `game_init` | `game_human_talk_add`, `game_human_talk_del`, `game_human_talk_stop_for_human`, `game_init` | §4g |
 | +0x2f50 | `car_gun_frame` | H | `game_done`, `game_init` | `game_car_gun_tick`, `game_done` | `game_init` stores 0 and `game_done` releases it; no code creates it, so the tick's body past its gate never has a frame to work on (§3c `game_car_gun_tick`) |
 | +0x2f54 | `unk_2f54` | U | `game_done`, `game_init` | `game_done` | two slots: `game_init` stores 0, `game_done` releases each through its vtable slot 0 and stores 0; no code creates them and `game_car_gun_tick` does not touch them (Open item 5) |
 | +0x2f5c | `car_gun_muzzle_frames` | H | - | `game_car_gun_tick` | read through the walking pointer of the `+0x2f64` row; a set slot gives the origin and the frame argument of `game_new_shoot`; no store in `.text` |
 | +0x2f64 | `car_gun_eject_frames` | H | no store in `.text` (`game_car_gun_tick` takes the address only to read) | `game_car_gun_tick` (by address: a pointer walking down from `+0x2f64` reads the four slots `+0x2f5c..+0x2f68`) | a set slot is the frame reference of `game_new_cartridge` |
-| +0x2f6c | `car_gun_car` | H | `game_car_gun_tick`, `game_init` | `game_car_gun_tick` | the player's car the frame is linked under, at the height `size.y - pivot.y` |
+| +0x2f6c | `car_gun_car` | H | `game_car_gun_tick`, `game_init` | `game_car_gun_tick` | the player's car the frame is linked under, at the height `size.y - pivot.y`; `game_car_gun_tick` stores it only after `kind == KIND_C_car` |
 | +0x2f70 | `car_gun_target` | H | `game_car_gun_tick`, `game_init` | `game_car_gun_tick` | the nearest car or active human of the scan; a human is aimed at 1.3 above its position |
 | +0x2f74 | `car_gun_fire_timer` | H | `game_car_gun_tick` | `game_car_gun_tick` | reloads 330 ms |
 | +0x2f78 | `car_gun_scan_timer` | H | `game_car_gun_tick` | `game_car_gun_tick` | reloads 20 ms without a target, 250 ms with one |
-| +0x2f7c | `pending_actor_lookups` | H | `game_ctor`, `game_flush_pending_actor_lookups` | `game_flush_pending_actor_lookups`, `game_init`, `game_tick` | drained by `game_flush_pending_actor_lookups`; no code appends to it: the end pointer `+0x2f84` is stored only by `game_ctor` and the flush (§2y) |
-| +0x2f8c | `script_particles` | H | `game_ctor`, `game_particle_destroy_all` | `game_particle_add`, `game_particle_destroy_all` | §3 `game_particle_add` |
+| +0x2f7c | `pending_actor_lookups` | H | `game_ctor`, `game_flush_pending_actor_lookups`, `game_dtor`, `game_init` | `game_flush_pending_actor_lookups`, `game_init`, `game_tick` | drained by `game_flush_pending_actor_lookups`; no code appends to it: the end pointer `+0x2f84` is stored only by `game_ctor`, `game_init` (it erases the whole range) and the flush (§2y) |
+| +0x2f8c | `script_particles` | H | `game_ctor`, `game_particle_destroy_all`, `game_dtor`, `game_particle_add` | `game_particle_add`, `game_particle_destroy_all` | §3 `game_particle_add` |
 | +0x2f9c | `heavy_init` | H | `game_init`, `game_set_heavy_init_enabled` | `game_done`, `game_init`, `game_tick` | `game_init` sets it to 1, the script command `noanimpreload` clears it through `game_set_heavy_init_enabled(0)`. While set, `game_init` loads the 43 shadow meshes (also gated on `load_pending`), preloads the animation tracks and builds the model-backed pools, and the racing life cycle runs: `racing_game_init` in `game_init`, `racing_game_done` in `game_done`, the race check in `game_tick`. While clear, `game_init` restores the saved sound volume instead |
-| +0x2fa0 | `city_music_areas` | H | `game_ctor` | `game_done`, `game_load_city_music_areas`, `game_tick` | §4h |
+| +0x2fa0 | `city_music_areas` | H | `game_ctor`, `game_done`, `game_dtor`, `game_load_city_music_areas` | `game_done`, `game_load_city_music_areas`, `game_tick` | §4h; `game_enum_city_music_areas` keeps only frames of type 14 (an area, `structs/i3d_frame.md` §5b) and `game_tick` calls the area containment slot `+0x5c` |
 | +0x2fb0 | `city_music_timer` | H | `game_init`, `game_tick` | `game_tick` | §4h |
-| +0x2fb4 | `city_music_track` | H | `game_city_music_off`, `game_init`, `game_tick` | `game_tick` | §4h |
-| +0x2fb8 | `city_music_pending` | H | `game_city_music_off`, `game_init`, `game_save_game_load`, `game_tick` | `game_city_music_off`, `game_save_game_save`, `game_tick` | §4h |
-| +0x2fbc | `city_music_channel` | H | `game_city_music_off`, `game_init`, `game_save_game_load`, `game_tick` | `game_city_music_off`, `game_save_game_save`, `game_tick` | §4h |
+| +0x2fb4 | `city_music_area` | H | `game_city_music_off`, `game_init`, `game_tick` | `game_tick` | a pointer to one of the areas at `+0x2fa4`; `game_tick` starts new music only when the player stands in another area; §4h |
+| +0x2fb8 | `city_music_current` | H | `game_city_music_off`, `game_init`, `game_save_game_load`, `game_tick` | `game_city_music_off`, `game_save_game_save`, `game_tick` | §4h |
+| +0x2fbc | `city_music_outgoing` | H | `game_city_music_off`, `game_init`, `game_save_game_load`, `game_tick` | `game_city_music_off`, `game_save_game_save`, `game_tick` | §4h |
 | +0x2fc0 | `city_music_paused` | H | `game_city_music_set_paused`, `game_init` | `game_tick` | §4h |
-| +0x2fc4 | `film_music` | H | `game_clear_film_music`, `game_ctor`, `game_media_destroy_all` | `game_clear_film_music`, `game_get_film_music`, `game_init`, `game_media_destroy_all`, `game_set_film_music` | §4h |
+| +0x2fc4 | `film_music` | H | `game_clear_film_music`, `game_ctor`, `game_media_destroy_all`, `game_dtor`, `game_init`, `game_set_film_music` | `game_clear_film_music`, `game_get_film_music`, `game_init`, `game_media_destroy_all`, `game_set_film_music` | §4h |
 | +0x2fd4 | `game_over_delay` | H | `game_init`, `game_tick` | `game_tick` | `game_init` sets 7000; once the player actor's death latch `+0x5e` is set, `game_tick` counts it down, starts a 1000 ms fade and opens `gui_game_over` |
-| +0x2fd8 | `scratches` | H | `game_init` | `game_init`, `game_scratch_add`, `game_scratch_delete_from_car`, `game_scratch_get_free_idx` | §4i; `game_init` zeroes the 400 dwords |
-| +0x3618 | `scream_areas` | H | `game_ctor` | `game_done`, `game_init`, `game_load_scream_areas`, `game_tick`, `game_tick_scream_areas` | - |
+| +0x2fd8 | `scratches` | H | `game_init` | `game_init`, `game_scratch_add`, `game_scratch_delete_from_car`, `game_scratch_get_free_idx`, `game_scratch_recompile` | §4i; `game_init` zeroes the 400 dwords |
+| +0x3618 | `scream_areas` | H | `game_ctor`, `game_dtor`, `game_load_scream_areas` | `game_done`, `game_init`, `game_load_scream_areas`, `game_tick`, `game_tick_scream_areas` | - |
 | +0x3628 | `scream_mask` | H | `game_init`, `game_tick_scream_areas` | `human_new_scream` | read by `human_new_scream` |
 | +0x362c | `scream_timer` | H | `game_init`, `game_tick` | `game_tick` | `game_init` seeds it -1 |
 | +0x3630 | `weather_on` | H | `game_apply_weather_detail_level`, `game_init` | `game_apply_weather_detail_level`, `game_done` | `game_init` reads it from the scene, `game_done` writes it back |
 | +0x3634 | `weather_particles` | H | `game_apply_weather_detail_level`, `game_init` | `game_apply_weather_detail_level`, `game_done` | `game_init` reads it from the scene, `game_done` writes it back |
 | +0x3638 | `rain_buffer_size` | H | `game_init`, `game_set_rain_buffer_size`, `game_tick` | `game_tick` | the script command `weather_preparebuffer`; the Mafia Script Data Reference gives 3900. `game_init` seeds -1; `game_tick` applies it and resets it |
 | +0x363c | `load_pending` | H | `game_init`, `mission_open` | `game_init` | `mission_open` sets it, `game_init` clears it at its tail |
-| +0x363d | `done_intern_ran` | H | `game_done_intern`, `game_init`, `mission_open` | `game_done_intern` | `mission_open` clears it |
+| +0x363d | `pools_built` | H | `game_done_intern`, `game_init`, `mission_open` | `game_done_intern` | `game_init` sets it when the pools exist; `game_done_intern` works only while it is set and clears it first; `mission_open` clears it |
 | +0x363e | `score_on` | H | `game_freeride_score_set_on`, `game_init`, `game_save_game_load` | `game_freeride_score_set`, `game_save_game_load`, `game_save_game_save`, `car_explosion`, `human_hit`, `human_hit_in_car`, `pedestrian_hit` | §4j |
 | +0x3640 | `score` | H | `game_freeride_score_set`, `game_init`, `game_save_game_load` | `game_freeride_score_get`, `game_freeride_score_set_on`, `game_save_game_load`, `game_save_game_save`, `car_explosion`, `human_hit`, `human_hit_in_car` and 2 more | §4j |
 | +0x3644 | `camera_rot_repair` | H | `game_init`, `game_set_camera_rot_repair`, `game_tick` | `game_tick` | `game_set_camera_rot_repair` sets it with the saved quaternion |
@@ -663,9 +690,9 @@ checked for the field's displacement in the function's disassembly. The bound of
 | +0x3668 | `car_sound_budget` | H | `game_init`, `game_tick` | `game_tick`, `game_tick_car_sound_manager` | `game_tick_car_sound_manager` |
 | +0x366c | `car_sound_timer` | H | `game_tick` | `game_tick` | `game_tick` |
 | +0x3670 | `car_sound_pass` | H | `game_tick` | `game_tick`, `game_tick_car_sound_manager` | `game_tick` |
-| +0x3674 | `name_free_list` | H | `game_add_frame_for_shadow`, `game_ctor`, `game_done` | `game_add_frame_for_shadow`, `game_done`, `game_init` | `game_add_frame_for_shadow` interns and returns shadow names here |
+| +0x3674 | `name_free_list` | H | `game_add_frame_for_shadow`, `game_ctor`, `game_done`, `game_dtor`, `game_init` | `game_add_frame_for_shadow`, `game_done`, `game_init`, `game_del_frame_for_shadow` | `game_add_frame_for_shadow` interns and returns shadow names here |
 | +0x3684 | `item_blur_on` | H | `game_init`, `game_item_blur_done` | `game_tick` | - |
-| +0x3688 | `item_blurs` | H | `game_ctor`, `game_item_blur_del_item`, `game_item_blur_done` | `game_init`, `game_invalidate_actor`, `game_item_blur_del_item`, `game_item_blur_done`, `game_item_blur_tick` | - |
+| +0x3688 | `item_blurs` | H | `game_ctor`, `game_item_blur_del_item`, `game_item_blur_done`, `game_dtor` | `game_init`, `game_invalidate_actor`, `game_item_blur_del_item`, `game_item_blur_done`, `game_item_blur_tick` | - |
 
 ¹ The gate is `mov al,[ebp+0x164]; test al,al; je` around the `game_lightness_tick` call, followed
 by the non-empty `+0x154 .. +0x158` test and `*(g_act_mission + 0x9c) >= 2` (a detail-quality setting).
@@ -708,7 +735,7 @@ embedded local multiplayer player record.
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x00 | `frame` | H | `game_add_frame_placement` | `game_del_frame_placement` | - |
+| +0x00 | `frame` | H | `game_add_frame_placement` | `game_del_frame_placement`, `game_free_frame_placement_recursive`, `game_invalidate_frame_recursive`, `game_done` | - |
 | +0x04 | `pos` | H | `game_add_frame_placement` | `game_done`, `game_init` | - |
 | +0x10 | `rotation` | H | `game_add_frame_placement` | `game_done`, `game_init` | the frame's quaternion is materialised first when it is stale |
 | +0x20 | `scale` | H | `game_add_frame_placement` | `game_done`, `game_init` | - |
@@ -745,7 +772,7 @@ embedded local multiplayer player record.
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x00 | `node` | H | `game_collect_road_block_node` | `police_manager_spawn_roadblock_in_neighbor_cells` | - |
+| +0x00 | `node` | H | `game_collect_road_block_node` | `actor_is_possible_coll_all`, `police_manager_spawn_roadblock_in_neighbor_cells` | - |
 | +0x02 | `engaged` | H | `game_collect_road_block_node`, `police_manager_tick` | `actor_is_possible_coll_all`, `police_manager_tick` | `game_collect_road_block_node` stores 0; `police_manager_tick` sets it when a roadblock-eligible suspect is within 150 units of the node and calls `police_manager_spawn_roadblock_in_neighbor_cells`, and clears it when none is within 200; `actor_is_possible_coll_all` collides only against engaged records, 40 units around the node |
 | +0x04 | `actors` | H | `game_collect_road_block_node`, `police_manager_spawn_roadblock_in_neighbor_cells`, `police_manager_tick` | `police_manager_tick` | `police_manager_spawn_roadblock_in_neighbor_cells` appends each car and officer it deploys from the pools; on disengage `police_manager_tick` sends every kind-`0x1b` entry event `0x13`, hands it to `police_manager_npc_list_push` and empties the vector |
 
@@ -753,18 +780,18 @@ embedded local multiplayer player record.
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x00 | `frame` | H | `game_collect_telephone`, `game_load_telephones` | `game_telephone_list_contains_key`, `game_telephone_list_erase_by_key`, `ai_action_new_police_call`, `entity_action_tick` | 0 for a device of the city cache: the two task readers then take the position from `cache_instance` |
-| +0x04 | `cache_instance` | H | `game_collect_telephone`, `game_load_telephones` | `ai_action_new_police_call`, `entity_action_tick` | `game_collect_telephone` stores 0; the second half of `game_load_telephones` stores the alarm or phone-box instance of the city cache (`structs/cache_base_block.md`); read as `[+0x04] + 0x08`, the instance's `pos`, in `entity_action_tick` case `0x28` |
-| +0x08 | `type` | H | `game_collect_telephone`, `game_load_telephones` | - | no reader in the 6 callsites of `game_telephone_at` or in `ai_action_new_police_call` |
+| +0x00 | `frame` | H | `game_collect_telephone`, `game_load_telephones` | `game_telephone_list_contains_key`, `game_telephone_list_erase_by_key`, `ai_action_new_police_call`, `entity_action_tick`, `police_action_tick`, `telephone_vector_erase_range` | 0 for a device of the city cache: the two task readers then take the position from `cache_instance` |
+| +0x04 | `cache_instance` | H | `game_collect_telephone`, `game_load_telephones` | `ai_action_new_police_call`, `entity_action_tick`, `police_action_tick`, `telephone_vector_erase_range` | `game_collect_telephone` stores 0; the second half of `game_load_telephones` stores the alarm or phone-box instance of the city cache (`structs/cache_base_block.md`); read as `[+0x04] + 0x08`, the instance's `pos`, in `entity_action_tick` case `0x28` |
+| +0x08 | `type` | H | `game_collect_telephone`, `game_load_telephones`, `telephone_vector_erase_range` | `ai_action_new_police_call`, `telephone_vector_erase_range` | `ai_action_new_police_call` picks the two standing positions by it; no reader in the 6 callsites of `game_telephone_at` |
 
 ### 2g. `S_shoot`
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x00 | `pos` | H | `game_new_shoot`, `game_tick_shoot` | `game_tick_shoot` | - |
-| +0x0c | `velocity` | H | `game_new_shoot` | `game_tick_shoot` | - |
+| +0x00 | `origin` | H | `game_new_shoot` | `game_tick_shoot` | `origin` + `flight` is the end of the flight |
+| +0x0c | `flight` | H | `game_new_shoot` | `game_tick_shoot` | normalised into a local for the step; the field keeps its length |
 | +0x18 | `range` | H | `game_new_shoot`, `game_tick_shoot` | `game_tick_shoot` | - |
-| +0x1c | `prev_pos` | H | `game_new_shoot`, `game_tick_shoot` | `game_tick_shoot` | - |
+| +0x1c | `cur_pos` | H | `game_new_shoot`, `game_tick_shoot` | `game_tick_shoot` | starts at `origin`; the line test runs from the old to the new value |
 | +0x28 | `damage` | H | `game_new_shoot` | `game_tick_shoot` | - |
 | +0x2c | `owner` | H | `game_new_shoot` | `game_invalidate_actor`, `game_tick_shoot` | - |
 | +0x30 | `hit_frame` | H | `game_new_shoot` | `game_tick_shoot` | set when the struck face's material is `0x18` (glass) or `0x29` and its flags have `0xc0`; `game_tick_shoot` breaks it with `glass_shatter_break_frame` (`0x18`) or `crash_obj_create_from_model` (`0x29`) |
@@ -772,7 +799,7 @@ embedded local multiplayer player record.
 | +0x38 | `hit_pos` | H | `game_new_shoot` | `game_tick_shoot` | - |
 | +0x44 | `hit_normal` | H | `game_new_shoot` | `game_tick_shoot` | - |
 | +0x50 | `hit` | H | `game_new_shoot` | `game_tick_shoot` | 1 when a face was struck |
-| +0x54 | `impact_sound` | H | `game_new_shoot` | `game_tick_shoot` | `g_surface_material_table + 0x24`, stride `0x170` |
+| +0x54 | `impact_sound` | H | `game_new_shoot`, `game_tick_shoot` | `game_tick_shoot` | `g_surface_material_table + 0x24`, stride `0x170` |
 | +0x58 | `material` | H | `game_new_shoot` | `game_tick_shoot` | - |
 
 ### 2h. `S_hydrant`
@@ -788,18 +815,18 @@ embedded local multiplayer player record.
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x00 | `sound` | H | `game_play_3d_sound` | `game_clear_effects`, `game_stop_3d_sound`, `game_tick` | - |
-| +0x04 | `handle` | H | `game_play_3d_sound` | `game_stop_3d_sound` | - |
+| +0x00 | `sound` | H | `game_play_3d_sound` | `game_clear_effects`, `game_stop_3d_sound`, `game_tick`, `game_play_3d_sound_by_name` | - |
+| +0x04 | `handle` | H | `game_play_3d_sound`, `game_play_3d_sound_by_name` | `game_stop_3d_sound` | - |
 | +0x08 | `target_volume` | H | `game_play_3d_sound_by_name` | `game_tick` | - |
 | +0x0c | `fade_rate` | H | `game_play_3d_sound_by_name`, `game_stop_3d_sound` | `game_tick` | - |
-| +0x10 | `fading` | H | `game_stop_3d_sound` | `game_tick` | - |
-| +0x14 | `last_position` | H | `game_tick` | `game_tick` | - |
+| +0x10 | `fading` | H | `game_stop_3d_sound`, `game_tick`, `game_play_3d_sound`, `game_play_3d_sound_by_name` | `game_tick` | - |
+| +0x14 | `last_position` | H | `game_tick`, `game_play_3d_sound`, `game_play_3d_sound_by_name` | `game_tick` | - |
 
 ### 2j. `S_decal_projector`
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x00 | `projector` | H | `game_init` | `game_clear_projectors_for_frame`, `game_create_track_effect`, `game_done_intern` | - |
+| +0x00 | `projector` | H | `game_init` | `game_clear_projectors_for_frame`, `game_create_track_effect`, `game_done_intern` | `game_init` stores `create_visual(I3D_VISUAL_PROJECTOR)` (`structs/i3d_frame.md` §1k) |
 | +0x04 | `coll` | H | `game_ctor` | `game_create_track_effect` | - |
 | +0x4c | `registered` | H | `game_create_track_effect` | `game_create_track_effect` | - |
 | +0x4d | `growing` | H | `game_create_track_effect`, `game_tick` | `game_tick` | - |
@@ -840,9 +867,9 @@ embedded local multiplayer player record.
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x00 | `model` | H | `game_add_driver_man` | `game_del_driver_man`, `game_tick` | - |
-| +0x04 | `anim_set` | H | `game_add_driver_man` | `game_del_driver_man`, `game_tick` | - |
-| +0x08 | `car` | H | `game_add_driver_man` | `game_tick` | - |
+| +0x00 | `model` | H | `game_add_driver_man` | `game_del_driver_man`, `game_tick`, `game_done` | - |
+| +0x04 | `car` | H | `game_add_driver_man`, `game_del_driver_man` | `game_del_driver_man`, `game_tick` | `game_tick` reads its `steer_angle` and `steer_lock_now` (`car + 0x714` / `+ 0x6fc`) |
+| +0x08 | `anim_channel` | H | `game_add_driver_man`, `game_del_driver_man` | `game_del_driver_man`, `game_tick`, `game_done` | the channel argument of the model's `set_animation` (`game_add_driver_man`, which then releases the animation set), `set_anim_time` (`game_tick`) and `stop_animation` (`game_del_driver_man`) |
 | +0x0c | `formula` | H | `game_add_driver_man` | `game_tick` | - |
 
 ### 2p. `S_box_placement`
@@ -853,25 +880,25 @@ embedded local multiplayer player record.
 | +0x04 | `use_node` | H | `game_box_add` | `game_box_del`, `game_box_recompile` | a `0x38`-byte `S_using_object` (`structs/using_object.md` §1a) allocated by `game_box_add`; `game_box_recompile` fills it (the frame and its world position, `radius_sq` 0.5, `item_id` 1, `action_code` `0x7da`, `self`) and registers it, or takes it out of the registry |
 | +0x08 | `coll` | H | `game_box_add`, `game_box_recompile_for_car` | `game_box_del`, `game_box_recompile_for_car` | type `0x40`, the frame, flags `0x1000`, the world centre, radius = the largest scale times the bound radius, the six bound dwords, and pointers to the frame's world matrix and to `inv_world`; entered with `collision_dyn_insert`, removed with `collision_dyn_erase` |
 | +0x50 | `inv_world` | H | `game_box_add`, `game_box_recompile_for_car` | - | no reader in the class: `coll` holds its address at record `+0x48` |
-| +0x90 | `owner` | H | `game_box_add` | `game_box_count_owned`, `game_box_count_owned_on_car`, `game_box_recompile` | - |
-| +0x94 | `usable` | H | `game_box_add`, `game_box_place_at_next_dest`, `game_box_recompile_for_car` | `game_box_recompile` | 1 from `game_box_add`; cleared while the box is loaded on a car (`game_box_recompile_for_car` with 0, `game_box_place_at_next_dest`) and set by `game_box_recompile_for_car` with 1 |
+| +0x90 | `group` | H | `game_box_add` | `game_box_count_owned`, `game_box_count_owned_on_car`, `game_box_recompile` | the number of `C_human.carried_box_group` |
+| +0x94 | `usable` | H | `game_box_add`, `game_box_place_at_dest`, `game_box_recompile_for_car` | `game_box_recompile` | 1 from `game_box_add`; cleared while the box is loaded on a car (`game_box_recompile_for_car` with 0, `game_box_place_at_dest`) and set by `game_box_recompile_for_car` with 1 |
 
 ### 2q. `S_box_dest`
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x00 | `frame` | H | `game_box_dest_add` | `game_box_dest_set_ou`, `game_box_get_enemy_dest` | - |
-| +0x04 | `owner` | H | `game_box_dest_add` | `game_box_dest_count_owned` | - |
+| +0x00 | `frame` | H | `game_box_dest_add` | `game_box_dest_set_ou`, `game_box_get_next_frame` | - |
+| +0x04 | `group` | H | `game_box_dest_add` | `game_box_dest_count_owned` | - |
 
 ### 2r. `S_i_show`
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x00 | `show` | H | `game_media_create` | `game_media_destroy`, `game_media_get` | - |
-| +0x04 | `id` | H | `game_media_create` | `game_media_destroy`, `game_media_get` | - |
-| +0x08 | `flags` | H | `game_media_create`, `game_media_set_loop` | `game_save_game_get_size`, `game_save_game_save`, `game_tick` | `game_media_create` stores its creation argument; bit `0x2` = the entry is left out of the save |
-| +0x0c | `name` | H | `game_media_open` | `game_media_destroy` | - |
-| +0x10 | `volume` | H | `game_media_store_volume` | `game_media_apply_volumes` | - |
+| +0x00 | `show` | H | `game_media_create` | `game_media_destroy`, `game_media_get`, `game_media_apply_volumes`, `game_media_destroy_all`, `game_media_fade_all`, `game_pause_all_sounds`, `game_save_game_load`, `game_tick`, `game_save_game_save` | - |
+| +0x04 | `id` | H | `game_media_create`, `game_save_game_load` | `game_media_destroy`, `game_media_get`, `game_save_game_save`, `game_media_fade_all`, `game_tick` | - |
+| +0x08 | `flags` | H | `game_media_create`, `game_media_set_loop`, `game_save_game_load` | `game_save_game_get_size`, `game_save_game_save`, `game_tick` | `game_media_create` stores its creation argument; bit `0x2` = the entry is left out of the save |
+| +0x0c | `name` | H | `game_media_open` | `game_media_destroy`, `game_save_game_save`, `game_media_destroy_all`, `game_save_game_load` | - |
+| +0x10 | `volume` | H | `game_media_store_volume` | `game_media_apply_volumes`, `game_media_fade_all` | - |
 
 ### 2s. `S_enemy_talk`
 
@@ -884,16 +911,16 @@ embedded local multiplayer player record.
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x00 | `scratch_frame` | H | `game_scratch_add` | `game_scratch_delete_from_car` | - |
+| +0x00 | `scratch_frame` | H | `game_init`, `game_scratch_add` | `game_scratch_add`, `game_scratch_delete_from_car`, `game_scratch_recompile` | `game_init` stores `create_visual(I3D_VISUAL_PROJECTOR)` into every slot, and `game_scratch_add` calls its projector slots `set_texture` (`+0x70`, a decal material), `set_orthogonal`, `set_alpha`, `set_color` and `set_mode` (`structs/i3d_frame.md` §1k) |
 | +0x04 | `car` | H | `game_scratch_add`, `game_scratch_delete_from_car` | `game_scratch_delete_from_car`, `game_scratch_get_free_idx`, `game_scratch_recompile` | - |
-| +0x08 | `source_frame` | H | `game_scratch_add` | `game_scratch_recompile` | - |
+| +0x08 | `source_frame` | H | `game_scratch_add` | `game_scratch_recompile` | an `OBJ_` visual (`game_scratch_add` gates on the class tag); `game_scratch_recompile` calls its visual slots `+0x60` and `+0x5c` around the rebuild |
 | +0x0c | `age` | H | `game_scratch_add`, `game_scratch_get_free_idx` | `game_scratch_add`, `game_scratch_get_free_idx` | the name is the field's use as a tie-break: the least reused of three nearby marks is taken |
 
 ### 2u. `S_scream_area`
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x00 | `frame` | H | `game_collect_scream_area` | `game_tick_scream_areas` | - |
+| +0x00 | `frame` | H | `game_collect_scream_area` | `game_tick_scream_areas` | `game_collect_scream_area` keeps only frames of type 14 (an area, `structs/i3d_frame.md` §5b); `game_tick_scream_areas` calls the area containment slot `+0x5c` |
 | +0x04 | `mask` | H | `game_collect_scream_area` | `game_tick_scream_areas` | - |
 
 ### 2v. `S_item_blur`
@@ -902,7 +929,7 @@ embedded local multiplayer player record.
 |---|---|---|---|---|---|
 | +0x00 | `actor` | H | - | `game_invalidate_actor`, `game_item_blur_tick` | the tick gates on its `in_camera_sector` (`+0x5f`) and its frame (`+0x68`) |
 | +0x04 | `frame` | H | - | `game_item_blur_tick` | - |
-| +0x08 | `sub_items` | H | - | `game_item_blur_del_item`, `game_item_blur_tick` | `game_item_blur_del_item` frees the array |
+| +0x08 | `pieces` | H | - | `game_item_blur_del_item`, `game_item_blur_tick` | `game_item_blur_del_item` frees the array |
 | +0x0c | `sub_item_count` | H | - | `game_item_blur_del_item`, `game_item_blur_tick` | - |
 | +0x10 | `prev_pos` | H | `game_item_blur_tick` | `game_item_blur_tick` | - |
 | +0x1c | `speed` | H | `game_item_blur_tick` | `game_item_blur_tick` | the streaks show at 1.0 or more |
@@ -918,7 +945,7 @@ No code appends a record: the vector's end `+0x3690` is stored only by `game_cto
 |---|---|---|---|---|---|
 | +0x00 | `sound` | H | `game_pause_scene_sounds_recursive` | `game_play_all_sounds` | a playing sound frame (visual type 4) |
 | +0x04 | `volume` | H | `game_pause_scene_sounds_recursive` | `game_play_all_sounds` | the sound's `volume` (`structs/i3d_frame.md`); put back through its vtable `+0x68` |
-| +0x08 | `unk_08` | U | `game_pause_scene_sounds_recursive` | `game_play_all_sounds` | the sound's `+0x188`; put back through its vtable `+0x64`; the meaning is inside `LS3DF.dll` (Open item 5) |
+| +0x08 | `out_volume` | M | `game_pause_scene_sounds_recursive` | `game_play_all_sounds` | the sound's `+0x188`, a float; put back through its vtable `+0x64`, `set_out_vol` |
 | +0x0c | `looped` | H | `game_pause_scene_sounds_recursive` | `game_play_all_sounds` | the sound's byte `+0x164`; put back through its vtable `+0x6c`, the slot `game_add_hydrant` calls with 1 on its looped sound |
 | +0x10 | `play_position` | H | `game_pause_scene_sounds_recursive` | `game_play_all_sounds` | the result of the sound's vtable `+0x80`; put back through `+0x70` once the sound is switched on and playing |
 
@@ -928,7 +955,7 @@ No code appends a record: the vector's end `+0x3690` is stored only by `game_cto
 |---|---|---|---|---|---|
 | +0x00 | `media_id` | H | `game_media_fade`, `game_save_game_load` | `game_media_fade`, `game_save_game_save`, `game_tick` | `game_media_fade` erases the id's older record, sets the volume to `from_volume` and appends `{id, from, to, 0, duration}` |
 | +0x04 | `from_volume` | H | `game_media_fade`, `game_save_game_load` | `game_save_game_save`, `game_tick` | - |
-| +0x08 | `to_volume` | H | `game_media_fade`, `game_save_game_load` | `game_save_game_save`, `game_tick` | when a fade ends with a target below 0.005 and falling, `game_tick` stops the media; if the id is `city_music_channel` it destroys the media and stores -1 there |
+| +0x08 | `to_volume` | H | `game_media_fade`, `game_save_game_load` | `game_save_game_save`, `game_tick` | when a fade ends with a target below 0.005 and falling, `game_tick` stops the media; if the id is `city_music_outgoing` it destroys the media and stores -1 there |
 | +0x0c | `elapsed_ms` | H | `game_media_fade`, `game_save_game_load`, `game_tick` | `game_save_game_save`, `game_tick` | - |
 | +0x0e | `duration_ms` | H | `game_media_fade`, `game_save_game_load` | `game_save_game_save`, `game_tick` | - |
 
@@ -937,8 +964,8 @@ No code appends a record: the vector's end `+0x3690` is stored only by `game_cto
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
 | +0x00 | `program` | H | - | `game_flush_pending_actor_lookups` | ECX of `program_find_actor_later`; a record with 0 is skipped |
-| +0x04 | `actor_reg` | M | - | `game_flush_pending_actor_lookups` | the first argument of `program_find_actor_later`; named from the argument order, the callee's body was not read |
-| +0x08 | `guid` | M | - | `game_flush_pending_actor_lookups` | its second argument |
+| +0x04 | `actor_reg` | H | - | `game_flush_pending_actor_lookups` | the first argument of `program_find_actor_later`; it tests it against `actor_reg_count` and uses it as the index into `actor_regs` |
+| +0x08 | `guid` | H | - | `game_flush_pending_actor_lookups` | its second argument, passed on to `game_get_actor_from_guid` |
 
 No code appends a record (the `pending_actor_lookups` row of §2), so no field has a writer.
 
@@ -954,10 +981,24 @@ three of the nine bits it holds.
 | `0x4` | the S&W model 27 Magnum (id 7) takes its own branch when fired; no writer located (Open item 2) | `human_shooting`; `structs/grenade.md` |
 | `0x8` | enables the car-mounted gun of `game_car_gun_tick`; no writer located (Open item 2) | `game_car_gun_tick` |
 | `0x10` | `BOXER`: big hands | `game_cheat_check`, `player_set_hand_scale` |
-| `0x20` | any car can be taken: `player_try_use_car` skips its refusal when `garage_can_steal_car_model` says no; no writer located (Open item 2) | `player_do_action_button_on_foot`, `player_try_use_car` |
+| `0x20` | any car can be taken: `player_start_car_break_in` skips its refusal when `garage_can_steal_car_model` says no; no writer located (Open item 2) | `player_do_action_button_on_foot`, `player_start_car_break_in` |
 | `0x40` | `police_manager_tick` skips its offence block while set; no writer located (Open item 2) | `police_manager_tick` |
 | `0x80` | `PARNIK`: the steamboat figures | `game_cheat_check`, `bridge_set_steamboat_figures` |
 | `0x100` | `MUNICAK`: infinite ammo | `game_cheat_check`, `human_ai` |
+
+### 2aa. `S_car_by_distance`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | car | H | `game_tick_car_sound_manager` | `game_tick_car_sound_manager` | the car whose `vehicle.sounds_enabled` is tested before `sounds_change` (0 off, 0x7b on) |
+| +0x04 | distance_sq | H | `game_tick_car_sound_manager` | `compare_car_snd_by_distance` | dx * dx + dy * dy + dz * dz between the car frame and the camera, from the world matrices |
+
+### 2ab. `U_i_show_or_fade`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | show | H | `game_save_game_load` | `std_vector20_insert` (through the pointer) | the fill value for `media` |
+| +0x00 | fade | H | `game_save_game_load` | `std_vector10_insert_n` (through the pointer) | the fill value for `media_fades` |
 
 ## 3. Method family
 
@@ -1050,7 +1091,7 @@ classes' names (§5).
 | 0x005e7580 | `game_new_small_fires` | `NewSmallFires__6C_gameFR8S_vectori` | 0x002f6380 | CONFIRMED | Spawn N small fires at random offsets around a position (`rx² + ry² + 0.25`, `rand × 2` per fire). |
 | 0x005e7800 | `game_new_fire` | `NewFire__6C_gameFR8S_vectorP9I3D_frameiffb` | 0x002f6660 | CONFIRMED | Spawn one `C_fire` (its `fire_ctor` / `fire_init` pair) and register it at `+0x318`; its three callers are in `structs/fire.md` §5. |
 | 0x005e7a40 | `game_new_cartridge` | `NewCartidge__6C_gameFRP9I3D_frameR8S_vectorbb` | 0x002f6860 | CONFIRMED | Eject a shell casing from one of the two pools (§4l). The PS2 twin is an 8-byte `{ return; }` stub, so no casing is ever ejected on that build. |
-| 0x005e8010 | `game_new_grenade` | `NewGrenade__6C_gameFiR8S_vectorR8S_vectorbP9I3D_frame` | 0x002f6870 | CONFIRMED | Spawn a grenade/molotov projectile actor: type 0/1 → `2grenade.i3d`, 2/3 → `2mol.i3d`; allocate renderer frame type 9, model-cache lookup/evict, spawn a temporary actor. |
+| 0x005e8010 | `game_new_grenade` | `NewGrenade__6C_gameFiR8S_vectorR8S_vectorbP9I3D_frame` | 0x002f6870 | CONFIRMED | Spawn a grenade/molotov projectile actor of an `E_grenade_type` (`structs/grenade.md` §4a): type 0/1 → `2grenade.i3d`, 2/3 → `2mol.i3d`; allocate renderer frame type 9, model-cache lookup/evict, spawn a temporary actor. |
 | 0x005e8600 | `game_play_3d_sound_by_name` | `Play3DSound__6C_gameFP9I3D_framePCc13I3D_SOUNDTYPERC8S_vectorfffbfb` | 0x002f7020 | CONFIRMED | Creates, positions and starts a 3-D sound from a file name and returns its handle. |
 | 0x005e8790 | `game_stop_3d_sound` | `Stop3DSound__6C_gameFibf` | 0x002f7720 | CONFIRMED | Stop a 3D sound by handle: scan the `S_sound_play` vector at `+0x2f8`, match the id, stop and swap-remove. |
 | 0x005e8840 | `game_play_3d_sound` | `Play3DSound__6C_gameFP9I3D_sound` | 0x002f77d0 | CONFIRMED | Start a positional sound: virtual play call, increment the handle counter `+0x30c`, return the pre-increment value as the handle, `push_back` an `S_sound_play` record. |
@@ -1092,7 +1133,7 @@ classes' names (§5).
 | 0x005ec460 | `game_add_driver_man` | `AddDriverMan__6C_gameFP9I3D_modelP5C_carib` | 0x002fb620 | CONFIRMED | Attach a driver rig to a car and register it at `+0x2d7c`. Picks between two shipped assets: `AutoRidicVolant.I3D` (Czech for car-driver steering wheel) for an ordinary car and `FormuleVolant.I3D` for an open-wheel racer, selected by the trailing bool. |
 | 0x005ec700 | `game_del_driver_man` | `DelDriverMan__6C_gameFP9I3D_model` | 0x002fbc60 | CONFIRMED | Remove a driver rig from `+0x2d7c`. |
 | 0x005ec7e0 | `game_create_track_effect` | `CreateTrackEffect__6C_gameFR8S_vectorR8S_vectorfR8S_vectorfibfbbP9I3D_frame` | 0x002fbec0 | STRUCTURAL | Places a decal projector of the `+0x75c` pool at the ring cursor. |
-| 0x005ecff0 | `game_create_track_effect_between` | `CreateTrackEffect__6C_gameFR8S_vectorR8S_vectorR8S_vectorR8S_vectorfibfbbP9I3D_frame` | 0x002fbed0 | STRUCTURAL | The two-point form of the decal placer. |
+| 0x005ecff0 | `game_create_track_effect_with_up` | `CreateTrackEffect__6C_gameFR8S_vectorR8S_vectorR8S_vectorR8S_vectorfibfbbP9I3D_frame` | 0x002fbed0 | STRUCTURAL | The decal placer with an up vector in the place of the roll angle. |
 | 0x005ed920 | `game_create_grenade_track_effect` | `CreateTrackEffect_Grenade__6C_gameFR8S_vector` | 0x002fbee0 | CONFIRMED | Spawn a grenade-impact track/scorch effect at a position (constants −1.0 / 0.8 / 1.45 / 0.2, `pos.y + 1.0`, random). |
 | 0x005ed9d0 | `game_projector_advance_ring_cursor` | - | - | - | Steps the decal ring cursor `+0x29e4`, wrapping past 99. |
 | 0x005ed9f0 | `game_clear_projectors_for_frame` | `ClearProjectorsForFrame__6C_gameFP9I3D_frame` | 0x002fc0f0 | CONFIRMED | Hides every decal projector bound to a frame. |
@@ -1108,20 +1149,20 @@ classes' names (§5).
 | 0x005ee690 | `game_box_add` | `BoxPlacementAdd__6C_gameFP9I3D_framei` | 0x002fd040 | CONFIRMED | Register an `I3D_frame` as a placeable box in `+0x2e84` (marker `0x1d97c`); calls `game_add_temporary_actor_intern`. |
 | 0x005eeb70 | `game_box_del` | `BoxPlacementDel__6C_gameFP9I3D_frame` | 0x002fd440 | CONFIRMED | Unregister a box: `collision_dyn_erase`, `using_object_del_object` on its `use_node`, free of both, swap-remove from `+0x2e84`. |
 | 0x005eec50 | `game_box_recompile` | `BoxPlacementRecompile__6C_gameFv` | 0x002fd530 | CONFIRMED | Registers the `use_node` of every usable owned box (`action_code` `0x7da`) unless another usable box sits 0.2 to 1.0 above it within 0.4 squared horizontally; takes the record out of the registry otherwise. |
-| 0x005eeeb0 | `game_box_dest_add` | `BoxPlacementDestAdd__6C_gameFP9I3D_framei` | 0x002fd880 | CONFIRMED | Push a `{dest_frame, owner}` pair into the dest vector `+0x2e94`. |
+| 0x005eeeb0 | `game_box_dest_add` | `BoxPlacementDestAdd__6C_gameFP9I3D_framei` | 0x002fd880 | CONFIRMED | Push a `{dest_frame, group}` pair into the dest vector `+0x2e94`. |
 | 0x005ef080 | `game_box_dest_set_ou` | `BoxPlacementDestSetOU__6C_gameFbP9I3D_frame` | 0x002fd940 | CONFIRMED | Fills `carried_box_node` (`+0x2ea0`) for a destination frame (`action_code` `0x7db`) and registers it with `using_object_add_object`, plus `game_box_save_info`; returns the owner. |
 | 0x005ef220 | `game_box_repose_dest_player` | `BoxPlacementReposeDestPlayer__6C_gameFv` | 0x002fdb00 | CONFIRMED | Refills `carried_box_node` from `player+0x6f8` / `+0x6fc` and registers it. |
 | 0x005ef340 | `game_box_save_info` | `BoxPlacement_SaveInfo__6C_gameFP9I3D_frame` | 0x002fdc30 | CONFIRMED | Store a box frame's transform into the `+0x34` saved-info vector (stride `0x20`). |
 | 0x005ef720 | `game_box_del_info` | `BoxPlacement_DelInfo__6C_gameFP9I3D_frame` | 0x002fe010 | CONFIRMED | Swap-remove a box's saved-info record from `+0x34`. |
 | 0x005ef7a0 | `game_box_restore_info` | `BoxPlacement_RestoreInfo__6C_gameFP9I3D_frame` | 0x002fe0c0 | CONFIRMED | Re-apply a box's saved transform to its frame, then remove the record. |
 | 0x005ef890 | `game_box_get_start_point` | `BoxPlacement_GetStartPoint__6C_gameFP9I3D_frameR8S_vector` | 0x002fe230 | CONFIRMED | Copy a box's saved start position out of `+0x34` into an out-vector, world-transformed; returns 1/0. |
-| 0x005ef910 | `game_box_place_at_next_dest` | `BoxPlacementGetNextDest__6C_gameFP9I3D_frameP9I3D_frame` | 0x002fe310 | CONFIRMED | PLACE a box at its dest: copy the transform, reparent, remove the dest, `game_box_add(box, 0x1d97c)`, car branch. The PS2 verb `GetNextDest` does not describe the body. |
-| 0x005efca0 | `game_box_get_enemy_dest` | `BoxPlacementGetEnemyDest__6C_gameFP7C_humani` | 0x002fe600 | CONFIRMED | Pick an NPC's box dest: the nearest owned box (squared distance plus a 10.0 height penalty) when not carrying (`human+0x6f8`), else the assigned dest. |
-| 0x005efe20 | `game_box_count_owned` | `BoxPlacement_GetBox__6C_gameFi` | 0x002fe7c0 | CONFIRMED | COUNT of boxes in `+0x2e84` whose owner (`box+0x90`) equals the argument. The PS2 verb `GetBox` does not describe the body. |
-| 0x005efe60 | `game_box_dest_count_owned` | `BoxPlacement_GetBoxDest__6C_gameFi` | 0x002fe810 | CONFIRMED | COUNT of dests in `+0x2e94` whose owner (`+0x04`) equals the argument. |
-| 0x005efea0 | `game_box_move_to_dest` | `BoxPlacement_MoveBoxToDest__6C_gameFi` | 0x002fe860 | CONFIRMED | Find an owner's box and dest and run the move sequence (set-ou / del / recompile / reparent / repose). |
+| 0x005ef910 | `game_box_place_at_dest` | `BoxPlacementGetNextDest__6C_gameFP9I3D_frameP9I3D_frame` | 0x002fe310 | CONFIRMED | PLACE a box at its dest: copy the transform, reparent, remove the dest, `game_box_add(box, 0x1d97c)`, car branch. The PS2 verb `GetNextDest` does not describe the body. |
+| 0x005efca0 | `game_box_get_next_frame` | `BoxPlacementGetEnemyDest__6C_gameFP7C_humani` | 0x002fe600 | CONFIRMED | The next box or destination of a group, for an NPC or the player: the nearest box (squared distance plus a 10.0 height penalty) when not carrying (`human+0x6f8`), else the last destination of the group. |
+| 0x005efe20 | `game_box_count_owned` | `BoxPlacement_GetBox__6C_gameFi` | 0x002fe7c0 | CONFIRMED | COUNT of boxes in `+0x2e84` whose group (`box+0x90`) equals the argument. The PS2 verb `GetBox` does not describe the body. |
+| 0x005efe60 | `game_box_dest_count_owned` | `BoxPlacement_GetBoxDest__6C_gameFi` | 0x002fe810 | CONFIRMED | COUNT of dests in `+0x2e94` whose group (`+0x04`) equals the argument. |
+| 0x005efea0 | `game_box_move_to_dest` | `BoxPlacement_MoveBoxToDest__6C_gameFi` | 0x002fe860 | CONFIRMED | Find a group's box and dest and run the move sequence (set-ou / del / recompile / reparent / repose). |
 | 0x005eff70 | `game_box_recompile_for_car` | `BoxRecompileBoxForCar__6C_gameFP5C_carb` | 0x002fe9b0 | CONFIRMED | For every box under a car's frame (`car+0x68`): with the flag 0, clears `usable` and takes `coll` out of the grid; with 1, sets `usable`, rebuilds `coll` and `inv_world`, enters `coll` and ends in `game_box_recompile`. |
-| 0x005f0170 | `game_box_count_owned_on_car` | `BoxPlacementPoPiciNaZkurvenemAute__6C_gameFP5C_cari` | 0x002fec50 | CONFIRMED | COUNT of an owner's boxes attached to a car: iterate `+0x2e84` by `owner+0x90`, walk each box's child list, count nodes whose object is the car. The PS2 name is developer slang. |
+| 0x005f0170 | `game_box_count_owned_on_car` | `BoxPlacementPoPiciNaZkurvenemAute__6C_gameFP5C_cari` | 0x002fec50 | CONFIRMED | COUNT of a group's boxes attached to a car: iterate `+0x2e84` by `group+0x90`, walk each box's child list, count nodes whose object is the car. The PS2 name is developer slang. |
 | 0x005f01e0 | `game_death_actor_add` | `DeathActorAdd__6C_gameFP7C_actor` | 0x002fedc0 | CONFIRMED | Dedup-enqueue an actor onto the death queue `+0x2ee8`. |
 | 0x005f03a0 | `game_process_death_actors` | `DeathActorProcess__6C_gameFv` | 0x002fee50 | CONFIRMED | Per-frame: drain `+0x2ee8` / `+0x2eec` and force-kill each kind-2 / kind-`0x1b` entry through `human_force_death`. |
 | 0x005f0410 | `game_get_actor_from_guid` | `GetActorFromGUID__6C_gameFUi` | 0x002feef0 | CONFIRMED | Finds a live actor by its savegame GUID (`actor+0x18`). |
@@ -1162,7 +1203,7 @@ classes' names (§5).
 | 0x005f31e0 | `game_human_talk_add` | `AddHumanTalk__6C_gameFP7C_humani` | 0x00301080 | CONFIRMED | Pushes `{human, speech id}` onto the talk queue (§4g). |
 | 0x005f33b0 | `game_human_talk_del` | `DelHumanTalk__6C_gameFP7C_humani` | 0x003010c0 | CONFIRMED | Erases queue entries by speech id (§4g). |
 | 0x005f3440 | `game_human_talk_stop_for_human` | `DeathHumanTalk__6C_gameFP7C_human` | 0x00301180 | CONFIRMED | Erases a human's queue entries and stops their speech (§4g). |
-| 0x005f34e0 | `game_build_traffic_signal_model_idx` | `CreateSignalMarkIDX__6C_gameFv` | 0x00301250 | CONFIRMED | Scan the scene model table for the phase models `dopravni1B..8B.I3D` and build the u16 model-index list at `+0x1e8`. |
+| 0x005f34e0 | `game_build_road_sign_model_idx` | `CreateSignalMarkIDX__6C_gameFv` | 0x00301250 | CONFIRMED | Scan the scene model table for the road-sign models `dopravni1B..8B.I3D` and build the u16 model-index list at `+0x1e8`. |
 | 0x005f3860 | `game_destroy_control_signal` | `DestroyControlSignal__6C_gameFPUiR8S_vectorR8S_vectorR8S_vectorP7C_human` | 0x003015c0 | CONFIRMED | Knocks down the nearest breakable street sign within 10 units. |
 | 0x005f3b50 | `game_entity_block` | `EntityBlock__6C_gameFbb` | 0x00301950 | CONFIRMED | Freezes or thaws every kind-`0x1b` entity of the two actor lists. |
 | 0x005f3bf0 | `game_add_invisible_actor` | `AddInvisibleActor__6C_gameFP7C_actor` | 0x00301a60 | CONFIRMED | Appends `{actor, 0}` to the invisible-actor list `+0x180`. |
@@ -1210,14 +1251,14 @@ because the unit is this document's.
 | 0x005ecfb0 | `vec3_dot_difference` | - | - | - | the decal placers' dot product of a vector difference |
 | 0x005ed7e0 | `vec3_make_basis_from_direction` | - | - | - | the decal placers' orthonormal basis |
 | 0x005f5d30 | `compare_car_snd_by_distance` | `compare_car_snd__FPCvPCv` | 0x00304510 | CONFIRMED | `qsort` comparator of `game_tick_car_sound_manager` |
-| 0x005f6770 | `vec_clear_keep_capacity_005f6770` | - | - | - | COMDAT: clear, keeping the storage |
-| 0x005f67a0 | `vec_count_stride_0x34` | - | - | - | COMDAT: `S_frame_placement` count |
-| 0x005f67d0 | `vec_clear_keep_capacity_005f67d0` | - | - | - | COMDAT: clear, keeping the storage |
-| 0x005f6800 | `vec_erase_range_stride2` | - | - | - | COMDAT: range erase, stride 2 |
+| 0x005f6770 | `vec_clear_stride_0x4` | - | - | - | COMDAT: clear, keeping the storage |
+| 0x005f67a0 | `frame_placement_vector_size` | - | - | - | COMDAT: `S_frame_placement` count |
+| 0x005f67d0 | `item_blur_vector_clear` | - | - | - | COMDAT: clear, keeping the storage |
+| 0x005f6800 | `ushort_vector_erase_range` | - | - | - | COMDAT: range erase, stride 2 |
 | 0x005f6830 | `std_vector4_insert_at` | - | - | - | COMDAT: insert, stride 4; 55 callsites (§8e) |
-| 0x005f69d0 | `vec_erase_range_stride_0xc` | - | - | - | COMDAT: range erase, stride `0xc` |
+| 0x005f69d0 | `telephone_vector_erase_range` | - | - | - | COMDAT: range erase, stride `0xc` |
 | 0x005f6a20 | `std_vector5c_insert_at` | - | - | - | COMDAT: insert, stride `0x5c`; the `S_shoot` producer |
-| 0x005f6c40 | `vec_erase_at_stride0x18` | - | - | - | COMDAT: erase one, stride `0x18` |
+| 0x005f6c40 | `vec_erase_at_stride_0x18` | - | - | - | COMDAT: erase one, stride `0x18` |
 | 0x005f6c90 | `vec_erase_range_stride_0x14` | - | - | - | COMDAT: range erase, stride `0x14` |
 | 0x005f6ce0 | `std_vector8_insert_at_005f6ce0` | - | - | - | COMDAT: insert, stride 8 |
 | 0x005f6e90 | `std_vector14_insert_n` | - | - | - | COMDAT: insert n, stride `0x14` |
@@ -1237,7 +1278,7 @@ because the unit is this document's.
 | 0x005f77b0 | `stl_copy_one_stride_0x5c` | - | - | - | COMDAT: copy one, stride `0x5c` |
 | 0x005f77d0 | `stl_copy_one_stride8` | - | - | - | COMDAT: copy one, stride 8 |
 | 0x005f77e0 | `std_vector4_copy_assign_at_0x04` | - | - | - | COMDAT: vector copy-assign, stride 4 |
-| 0x005f7980 | `vec_owner_scalar_deleting_dtor_005f7980` | - | - | - | COMDAT: scalar deleting destructor of a vector owner |
+| 0x005f7980 | `road_block_scalar_deleting_dtor` | - | - | - | COMDAT: scalar deleting destructor of an `S_RoadBlock` |
 
 ## 4. Subsystems
 
@@ -1245,7 +1286,7 @@ because the unit is this document's.
 
 `game_new_shoot` is the producer and `game_tick_shoot` (`TickShoot__6C_gameFUi`) is the
 consumer. `game_tick_shoot` is 8036 bytes that touch no sound at all: it steps the
-**`S_shoot`** record vector at `+0x1d8` (stride `0x5c`) — position `+0x00`, velocity `+0x0c`,
+**`S_shoot`** record vector at `+0x1d8` (stride `0x5c`) — origin `+0x00`, flight `+0x0c`,
 range `+0x18`, previous position `+0x1c`, damage `+0x28`, owner `+0x2c` — advancing each
 record by `dt * 0.3`, ray-testing the travelled segment and applying damage.
 
@@ -1323,7 +1364,7 @@ parked over it does not count. The particles still alive keep drawing.
 
 Six functions over `+0x1a8`: `game_load_traffic_signals`, `game_enum_traffic_signal_frames`
 (its enumerator callback), `game_free_traffic_signals`, `game_tick_traffic_signals`,
-`game_build_traffic_signal_model_idx` and `game_del_traffic_signal`. There is **no
+`game_build_road_sign_model_idx` and `game_del_traffic_signal`. There is **no
 single-record adder** (§8f): the list is built wholesale at scene load, exactly like the
 roadblock and telephone lists, and `Del` is the only single-record mutator.
 
@@ -1644,7 +1685,7 @@ function that touches the PC field.
 | +0x1a8 | `signals` | +0x1f0 / +0x1f4 (PS2 count/begin) | `DelSemaphore__6C_gameFP9I3D_frame` |
 | +0x1c4 | `telephones` | +0x208 / +0x20c (PS2 count/begin) | `LoadTelephones__6C_gameFv` |
 | +0x1d8 | `shoots` | +0x210 / +0x214, stride 0x70 | `Done__6C_gameFv` |
-| +0x1e8 | `signal_model_ids` | +0x21c (count +0x220) | `CreateSignalMarkIDX__6C_gameFv` |
+| +0x1e8 | `road_sign_model_ids` | +0x21c (count +0x220) | `CreateSignalMarkIDX__6C_gameFv` |
 | +0x1f4 | `taxi_points` | +0x228 | `LoadTaxiPoints__6C_gameFv` |
 | +0x204 | `taxi_passenger` | +0x234 | `Init__6C_gameFbb` |
 | +0x284 | `shadow_meshes` | +0x2c4 / +0x2c8 | `DoneIntern__6C_gameFv` |
@@ -1700,8 +1741,6 @@ function that touches the PC field.
    displacements were not read.
 4. **`unk_365c` (`+0x365c`)** sits between the `9sheet.i3d` and `9money.i3d` slots; only 0 is ever stored, while
    `game_done` hides it and `game_done_intern` releases it when set.
-5. **Record bytes with no decoded meaning or no producer:** `S_paused_sound.unk_08` (the sound's `+0x188`; the
-   meaning is inside `LS3DF.dll`); `unk_2f54` (two released pointers that no code creates); no code appends an
-   `S_find_actor` or an `S_item_blur`, so their read-only fields have no writer; `S_find_actor.actor_reg` and
-   `.guid` are named from the argument order of `program_find_actor_later`, whose body was not read.
+5. **Record bytes with no decoded meaning or no producer:** `unk_2f54` (two released pointers that no code creates); no code appends an
+   `S_find_actor` or an `S_item_blur`, so their read-only fields have no writer.
 6. **In game:** the water-fall script event's exact trigger is not verified.

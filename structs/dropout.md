@@ -1,6 +1,6 @@
 # `C_DropOut` — a part that has come off a car (kind `0x11`)
 
-**Created** 2026-08-13 17:18 +0200 · **Modified** 2026-11-02 17:43 +0100
+**Created** 2026-08-13 17:18 +0200 · **Modified** 2026-12-25 19:42 +0100
 
 A wheel or a body panel that has detached from a car and is now a physics object of its own.
 `C_PhThing` does the tumbling; this class adds its own scene frame, the two initialisers that copy
@@ -31,7 +31,7 @@ kind `+0x10` (the ctor); the act state `+0x1c`; the savegame exclusion byte `+0x
 `dropout_init` creates.
 
 ```c
-typedef struct C_DropOut {                    // 0x3b8 bytes; C_PhThing base +0x00..+0x3b0
+typedef struct C_DropOut {                    // : C_PhThing, 0x3b8 bytes; base +0x00..+0x3b0
     /* +0x3b0 */ uint32_t part_kind;          // [M] body-panel kind 2..7; 0 for a wheel (§4a); no reader (.text scan)
     /* +0x3b4 */ uint8_t  retire_pending;     // [M] non-zero: every virtual switches the part off; no non-zero writer (.text scan)
 } C_DropOut;
@@ -45,6 +45,19 @@ in the network message and in the recorder key.
 `C_PhThing` body while it is 0 and otherwise call `actor_set_act_state`; `dropout_on_collision` and
 `dropout_hit` do the same with act state 2. Its only writer stores 0 (Open item 2).
 
+### 1a. `S_DROPOUT_BOX` — the body-panel spawn descriptor
+
+```c
+typedef struct S_DROPOUT_BOX {                // 0x18 bytes; car_prepare_body_part_dropout's stack
+    /* +0x00 */ S_THING_BOX box;              // [H] mass, velocity, friction (structs/physical_object.md §1c)
+    /* +0x14 */ uint32_t    part_kind;        // [H] 2 bumper, 3 light, 4 plate, 5 mirror, 6 wing, 7 door
+} S_DROPOUT_BOX;
+```
+
+`car_drop_out_part` receives it as its `shape` argument with the same part kind as `kind`, and hands it
+to `dropout_init_box`, which passes the leading `S_THING_BOX` to `physical_object_init_box` and keeps
+`part_kind`. A wheel uses `S_THING_WHEEL` itself (§4a).
+
 ## 2. Field evidence
 
 Measured by a census of every `this + N` access in the `dropout_*` functions, a `.text`
@@ -55,6 +68,13 @@ reads.
 |---|---|---|---|---|---|
 | +0x3b0 | part_kind | M | `dropout_ctor` (0), `dropout_init_box` | - | no load on this class (`.text` scan, Open item 2) |
 | +0x3b4 | retire_pending | M | `dropout_game_init` (0) | `dropout_ai_tick`, `dropout_update`, `dropout_on_collision`, `dropout_hit` | named from its readers; no PC writer stores a non-zero value (`.text` scan, Open item 2) |
+
+### 2a. `S_DROPOUT_BOX`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | box | H | `car_prepare_body_part_dropout` | `dropout_init_box` (passes it to `physical_object_init_box`) | the network arm of `car_apply_net_event_msg` passes the copy its message carries (§4) |
+| +0x14 | part_kind | H | `car_prepare_body_part_dropout` | `dropout_init_box` | copied to `C_DropOut.part_kind` |
 
 ## 3. Method family
 
@@ -81,7 +101,7 @@ The class has no accessor.
 | PC VA | PC name | PS2 twin | PS2 VA | Status | Role |
 |---|---|---|---|---|---|
 | 0x00461180 | `stub_noop_args4_00461180` | - | - | - | `C_actor_track` slot 1, the key replay: an empty override (the part replays no key flags); a generic no-op shared by 21 vtables |
-| 0x0048a630 | `dropout_init` | `Init__9C_DropOutFP9I3D_frame` | 0x00161a50 | CONFIRMED | slot 18; creates an `OBJ_` frame (`0x5f4a424f`), copies the source frame's pose and scale, links it into the mission scene, then `physical_object_init`; releases the frame and returns 0 when that fails |
+| 0x0048a630 | `dropout_init` | `Init__9C_DropOutFP9I3D_frame` | 0x00161a50 | CONFIRMED | slot 18; creates a visual of class `I3D_VISUAL_OBJECT`, copies the source frame's pose and scale, links it into the mission scene, then `physical_object_init`; releases the frame and returns 0 when that fails |
 | 0x0048a810 | `dropout_game_init` | `GameInit__9C_DropOutFv` | 0x00161cc0 | CONFIRMED | slot 25; `physical_object_game_init`, `+0x65` = 1, `retire_pending` = 0 |
 | 0x0048a830 | `dropout_game_done` | `GameDone__9C_DropOutFv` | 0x00161cf0 | CONFIRMED | slot 26; `physical_object_game_done`; while `+0x04 & 3` (a track plays or records) rewinds the key cursors and detaches the recorder binding; then releases the frame and clears `+0x68` |
 | 0x0048a880 | `dropout_ai_tick` | `AI__9C_DropOutFUi` | 0x00161d50 | CONFIRMED | slot 13; the `retire_pending` gate around the `C_PhThing` AI |
@@ -143,8 +163,9 @@ two builders that hand a descriptor to `car_drop_out_part`. The network arm of
 | `S_DROPOUT_BOX` | +0x10 | friction | 0.5 |
 | `S_DROPOUT_BOX` | +0x14 | part kind | 2 bumper, 3 light, 4 plate, 5 mirror, 6 wing, 7 door |
 
-`S_DROPOUT_WHEEL` is `0x20` bytes with exactly the `S_THING_WHEEL` layout, and `S_DROPOUT_BOX` is
-`0x18`: `S_THING_BOX` plus the part kind (`structs/box_new.md` §4). The part kind is the selector
+`S_DROPOUT_WHEEL` is `0x20` bytes with exactly the `S_THING_WHEEL` layout, so the PC types it as
+`S_THING_WHEEL`; `S_DROPOUT_BOX` is `0x18`, `S_THING_BOX` plus the part kind (§1a,
+`structs/box_new.md` §4). The part kind is the selector
 `car_drop_out_part` also receives, and the one `structs/car.md` §6b maps onto the deform-zone types.
 
 ## 5. The 15-part arena
@@ -224,7 +245,7 @@ allocate their keys through `recorder_key_stream_alloc` and write the same prefi
 
 `structs/physical_object.md` (the base) · `structs/drop_in_weapon.md` (the previous unit) ·
 `structs/actor_track.md` (the override table, the fold trap, the key sizes) · `structs/recorder.md`
-(the PC-only subsystem) · `structs/car.md` (where the parts come from) · `structs/entity_kind.md` §1
+(the PC-only subsystem) · `structs/car.md` (where the parts come from) · `basic/artifacts/actor_kind.md` §1
 (the kind enum).
 
 ## 9. Open items

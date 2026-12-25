@@ -1,6 +1,6 @@
 # `C_grenade` — the thrown grenade AND the Molotov (kind `0xe`)
 
-**Created** 2026-08-13 20:11 +0200 · **Modified** 2026-11-09 10:33 +0100
+**Created** 2026-08-13 20:11 +0200 · **Modified** 2026-12-25 19:42 +0100
 
 A thrown explosive projectile. `C_bottle` supplies the physics (the arc, the bounce, the settle);
 this class adds an impact sound keyed to the ground surface, a fuse with two independent trigger
@@ -51,7 +51,7 @@ Measured by a census of every `this+N` access in the `grenade_*` functions and b
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x000 | base | H | `grenade_ctor` (`bottle_ctor`, vtable `g_grenade_vt`, kind `+0x10` = `0xe`, `may_broadcast` `+0x6d` = 1), `grenade_game_init` (`bottle_game_init`, then `C_bottle+0x84` = 0) | the `C_bottle` methods of `structs/bottle.md`; `grenade_ai_tick`, `grenade_on_collision`, `grenade_hit` (§4b) | the inherited band |
+| +0x000 | base | H | `grenade_ctor` (`bottle_ctor`, vtable `g_grenade_vt`, kind `+0x10` = `0xe`, `may_broadcast` `+0x6d` = 1), `grenade_game_init` (`bottle_game_init`, then `C_bottle+0x84` = 0) | the `C_bottle` methods of `structs/bottle.md`; `grenade_ai_tick`, `grenade_on_collision`, `grenade_hit` (§4b), `grenade_save_game_get_size`, `net_session_handle_event_msg` | the inherited band |
 | +0x138 | fuse_timed_armed | H | `game_new_grenade` (types 0 and 2), `grenade_game_init` (= 0), `grenade_save_game_load` | `grenade_ai_tick`, `grenade_save_game_save` | byte 1 of the save record, after the version byte |
 | +0x13c | fuse_ms_remaining | H | `game_new_grenade` (5000), `grenade_ai_tick`, `grenade_save_game_load` | `grenade_ai_tick`, `grenade_save_game_save` | `grenade_ai_tick` subtracts its frame-delta argument while `+0x138` is set |
 | +0x140 | fuse_on_impact | H | `game_new_grenade` (types 1 and 3), `grenade_game_init` (= 0), `grenade_save_game_load` | `grenade_ai_tick`, `grenade_on_collision`, `grenade_hit`, `grenade_save_game_save` | while set, every collision and hit adds 1 to `C_bottle+0x100` (`bounce_count`), and `grenade_ai_tick` fires once it is above 0 |
@@ -114,21 +114,22 @@ The translation unit holds no free helper.
 ### 4a. The four creator types
 
 `game_new_grenade` loads **`2grenade.i3d` for types 0/1 and `2mol.i3d` for types 2/3**, and when its
-fourth argument is set writes the fuse and the payload itself:
+fourth argument is set writes the fuse and the payload itself. The type is an `E_grenade_type`
+(4 bytes, the names are this project's):
 
-| Type | Model | Fuse | Payload |
-|---|---|---|---|
-| 0 | `2grenade.i3d` | timed, 5000 ms | explosion, radius 15.0, damage 400.0 |
-| 1 | `2grenade.i3d` | on impact | explosion, radius 15.0, damage 400.0 |
-| 2 | `2mol.i3d` | timed, 5000 ms | fire, lifetime 5000 ms, radius 2.5, damage rate 50.0 |
-| 3 | `2mol.i3d` | on impact | fire, lifetime 5000 ms, radius 2.5, damage rate 50.0 |
+| Type | Name | Model | Fuse | Payload |
+|---|---|---|---|---|
+| 0 | `GRENADE_TYPE_TIMED` | `2grenade.i3d` | timed, 5000 ms | explosion, radius 15.0, damage 400.0 |
+| 1 | `GRENADE_TYPE_IMPACT` | `2grenade.i3d` | on impact | explosion, radius 15.0, damage 400.0 |
+| 2 | `MOLOTOV_TYPE_TIMED` | `2mol.i3d` | timed, 5000 ms | fire, lifetime 5000 ms, radius 2.5, damage rate 50.0 |
+| 3 | `MOLOTOV_TYPE_IMPACT` | `2mol.i3d` | on impact | fire, lifetime 5000 ms, radius 2.5, damage rate 50.0 |
 
 No type sets both payload bytes. Its three callers:
 
 | Caller | Type | When |
 |---|---|---|
-| `human_notify_callback` | 0 when the thrown item is the grenade (`predmety.def` id 15), else 3 | a human's throw |
-| `human_shooting` | 1 | the S&W model 27 Magnum (id 7) fires while `C_game+0x2f14` bit `0x4` is set |
+| `human_notify_callback` | `GRENADE_TYPE_TIMED` when the thrown item is the grenade (`predmety.def` id 15), else `MOLOTOV_TYPE_IMPACT` | a human's throw |
+| `human_shooting` | `GRENADE_TYPE_IMPACT` | the S&W model 27 Magnum (id 7) fires on foot while `C_game+0x2f14` bit `0x4` is set; it starts one unit in front of the muzzle with a velocity of 50 and uses no round |
 | `net_session_handle_event_msg` | from the message | a remote spawn; the fourth argument is 0, so no payload is set locally |
 
 The prefix records the developers' class name, read off the mangled tag; it is not a claim that
@@ -230,14 +231,14 @@ unrelated classes calling it in the same PS2-mirrored position is what makes the
   `C_animations_machine_de_luxe` (`structs/force_feedback.md`).
 * **How the class was identified.** Four independent levers agree: the vtable order in `.rdata`
   (exactly one vtable between `C_DropOut`'s `0x0063c320` and `C_human`'s `0x0063c468`), the kind
-  byte (`structs/entity_kind.md` §1), the CONFIRMED twin of the only creator `game_new_grenade`, and
+  byte (`basic/artifacts/actor_kind.md` §1), the CONFIRMED twin of the only creator `game_new_grenade`, and
   the instance size, which the class band closes exactly.
 
 ## 6. Related
 
 - `structs/bottle.md` — the base.
 - `structs/cartridge.md`, `structs/smoke_trail.md` — the other two owners of the slot-18 fold.
-- `structs/entity_kind.md` §1 — kind `0xe`.
+- `basic/artifacts/actor_kind.md` §1 — kind `0xe`.
 - `structs/game.md` — the three factories and `game_new_grenade`.
 - `structs/fire.md` — the Molotov payload's object.
 - `structs/net_event_msg.md` — the spawn and replication messages.

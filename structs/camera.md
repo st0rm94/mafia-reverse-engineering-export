@@ -1,6 +1,6 @@
 # `G_Camera` — the camera manager
 
-**Created** 2026-09-01 22:14 +0200 · **Modified** 2026-11-16 21:19 +0100
+**Created** 2026-09-01 22:14 +0200 · **Modified** 2026-12-25 00:15 +0100
 
 The camera manager of the game: it owns the camera mode, drives the `I3D_camera`, follows the
 player on foot and in a vehicle, and runs the dialogue, lock, look-to, sniper, death and race
@@ -37,8 +37,8 @@ typedef struct G_Camera {                   // 0x98 bytes, embedded at C_game+0x
     /* +0x04 */ I3D_camera *i3d_camera;         // [H] the camera being driven
     /* +0x08 */ C_human    *player;             // [H] the human the camera follows
     /* +0x0c */ C_car      *car;                // [H] the bound vehicle
-    /* +0x10 */ uint32_t    mode;               // [H] the current mode (§4)
-    /* +0x14 */ uint32_t    restore_mode;       // [H] the mode SetMode(-1) returns to
+    /* +0x10 */ E_camera_mode mode;             // [H] the current mode (§2d, §4)
+    /* +0x14 */ E_camera_mode restore_mode;     // [H] the mode SetMode(-1) returns to
     /* +0x18 */ uint32_t    mode_flags;         // [H] the mode record's flag word
     /* +0x1c */ float      *mode_params;        // [H] the mode record's param[10] block
     /* +0x20 */ uint8_t     tick_suspended;     // [M] camera_tick returns at once while set
@@ -53,8 +53,8 @@ typedef struct G_Camera {                   // 0x98 bytes, embedded at C_game+0x
     /* +0x5c */ float       swing_amount;       // [H] camera_set_swing
     /* +0x60 */ I3D_frame  *swing_frame;        // [H] the swing reference frame
     /* +0x64 */ uint8_t     snap_next;          // [H] the next pose update cuts, not blends
-    /* +0x68 */ vector      mode_stack;         // [H] G_CameraPushPop records (§1a)
-    /* +0x78 */ vector      race_cameras;       // [H] G_RaceCamera pointers
+    /* +0x68 */ std::vector<G_CameraPushPop>      mode_stack;         // [H] G_CameraPushPop records (§1a)
+    /* +0x78 */ std::vector<G_RaceCamera *>      race_cameras;       // [H] G_RaceCamera pointers
     /* +0x88 */ I3D_frame  *look_to_frame;      // [H] the look-to target frame
     /* +0x8c */ float       aim_spread;         // [H] the player's shot_accuracy_spread; scales the sniper sway
     /* +0x90 */ float       sniper_fov;         // [M] 0.2 by camera_reset; the last scope FOV
@@ -75,7 +75,7 @@ layout's; the meaning of each entry is per mode and is not decoded (§9).
 
 ```c
 typedef struct G_CameraPushPop {            // 0x10 bytes; mode_stack element
-    /* +0x00 */ uint32_t mode;                  // [H] the saved mode
+    /* +0x00 */ E_camera_mode mode;             // [H] the saved mode
     /* +0x04 */ float    cam_param[3];          // [H] three saved I3D_camera parameters
 } G_CameraPushPop;
 ```
@@ -100,17 +100,16 @@ typedef struct G_CameraDialog {             // 0x14 bytes; g_camera_dialog_actor
 
 ```c
 typedef struct S_camera_mode_record {       // 0x44 bytes; g_camera_mode_table element
-    /* +0x00 */ int32_t  mode;                  // [H] the camera mode this record describes
-    /* +0x04 */ int32_t  restore_mode;          // [H] the mode camera+0x14 takes from this record
-    /* +0x08 */ float    param[10];             // [H] the mode's ten parameters; camera+0x1c points here
-    /* +0x30 */ char     name[16];              // [H] the developers' label for the mode; no reader (.text scan)
+    /* +0x00 */ E_camera_mode mode;             // [H] the camera mode this record describes
+    /* +0x04 */ E_camera_mode restore_mode;     // [H] the mode camera+0x14 takes from this record
+    /* +0x08 */ float   param[10];              // [H] the mode's ten parameters; camera+0x1c points here
+    /* +0x30 */ char   name[16];                // [H] the developers' label for the mode; no reader (.text scan)
     /* +0x40 */ uint32_t flags;                 // [H] the mode's flag word, copied to camera+0x18 (§4)
 } S_camera_mode_record;
 ```
 
-`g_camera_mode_table` (`0x00650450`) holds 17 of them (§4a). The decomp types the `param` block as
-ten separate fields `param0`..`param9`, so the pointer that `camera_begin_mode` and `camera_reset`
-store in `camera+0x1c` reads `&g_camera_mode_table[i].param0`.
+`g_camera_mode_table` (`0x00650450`) holds 17 of them (§4a); `camera_begin_mode` and `camera_reset` store the address of a
+record's `param` block in `camera+0x1c`.
 
 ## 2. Field evidence
 
@@ -124,13 +123,13 @@ mention of each name in the decomp.
 | +0x04 | i3d_camera | H | `camera_reset` (= 0), `camera_set_i3d_camera` | `camera_tick`, `camera_apply_desired_pos`, `camera_apply_desired_pos_car`, `camera_begin_mode`, `camera_end_mode`, `camera_free_look`, `camera_free_look_base`, `camera_lock_at`, `camera_lock_at_human_pair`, `camera_push_mode`, `camera_pop_mode`, `camera_dialog_stop`, `camera_set_look_to`, `camera_set_sniper_fov` | every pose write goes to `frame+0x80..+0x88` |
 | +0x08 | player | H | `camera_reset` (= 0), `camera_set_player` | `camera_tick`, `camera_apply_desired_pos`, `camera_begin_mode` | - |
 | +0x0c | car | H | `camera_reset` (= 0), `camera_set_car` | `camera_get_car`, `camera_tick`, `camera_apply_desired_pos_car`, `camera_begin_mode`, `camera_end_mode` | `camera_end_mode` re-shows the driver model through it. The `car_setspeed` script arm reads it through `game_get_camera` and re-binds the camera when it equals the car just reset |
-| +0x10 | mode | H | `camera_reset`, `camera_set_car`, `camera_set_mode`, `camera_set_climbing_into_car` | `camera_tick`, `camera_begin_mode`, `camera_end_mode`, `camera_enable_free_look`, `camera_lock_at`, `camera_lock_at_human_pair`, `camera_unlock`, `camera_push_mode`, `camera_dialog_look`, `camera_dialog_start`, `camera_dialog_stop`, `camera_is_in_dialog`, `camera_set_sniper_fov`, `camera_set_sniper_mode`, `camera_set_climbing_into_car` | every mode predicate tests it (§4) |
+| +0x10 | mode | H | `camera_reset`, `camera_set_car`, `camera_set_mode`, `camera_set_climbing_into_car` | `camera_tick`, `camera_begin_mode`, `camera_end_mode`, `camera_enable_free_look`, `camera_lock_at`, `camera_lock_at_human_pair`, `camera_unlock`, `camera_push_mode`, `camera_dialog_look`, `camera_dialog_start`, `camera_dialog_stop`, `camera_is_in_dialog`, `camera_set_sniper_fov`, `camera_set_sniper_mode`, `camera_set_climbing_into_car`, `player_save_game_load`, `player_ai_walk`, `player_ai`, `player_hit`, `player_add_shot_accuracy_penalty`, `player_indicator_set_aimed`, `player_set_sniper_mode` | every mode predicate tests it (§4) |
 | +0x14 | restore_mode | H | `camera_reset`, `camera_begin_mode` (record `+0x04`) | `camera_set_mode` | `camera_set_mode(-1)` reads it back |
 | +0x18 | mode_flags | H | `camera_begin_mode` (record `+0x40`) | `camera_tick`, `camera_begin_mode` | bit 1 hides the player model, bit 2 suppresses the fade reset and the `g_camera_look_from_eyes` clear (§4) |
 | +0x1c | mode_params | H | `camera_reset`, `camera_begin_mode` | `camera_tick`, `camera_apply_desired_pos` | §1 |
 | +0x20 | tick_suspended | M | `camera_reset` (= 0) | `camera_tick`, `camera_apply_desired_pos` | `camera_tick` returns at once while it is set, and also in mode `0x18` while it is clear. No instruction in `.text` sets it (§9) |
 | +0x21 | unused_21 | U | `camera_reset` (= 0) | - | §9 |
-| +0x22 | camera_inside | H | `camera_reset` (= 0), `camera_begin_mode` (record `flags` bit 0) | `human_intern_use_car`, `human_update`, `human_put_in_vehicle_at_seat`, `player_ai`, `human_intern_use_railway`, `player_set_sniper_mode` (all as `C_game +0x6e`) | no reader in the `camera_*` functions; the first four copy it into the car's `+0x57c` (`C_Vehicle +0x50c` `camera_inside_request`, `structs/vehicle.md` §2). The player model is hidden while it is set: `player_ai` hides it, and `player_set_sniper_mode` (entering and leaving the scope) and `human_intern_use_railway` (the player leaving a rail vehicle) switch the model frame on only while it is clear (frame virtual `+0x24`). Only the records `P In`, `CP Sniper`, `C RailwayIn` and mode `0x17` set it (§4a) |
+| +0x22 | camera_inside | H | `camera_reset` (= 0), `camera_begin_mode` (record `flags` bit 0) | `human_intern_use_car`, `human_update`, `human_put_in_car_at_seat`, `player_ai`, `human_intern_use_railway`, `player_set_sniper_mode` (all as `C_game +0x6e`) | no reader in the `camera_*` functions; the first four copy it into the car's `+0x57c` (`C_Vehicle +0x50c` `camera_inside_request`, `structs/vehicle.md` §2). The player model is hidden while it is set: `player_ai` hides it, and `player_set_sniper_mode` (entering and leaving the scope) and `human_intern_use_railway` (the player leaving a rail vehicle) switch the model frame on only while it is clear (frame virtual `+0x24`). Only the records `P In`, `CP Sniper`, `C RailwayIn` and mode `0x17` set it (§4a) |
 | +0x24 | unread_24 | U | `camera_reset` (= 5.0) | - | no reader: none in the `camera_*` bodies, and no access to `C_game +0x70` in `.text` has a `C_game` base |
 | +0x28 | pitch | H | `camera_reset` (= 0.5), `game_tick` (as `C_game +0x74`) | `camera_tick` | `game_tick` stores the player's `aim_pitch` minus `shot_accuracy_spread` × 0.1 (0.5 with no player) every frame, right before it calls `camera_tick`; `camera_tick` multiplies it by π and passes it to `sin` / `cos` in modes 1, 2, 3, 5, `0x11` and `0x17` |
 | +0x2c | look_target | H | `camera_reset`, `camera_look_around` | `camera_tick` | half-turns; `camera_tick` moves `look_current` toward it at `dt × 0.008` |
@@ -165,7 +164,7 @@ fresh scene does not drift in from the previous mission's pose.
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
 | +0x00 | speaker | H | `camera_dialog_start` | `camera_dialog_look`, `camera_tick` | - |
-| +0x10 | side | H | `camera_dialog_start` | `camera_tick` | which shoulder the dialogue camera takes, with `g_camera_dialog_side` |
+| +0x10 | side | H | `camera_dialog_start` | `camera_tick`, `camera_dialog_look` | which shoulder the dialogue camera takes, with `g_camera_dialog_side` |
 
 ### 2c. `S_camera_mode_record`
 
@@ -181,6 +180,51 @@ record 0); the other three hits are `call` displacements.
 | +0x08 | param | H | - | `camera_begin_mode`, `camera_reset` (by address); `camera_tick`, `camera_apply_desired_pos` (through `mode_params`) | entries 0-4 and 6-9 are read, entry 5 never (§1) |
 | +0x30 | name | H | - | - | no reader: no pointer into `+0x30..+0x3f` of any record |
 | +0x40 | flags | H | - | `camera_begin_mode` | copied to `mode_flags` (`+0x18`); bit 0 to `camera_inside` (`+0x22`) |
+
+### 2d. `E_camera_mode` — the camera modes
+
+A 4-byte enum: the type of `mode` and `restore_mode` in the three records above, of `camera_set_mode`'s `camera_mode` and of
+`G_LoadSaveClass`'s two saved modes (`structs/loadsave.md` §1a). The names follow the developers' labels in `g_camera_mode_table` (§4a),
+or the mode's use where a label repeats. What each mode does is in §4.
+
+| Value | Name | Table label | Notes |
+|---|---|---|---|
+| `0x0` | `CAMERA_NONE` | - | `restore_mode` only: nothing to restore |
+| `0x1` | `CAMERA_FOOT_BEHIND` | `P Behind` | - |
+| `0x2` | `CAMERA_FOOT_UNUSED_2` | - | no record; an arm in `camera_tick` that never runs |
+| `0x3` | `CAMERA_FOOT_IN` | `P In` | - |
+| `0x5` | `CAMERA_SNIPER` | `CP Sniper` | - |
+| `0x6` | `CAMERA_DEATH` | `P Behind` | - |
+| `0x7` | `CAMERA_CAR_BEHIND_HELLBOY` | `C Beh. Hellboy` | - |
+| `0x8` | `CAMERA_CAR_BEHIND_EMETH` | `C Behind Emeth` | - |
+| `0x9` | `CAMERA_CAR_BEHIND3` | `C Behind3` | - |
+| `0xa` | `CAMERA_CAR_UNUSED_A` | - | no record; an arm in `camera_tick` that never runs |
+| `0xb` | `CAMERA_CAR_BEHIND_HELLBOY_B` | `C Beh. Hellboy` | - |
+| `0xc` | `CAMERA_CAR_CHASE` | `C Chase` | - |
+| `0xd` | `CAMERA_CAR_IN` | `C In` | - |
+| `0xe` | `CAMERA_CAR_OVER` | `C Over` | - |
+| `0xf` | `CAMERA_CAR_UNUSED_F` | - | no record; an arm in `camera_tick` that never runs |
+| `0x11` | `CAMERA_RAILWAY_IN` | `C RailwayIn` | - |
+| `0x12` | `CAMERA_UNUSED_12` | - | no record; an arm in `camera_tick` that never runs |
+| `0x13` | `CAMERA_DIALOG` | `C Dialog` | - |
+| `0x14` | `CAMERA_RACING` | `C Racing` | - |
+| `0x15` | `CAMERA_LOOK_TO` | `C LookTo` | - |
+| `0x16` | `CAMERA_LOCK` | `C Lock` | - |
+| `0x17` | `CAMERA_TRUCK_BED` | `P Behind` | - |
+| `0x18` | `CAMERA_MENU` | - | no record; the owner of the menu drives the camera |
+| `0xffffffff` | `CAMERA_NEXT` | - | argument of `camera_set_mode` only: go to `restore_mode`, the next camera of the chain |
+
+### 2e. `E_camera_look` — the selector of `camera_look_around`
+
+A 4-byte enum, a closed `switch` in `camera_look_around`; `player_ai_drive` picks the value from the Look Left and
+Look Right keys. The names are this project's.
+
+| Value | Name | `look_target` | Keys held |
+|---|---|---|---|
+| `0xffffffff` | `CAMERA_LOOK_LEFT` | -0.5 | Look Left |
+| `0x0` | `CAMERA_LOOK_AHEAD` | 0 | - |
+| `0x1` | `CAMERA_LOOK_RIGHT` | 0.5 | Look Right |
+| `0x2` | `CAMERA_LOOK_BACK` | 1 or -1, the shorter way | both |
 
 ## 3. Method family
 
@@ -237,7 +281,7 @@ form of the other static-init families.
 | 0x005d4aa0 | `camera_set_car` | `SetCar__8G_CameraFP5C_car` | 0x00290ff0 | CONFIRMED | stores `car`, picks the vehicle or the on-foot mode, sets `snap_next` |
 | 0x005d4af0 | `camera_link_to_frame` | `Link__8G_CameraFP9I3D_frame` | 0x00291060 | CONFIRMED | stores `link_frame` and picks mode `0x11` (or the last on-foot mode on unlink) |
 | 0x005d4b20 | `camera_set_swing` | `SetSwing__8G_CameraFbfP9I3D_frame` | 0x002910b0 | CONFIRMED | the three swing fields |
-| 0x005d4c40 | `camera_look_around` | `LookAround__8G_CameraFi` | 0x002911d0 | CONFIRMED | sets `look_target` from a selector (§7b) |
+| 0x005d4c40 | `camera_look_around` | `LookAround__8G_CameraFi` | 0x002911d0 | CONFIRMED | `(E_camera_look selector)`: sets `look_target` (§2e, §7b) |
 | 0x005d4cf0 | `camera_is_look_from_eyes` | `LookFromEyes__8G_CameraFv` | 0x002912a0 | CONFIRMED | reads the global `g_camera_look_from_eyes` |
 | 0x005d4d10 | `camera_set_mode` | `SetMode__8G_CameraFUib` | 0x002912d0 | CONFIRMED | ends the old mode, stores the new one (or `restore_mode` for -1), begins it, latches the last on-foot / vehicle mode |
 | 0x005d4d70 | `camera_set_climbing_into_car` | `LezeDoToyoty__8G_CameraFb` | 0x002913d0 | CONFIRMED | forces mode 7 while the player climbs in, and sets `snap_next` |
@@ -326,7 +370,7 @@ reset and the `g_camera_look_from_eyes` clear.
 The in-car records' `restore` values chain the camera-change key through the vehicle modes:
 `0x07 -> 0x08 -> 0x09 -> 0x0c -> 0x0d -> 0x0e -> 0x07`.
 
-**Dead code.** Modes `2`, `0xa` and `0x12` have arms in `camera_tick` (§5) but no record, and none
+**Dead code.** Modes `2`, `0xa`, `0xf` and `0x12` have arms in `camera_tick` (§5) but no record, and none
 of the setters above ever produces them — the restore chain, the pushed modes and the two latches
 only carry values that were set first — so those arms never run. Flag bit `0x8` (records 13..15)
 has no reader: `camera_begin_mode` and `camera_tick` test bits `0x1`, `0x2` and `0x4` only, and a

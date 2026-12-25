@@ -1,6 +1,6 @@
 # `ai_wayfind` — the route planner (checkpoint-based wayfinding)
 
-**Created** 2026-07-27 13:56 +0200 · **Modified** 2026-11-08 21:58 +0100
+**Created** 2026-07-27 13:56 +0200 · **Modified** 2026-12-09 21:39 +0100
 
 `ai_wayfind` is the **route planner**: a singleton that turns a movement request into an `ai_path`
 (`structs/ai_path.md`) by weighting checkpoints and searching the underlying navigation web
@@ -49,16 +49,17 @@ typedef struct ai_wayfind {                   // 0x84 bytes, singleton at 0x0065
     /* +0x50 */ uint32_t *route_begin;        // [H] first node index of the route
     /* +0x54 */ uint32_t *route_end;          // [H] one past the last node index
     /* +0x58 */ uint32_t *route_cap;          // [H] end of the vector's storage
-    /* +0x5c */ vector_blocked_con *blocked_cons; // [H] the installed blocked-connection list
-    /* +0x60 */ float    start_pos[3];        // [H] the position the start node was resolved from
-    /* +0x6c */ float    end_pos[3];          // [H] the position the end node was resolved from
+    /* +0x5c */ std::vector<blocked_con> *blocked_cons; // [H] the installed blocked-connection list
+    /* +0x60 */ S_vector start_pos;           // [H] the position the start node was resolved from
+    /* +0x6c */ S_vector end_pos;             // [H] the position the end node was resolved from
     /* +0x78 */ uint32_t status;              // [H] resolver outcome bits (§4c)
     /* +0x7c */ uint32_t start_node;          // [H] resolved start node index
     /* +0x80 */ uint32_t end_node;            // [H] resolved end node index
 } ai_wayfind;
 ```
 
-**Why the seven arrays have three entries.** Each is one x, y, z position or direction. `+0x34` (`unused_34`) has no
+**Why the four arrays have three entries.** Each is one x, y, z position or direction, read one
+component at a time; `start_pos` and `end_pos` are `S_vector`s because they are passed whole (§2). `+0x34` (`unused_34`) has no
 access at all: no absolute reference to `0x00655258` and no `this`-relative one (.text scan).
 
 **`route` is the only allocation the class owns.** Every strategy clears it and passes it as the output of its
@@ -71,6 +72,24 @@ that nothing else here is owned storage (`structs/ai_manager.md`).
 **Two constant up-vectors sit just below this object and are not part of it**: `g_vec_up_00655198_*` and
 `g_vec_up_00655208_*`, each a separately static-initialised `(0, 1, 0)` (`vec_up_00655198_static_init` /
 `vec_up_00655208_static_init`). The first is the cross-product axis of the `ai_path` corridor tests.
+
+### 1a. `ai_check_search` — the request of the search route
+
+The request strategy 6 floods the web with. `entity_action_tick` builds it on the heap (`operator_new(0x34)`),
+passes it to `ai_wayfind_plan_search_route` and frees it after; `ai_wayfind_score_and_add_checkpoint` reads it
+at every flood step.
+
+```c
+typedef struct ai_check_search {              // 0x34 bytes
+    /* +0x00 */ S_vector start_pos;           // [H] where the search starts
+    /* +0x0c */ S_vector target_pos;          // [H] the position the search is about
+    /* +0x18 */ S_vector forward;             // [H] the searcher's unit forward vector
+    /* +0x24 */ float    start_range;         // [H] radius around start_pos; scaled and squared in place
+    /* +0x28 */ float    target_range_sq;     // [H] squared radius around target_pos
+    /* +0x2c */ float    best_score;          // [H] best node weight so far
+    /* +0x30 */ uint32_t best_node;           // [H] node of best_score, -1 = none
+} ai_check_search;
+```
 
 ## 2. Field evidence
 
@@ -96,11 +115,25 @@ cannot tag (`start_node`, the two position triples) come from the resolver bodie
 | +0x54 | route_end | H | `ai_manager_ctor`, `ai_wayfind_dtor` | `ai_wayfind_build_optimal_path`, `ai_wayfind_plan_directed_route_v2`, `ai_wayfind_plan_directed_route_v3`, `ai_wayfind_plan_flee_route`, `ai_wayfind_plan_search_route`, `ai_wayfind_plan_shortest_route` | count = (end - begin) >> 2 |
 | +0x58 | route_cap | H | `ai_manager_ctor`, `ai_wayfind_dtor` | - | the vector helpers write it through the `+0x4c` address |
 | +0x5c | blocked_cons | H | `ai_wayfind_clear_blocked_cons`, `ai_wayfind_set_blocked_cons`, `dog_replan_path`, `dog_set_destination_and_plan`, `entity_script_tick` | `ai_wayfind_plan_directed_route_v2`, `ai_wayfind_plan_directed_route_v3`, `ai_wayfind_plan_flee_route`, `ai_wayfind_plan_route_via_corner`, `ai_wayfind_plan_search_route`, `ai_wayfind_plan_shortest_route`, `ai_wayfind_resolve_start_node` | also the global `g_ai_wayfind_blocked_cons`; §4b |
-| +0x60 | start_pos | H | `ai_wayfind_resolve_start_node` | `ai_wayfind_build_optimal_path`, `ai_wayfind_resolve_start_node` | - |
-| +0x6c | end_pos | H | `ai_wayfind_resolve_end_node`, `ai_wayfind_plan_flee_route` (the callback's result), `ai_wayfind_plan_directed_route_v2` and `ai_wayfind_plan_directed_route_v3` (the goal or the last node), `ai_wayfind_plan_search_route` (the flood's node) | `ai_wayfind_build_optimal_path`, `ai_wayfind_plan_search_route`, `ai_wayfind_resolve_end_node` | - |
+| +0x60 | start_pos | H | `ai_wayfind_resolve_start_node` | `ai_wayfind_build_optimal_path`, `ai_wayfind_resolve_start_node` | an `S_vector`: `ai_wayfind_build_optimal_path` passes it whole to `ai_path_is_pos_in_connection_corridor` and `ai_wayfind_compute_nearest_point_on_segment` |
+| +0x6c | end_pos | H | `ai_wayfind_resolve_end_node`, `ai_wayfind_plan_flee_route` (the callback's result), `ai_wayfind_plan_directed_route_v2` and `ai_wayfind_plan_directed_route_v3` (the goal or the last node), `ai_wayfind_plan_search_route` (the flood's node) | `ai_wayfind_build_optimal_path`, `ai_wayfind_plan_search_route`, `ai_wayfind_resolve_end_node` | an `S_vector`: `ai_wayfind_build_optimal_path` passes it whole to `ai_path_is_pos_in_connection_corridor` |
 | +0x78 | status | H | `ai_wayfind_get_node_for_position`, `ai_wayfind_plan_directed_route_v2`, `ai_wayfind_plan_directed_route_v3`, `ai_wayfind_plan_flee_route`, `ai_wayfind_plan_route_via_corner`, `ai_wayfind_plan_search_route`, `ai_wayfind_plan_shortest_route`, `ai_wayfind_resolve_end_node`, `ai_wayfind_resolve_start_node` | `ai_wayfind_build_optimal_path`, `ai_wayfind_get_node_for_position`, `ai_wayfind_plan_directed_route_v3`, `ai_wayfind_resolve_start_node` | §4c |
 | +0x7c | start_node | H | `ai_wayfind_resolve_start_node` | `ai_wayfind_get_node_for_position`, `ai_wayfind_plan_directed_route_v2`, `ai_wayfind_plan_directed_route_v3`, `ai_wayfind_plan_flee_route`, `ai_wayfind_plan_route_via_corner`, `ai_wayfind_plan_search_route`, `ai_wayfind_plan_shortest_route`, `ai_wayfind_resolve_start_node` | `0xffffffff` = unresolved |
 | +0x80 | end_node | H | `ai_wayfind_plan_directed_route_v2`, `ai_wayfind_plan_directed_route_v3`, `ai_wayfind_plan_flee_route`, `ai_wayfind_plan_search_route`, `ai_wayfind_resolve_end_node` | `ai_wayfind_plan_route_via_corner`, `ai_wayfind_plan_search_route`, `ai_wayfind_plan_shortest_route`, `ai_wayfind_resolve_end_node` | `0xffffffff` = unresolved; strategies 3–6 force 0 |
+
+### 2a. `ai_check_search`
+
+Read from `entity_action_tick`'s construction and the two bodies that take the record.
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x0 | start_pos | H | `entity_action_tick` | `ai_wayfind_plan_search_route`, `ai_wayfind_score_and_add_checkpoint` | the entity's frame position; the start resolver gets its address |
+| +0xc | target_pos | H | `entity_action_tick` | `ai_wayfind_score_and_add_checkpoint` | from the action's record; gate bit 1 measures from it |
+| +0x18 | forward | H | `entity_action_tick` | `ai_wayfind_score_and_add_checkpoint` | the frame's normalised forward vector; gate bit 2 |
+| +0x24 | start_range | H | `entity_action_tick`, `ai_wayfind_plan_search_route` | `ai_wayfind_plan_search_route`, `ai_wayfind_score_and_add_checkpoint` | 2.0 at construction; the route scales it by the start node's `search_range` and squares it; gate bit 0 |
+| +0x28 | target_range_sq | H | `entity_action_tick` | `ai_wayfind_score_and_add_checkpoint` | compared with a squared distance; gate bit 1 |
+| +0x2c | best_score | H | `entity_action_tick`, `ai_wayfind_score_and_add_checkpoint` | `ai_wayfind_score_and_add_checkpoint` | -66666.0 at construction |
+| +0x30 | best_node | H | `entity_action_tick`, `ai_wayfind_score_and_add_checkpoint` | `ai_wayfind_plan_search_route`, `ai_wayfind_score_and_add_checkpoint` | -1 at construction; the route's end node; gate bit 2 applies once it is set |
 
 ## 3. Method family
 
@@ -193,9 +226,10 @@ decision), so a reader who hits `mov ecx, 0x00655224` will not see a symbol; thi
 
 ### 4b. `blocked_cons` — the list swept around every search
 
-A pointer to a caller's 0x10-stride `blocked_con` vector, a different thing from `route`. The resolvers and the
-strategies walk it before each search, drop expired records, and set the SELECTED bit (`0x40` of node `+0x0d`) on the
-nodes it names, clearing it after. Installers: `entity_action_tick` through `ai_wayfind_set_blocked_cons` (22 calls,
+A pointer to a caller's 0x10-stride `blocked_con` vector, a different thing from `route`. The start resolver and the
+strategies walk it before each search and drop expired records. The resolver sets the SELECTED bit (`0x40` of node
+`+0x0d`) on the nodes it names; the strategies set bit `0x4000` of the `flags` of each named connection whose
+`conn_index` is not `0x29a`; both clear the bits after the search. Installers: `entity_action_tick` through `ai_wayfind_set_blocked_cons` (22 calls,
 `C_entity+0x1198`; 10 clears); by absolute address `entity_script_tick` (`C_entity+0x1198`), `dog_replan_path` and
 `dog_set_destination_and_plan` (`C_dog+0x2fc`).
 
@@ -229,6 +263,10 @@ strategies test. Bit 1 (`or dword ptr [eax + 0x78], 2` at `0x00405d9d`) is the s
 
 Strategies 3–6 force `end_node` because they have no destination node: the goal predicate, or the flood, decides
 where to stop.
+
+Strategy 5 runs no search when its start node is one of the target's two nodes: `route` becomes the start node alone,
+the connection bits of the first `blocked_cons` walk stay set, and the result slot is never written, so the function
+returns the low byte of the squared direction length's float bits.
 
 ### 5b. The five route-cost callbacks
 
@@ -318,6 +356,8 @@ where you started (goal predicate). Two small functions, and that is the whole b
   §4. So the PC skips this abort; `ai_path_is_point2d_in_checkpoint_radius` is a genuine radius test and is not its
   counterpart.
 - **`FindPathCompFuncJIPO`** exists on both builds as a distinct search entry point used only by `FindWayFORWARD_V3`.
+- **`ai_check_search`** is the PS2 type of the first parameter of `FindWaySEARCH` and `WeightCheckpoints`; the PS2 layout
+  of the record was not read.
 - **`ai_corner_hide_info`'s member order differs between builds**: PC puts the corner pointer first, PS2 puts it after both
   vectors, for VU quadword alignment. That is a reordering, not a rebase; see `structs/check_seg.md`.
 

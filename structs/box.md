@@ -1,6 +1,6 @@
 # `C_box` — the PC-only legacy rigid-body box
 
-**Created** 2026-08-05 17:00 +0200 · **Modified** 2026-11-02 17:43 +0100
+**Created** 2026-08-05 17:00 +0200 · **Modified** 2026-12-17 21:16 +0100
 
 A `C_actor` subclass carrying **its own complete rigid-body solver**: force accumulation,
 semi-implicit integration into a double-buffered state, an OBB-vs-OBB separating-axis test, a
@@ -64,22 +64,22 @@ typedef struct C_box {                      // 0xcec bytes; PC offsets
     /* +0x3a8 */ uint8_t     friction_active;   // [H] the last step resolved impacts; gates the friction
     /* +0x3ac */ I3D_frame  *collided_human_frame; // [M] frame of the last human that bumped it; no reader (.text scan)
     /* +0x3b0 */ int32_t     step_counter;      // [H] bumped by box_integrate_state; every third clamps the basis
-    /* +0x3b4 */ S_vector    contact_normal[30]; // [H] the contact ring (§5): plane normal, zero = free
-    /* +0x51c */ float       contact_plane_d[30]; // [H] the plane constant of each slot
-    /* +0x594 */ C_actor    *contact_actor[30]; // [H] the actor touched there; 0 = static
+    /* +0x3b4 */ S_vector  contact_normal[30];   // [H] the contact ring (§5): plane normal, zero = free
+    /* +0x51c */ float     contact_plane_d[30];   // [H] the plane constant of each slot
+    /* +0x594 */ C_actor  *contact_actor[30];   // [H] the actor touched there; 0 = static
     /* +0x60c */ int32_t     contact_cursor;    // [H] ring head, modulo 30
     /* +0x610 */ int32_t     contact_count;     // [H] live ring entries, at most 30
     /* +0x614 */ S_vector    corner_world_prev[8]; // [H] corner_local under the pose before the step
     /* +0x674 */ S_vector    corner_world_next[8]; // [H] corner_local under the pose after the step
-    /* +0x6d4 */ int32_t     impact_slot[50];   // [H] the contact slot of each queued impact
-    /* +0x79c */ S_vector    impact_point[50];  // [H] the world point of each queued impact
+    /* +0x6d4 */ int32_t   impact_slot[50];     // [H] the contact slot of each queued impact
+    /* +0x79c */ S_vector  impact_point[50];    // [H] the world point of each queued impact
     /* +0x9f4 */ int32_t     impact_count;      // [H] entries of impact_slot and impact_point
     /* +0x9f8 */ float       impact_fraction;   // [H] -1.0 seed; the earliest crossing as a fraction of the step
-    /* +0x9fc */ S_vector    support_point[30]; // [H] points box_accumulate_forces spreads over
+    /* +0x9fc */ S_vector  support_point[30];   // [H] points box_accumulate_forces spreads over
     /* +0xb64 */ int32_t     support_count;     // [H] entries of support_point
     /* +0xb68 */ uint8_t     awake;             // [H] 0 = asleep; set by every wake path
     /* +0xb69 */ uint8_t     just_woke;         // [H] read by box_track_record_key
-    /* +0xb6c */ uint32_t    unused_b6c[18];    // [U] no access; no reader (.text scan)
+    /* +0xb6c */ uint32_t  unused_b6c[18];      // [U] no access; no reader (.text scan)
     /* +0xbb4 */ S_matrix    dyn_world;         // [H] the dyn* frame's world matrix, scale divided out
     /* +0xbf4 */ S_matrix    dyn_world_inv;     // [H] the inverse of dyn_world
     /* +0xc34 */ tDynamicCollObject dyn_coll;   // [H] 0x12 dwords; the collision proxy
@@ -127,7 +127,7 @@ identity to its `inv_inertia_world`, and `box_ai_tick` clamps its `basis` at `+0
 ```c
 typedef struct S_box_state {                // 200 (0xc8) bytes; C_box::state element
     /* +0x00 */ S_vector pos;                   // [H] the centre of mass
-    /* +0x0c */ float    basis[16];             // [H] the 4×4 orientation
+    /* +0x0c */ float  basis[16];               // [H] the 4×4 orientation
     /* +0x4c */ S_vector lin_vel;               // [H] linear velocity
     /* +0x58 */ S_vector ang_momentum;          // [H] angular momentum
     /* +0x64 */ S_vector force;                 // [H] the accumulated force
@@ -146,7 +146,7 @@ in the bodies.
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x000 | base | H | `box_ctor` (through `actor_ctor`; kind `+0x10` = 9) | `folded_get_dword_0x10` (the kind); `box_init` (rejects a frame whose type is not 9); the methods of §3 (`+0x20`, `+0x24`, the frame `+0x68`) | `+0x20` (this machine is not authoritative) gates the replication mirror; `box_init` sets `may_broadcast` `+0x6d`, which `box_ai_tick` tests before a state message; `box_game_init` refreshes the position `+0x24` |
+| +0x000 | base | H | `box_ctor` (through `actor_ctor`; kind `+0x10` = 9) | `folded_get_dword_0x10` (the kind); `box_init` (rejects a frame whose type is not 9); the methods of §3 (`+0x20`, `+0x24`, the frame `+0x68`), `box_solve_impulse_vs_car`, `box_solve_impulse_vs_box`, `box_build_dyn_collision_from_frame` | `+0x20` (this machine is not authoritative) gates the replication mirror; `box_init` sets `may_broadcast` `+0x6d`, which `box_ai_tick` tests before a state message; `box_game_init` refreshes the position `+0x24` |
 | +0x070 | half_extent | H | `box_recompute_dimensions_from_frame` | `box_accumulate_forces`, `box_ai_tick`, `box_collect_contacts`, `box_game_init`, `box_generate_contacts_vs_box`, `box_integrate_state`, `box_resolve_contacts`, `box_solve_impulse_vs_box`, `box_solve_impulse_vs_car` | §4 |
 | +0x07c | contact_result | H | `box_collect_contacts`, `box_resolve_contacts` | `box_ai_tick`, `box_collect_contacts`, `box_resolve_contacts` | §2c |
 | +0x080 | state_read_idx | H | `box_init` (= 0), `box_ai_tick`, `box_apply_net_event_msg` | `box_add_impulse_at_point`, `box_ai_tick`, `box_apply_impulse_pair_at_point`, `box_collect_contacts`, `box_game_init`, `box_get_contact_state_at_point`, `box_integrate_state`, `box_on_collision`, `box_solve_impulse_vs_box`, `box_track_record_key` | - |
@@ -162,15 +162,15 @@ in the bodies.
 | +0x114 | mass | H | `box_recompute_dimensions_from_frame` | `box_accumulate_forces` (gravity = `g_box_gravity × mass`), `box_ai_tick`, `box_get_contact_state_at_point`, `box_on_collision`, `box_solve_impulse_vs_box`, `box_solve_impulse_vs_car` | §4 |
 | +0x118 | inv_inertia | H | `box_recompute_dimensions_from_frame` | `box_integrate_state` | for the box, `3 / ((b² + c²) × m)` per axis |
 | +0x124 | inertia_diag | H | `box_recompute_dimensions_from_frame` | `box_accumulate_forces` (the angular damping term) | §4 |
-| +0x130 | state | H | `box_ctor` (constructs three), `box_game_init` (both indexed records from the frame), `box_integrate_state` (the write record), `box_apply_impulse_pair_at_point`, `box_accumulate_forces` | the three solvers, `box_integrate_state` (the read record), `box_write_state_to_frame`, `box_get_contact_state_at_point` | §1a |
+| +0x130 | state | H | `box_ctor` (constructs three), `box_game_init` (both indexed records from the frame), `box_integrate_state` (the write record), `box_apply_impulse_pair_at_point`, `box_accumulate_forces` | the three solvers, `box_integrate_state` (the read record), `box_write_state_to_frame`, `box_get_contact_state_at_point`, `box_solve_impulse_vs_box` | §1a |
 | +0x388 | linear_damping | H | `box_init` (= 0.32, `0x3ea3d70a`) | `box_accumulate_forces` | the force `-linear_damping × mass × lin_vel` |
 | +0x38c | angular_damping | H | `box_init` (= 0.5) | `box_accumulate_forces` | - |
-| +0x390 | force_accum | H | `box_add_impulse_at_point` | `box_add_impulse_at_point`, `box_accumulate_forces` | the public "push this box" producer and its consumer |
-| +0x39c | torque_accum | H | `box_add_impulse_at_point` | `box_add_impulse_at_point`, `box_accumulate_forces` | `r × F` |
+| +0x390 | force_accum | H | `box_add_impulse_at_point`, `box_ai_tick`, `box_game_init` | `box_add_impulse_at_point`, `box_accumulate_forces` | the public "push this box" producer and its consumer |
+| +0x39c | torque_accum | H | `box_add_impulse_at_point`, `box_ai_tick`, `box_game_init` | `box_add_impulse_at_point`, `box_accumulate_forces` | `r × F` |
 | +0x3a8 | friction_active | H | `box_init`, `box_add_impulse_at_point`, `box_apply_impulse_pair_at_point` (= 0), `box_ai_tick` (0 each step, 1 when the step resolved impacts) | `box_accumulate_forces` | clear: no friction term this step |
 | +0x3ac | collided_human_frame | M | `box_ctor` (= 0), `box_on_collision` (kinds 2, 3, `0x1b`: the actor's frame) | - | no load on a `C_box` (`.text` scan), so the name rests on its writer alone |
-| +0x3b0 | step_counter | H | `box_game_init`, `box_integrate_state` | `box_integrate_state` | every third step clamps the basis |
-| +0x3b4 | contact_normal | H | `box_contact_slot_acquire`, `box_contact_slot_release` (zeroes) | `box_contact_slot_acquire`, `box_collect_contacts`, `box_resolve_contacts`, `box_ai_tick` (and hands it to the solvers) | a slot is free when its normal is (0, 0, 0) |
+| +0x3b0 | step_counter | H | `box_game_init`, `box_integrate_state` | `box_integrate_state`, `box_new_duplicate_from` | every third step clamps the basis |
+| +0x3b4 | contact_normal | H | `box_contact_slot_acquire`, `box_contact_slot_release` (zeroes) | `box_contact_slot_acquire`, `box_collect_contacts`, `box_resolve_contacts`, `box_ai_tick` (and hands it to the solvers), `box_new_duplicate_from` | a slot is free when its normal is (0, 0, 0) |
 | +0x51c | contact_plane_d | H | `box_contact_slot_acquire` | `box_contact_slot_acquire` (matched to 0.01), `box_ai_tick`, `box_collect_contacts`, `box_resolve_contacts` | a point's distance from the plane is `dot(normal, p) + d` |
 | +0x594 | contact_actor | H | `box_contact_slot_acquire` | `box_ai_tick`, `box_collect_contacts` | `box_collect_contacts` runs `box_generate_contacts_vs_box` when the actor's kind is 9 or 4 |
 | +0x60c | contact_cursor | H | `box_contact_slot_acquire`, `box_game_init` | `box_ai_tick`, `box_collect_contacts`, `box_contact_slot_acquire`, `box_contact_slot_release` | - |
@@ -198,7 +198,7 @@ in the bodies.
 | +0xc94 | bound_radius | H | `box_game_init` | `box_ai_tick` | - |
 | +0xc98 | unused_c98 | U | - | - | no access on a `C_box` (`.text` scan) |
 | +0xc9c | net_pos | H | `box_game_init` (seed), `box_write_state_to_frame` (mirror), `box_apply_net_event_msg`, `box_net_apply_remote_state` | `box_net_apply_remote_state` | §6 |
-| +0xca8 | net_lin_vel | H | `box_game_init`, `box_apply_net_event_msg` | `box_net_apply_remote_state` | - |
+| +0xca8 | net_lin_vel | H | `box_game_init`, `box_apply_net_event_msg`, `box_net_apply_remote_state`, `box_write_state_to_frame` | `box_net_apply_remote_state` | - |
 | +0xcb4 | net_rot | H | `box_game_init`, `box_write_state_to_frame`, `box_apply_net_event_msg` | `box_net_apply_remote_state` | - |
 | +0xcc4 | unread_cc4 | U | `box_game_init` (the frame's rotation) | - | no load on a `C_box` (`.text` scan) |
 | +0xcd4 | ms_since_state_msg | H | `box_init` (= 0), `box_ai_tick` (adds the frame time), `box_post_state_net_event_msg` (= 0) | `box_ai_tick` | past the interval at session settings `+0x1c` a state message falls due |
@@ -213,14 +213,14 @@ its accesses; the rows below come from the bodies named in them.
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x00 | pos | H | `box_game_init` | the three solvers (every `r = point - com`) | - |
+| +0x00 | pos | H | `box_game_init`, `box_integrate_state` | the three solvers (every `r = point - com`), `box_ai_tick` | - |
 | +0x0c | basis | H | `box_game_init` (copied wholesale), `box_integrate_state`, `box_clamp_state_matrix` (clamped to ±1000) | `box_integrate_state`, `box_collect_contacts`, `box_resolve_contacts`, `box_write_state_to_frame` | - |
-| +0x4c | lin_vel | H | `box_apply_impulse_pair_at_point` | `box_on_collision`, `box_ai_tick` | - |
-| +0x58 | ang_momentum | H | `box_game_init`, `box_ai_tick` (= 0), `box_integrate_state`, `box_apply_impulse_pair_at_point`, the three solvers | `box_integrate_state`, the three solvers | `torque × dt` adds to it with no inertia term; times `inv_inertia_world` it gives `ang_vel_world` |
+| +0x4c | lin_vel | H | `box_apply_impulse_pair_at_point`, `box_integrate_state`, `box_solve_impulse_vs_static` | `box_on_collision`, `box_ai_tick` | - |
+| +0x58 | ang_momentum | H | `box_game_init`, `box_ai_tick` (= 0), `box_integrate_state`, `box_apply_impulse_pair_at_point`, the three solvers, `box_solve_impulse_vs_static` | `box_integrate_state`, the three solvers | `torque × dt` adds to it with no inertia term; times `inv_inertia_world` it gives `ang_vel_world` |
 | +0x64 | force | H | `box_accumulate_forces` | `box_integrate_state` | adds `force × inv_mass × dt` to `lin_vel` |
 | +0x70 | torque | H | `box_accumulate_forces` | `box_integrate_state` | adds `torque × dt` to `ang_momentum` |
 | +0x7c | inv_inertia_world | H | `box_game_init` (identity, all three records), `box_integrate_state` | `box_integrate_state`, the three solvers, `box_apply_impulse_pair_at_point`, `box_get_contact_state_at_point` | built from `basis` and `inv_inertia` |
-| +0xbc | ang_vel_world | H | `box_integrate_state`, `box_apply_impulse_pair_at_point`, the solvers (through `S_vector::operator*` after every impulse) | `box_ai_tick`, `box_integrate_state`, `box_accumulate_forces`, `box_get_contact_state_at_point` | - |
+| +0xbc | ang_vel_world | H | `box_integrate_state`, `box_apply_impulse_pair_at_point`, the solvers (through `S_vector::operator*` after every impulse), `box_solve_impulse_vs_box`, `box_solve_impulse_vs_car`, `box_solve_impulse_vs_static` | `box_ai_tick`, `box_integrate_state`, `box_accumulate_forces`, `box_get_contact_state_at_point` | - |
 
 ### 2b. `net_flags` (`+0xcd8`) — bit map
 

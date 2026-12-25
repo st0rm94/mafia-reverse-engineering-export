@@ -1,6 +1,6 @@
 # `G_TextDatabase` — the localized string table
 
-**Created** 2026-08-25 22:28 +0200 · **Modified** 2026-10-30 15:47 +0100
+**Created** 2026-08-25 22:28 +0200 · **Modified** 2026-12-25 19:27 +0100
 
 This is the object behind every `textdb_get_string_by_id(...)` call in the binary, the single most-called
 accessor in the UI code. Consumers: `structs/game_menus.md`, `structs/gui_widget.md`.
@@ -114,7 +114,7 @@ blank rather than crashing. That behaviour is what the *EMPTY-LINE BUG* noted in
 docblock ultimately rests on.
 
 **The receiver is invisible in the decomp.** Every call is `__thiscall`, so `g_textdb` travels in ECX and
-Ghidra renders the call expression with no argument at all: a search of the annotated decomp for
+Ghidra renders the call expression with no argument at all: a search of the decomp for
 `0067a57c` returns **zero** hits. The singleton is read out of the disassembly (`mov ecx, 0x67a57c` before
 each call).
 

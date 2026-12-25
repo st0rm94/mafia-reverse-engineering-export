@@ -1,6 +1,6 @@
 # `C_drop_in_weapon` — the dropped item you can walk up to and pick up (kind `0x25`)
 
-**Created** 2026-08-13 17:18 +0200 · **Modified** 2026-10-29 21:46 +0100
+**Created** 2026-08-13 17:18 +0200 · **Modified** 2026-12-25 19:42 +0100
 
 An item lying in the world that the player can walk up to and take. The class lets the shared
 physics base tumble the object until it comes to rest, and publishes one record in the
@@ -30,8 +30,8 @@ Only the class's own band; `+0x00..+0x3b0` is the `C_PhThing` base (`structs/phy
 `drop_in_weapon_game_init` sets to `0x80000`.
 
 ```c
-typedef struct C_drop_in_weapon {             // 0x3f8 bytes; C_PhThing base +0x00..+0x3b0
-    /* +0x3b0 */ uint16_t        item_id;          // [H] predmety.def id; 0 = a dropped box (§4)
+typedef struct C_drop_in_weapon {             // : C_PhThing, 0x3f8 bytes; base +0x00..+0x3b0
+    /* +0x3b0 */ game_item_id    item_id;          // [H] predmety.def id; 0 = a dropped box (§4)
     /* +0x3b2 */ uint16_t        magazine_out;     // [H] S_GameItem +0x02, carried along
     /* +0x3b4 */ uint32_t        clip_ammo;        // [H] rounds; on a box the box owner value
     /* +0x3b8 */ uint32_t        reserve_ammo;     // [H] spare rounds
@@ -41,7 +41,7 @@ typedef struct C_drop_in_weapon {             // 0x3f8 bytes; C_PhThing base +0x
 ```
 
 **`+0x3b0..+0x3bc` is one `S_GameItem`** (`structs/inventory.md` §1a), the 16-byte inventory
-instance: `human_drop_out_items` copies the dying human's inventory slot into it whole, and both
+instance: `human_drop_out_items` copies the dropped inventory item into it whole, and both
 record builders copy it whole into the record's `+0x28..+0x34`. The four fields keep the
 `S_GameItem` names because that is what they are; `clip_ammo` carries a second meaning only when
 `item_id` is 0 (§4).
@@ -57,11 +57,11 @@ displacement census for `+0x3b0..+0x3bc` (which finds the four creators), and bo
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x3b0 | item_id | H | `drop_in_weapon_ctor` (0), `human_drop_out_items` (the whole item), `human_do_box_drop` (0), `dog_spawn_severed_head` (`0x20`), `program_process_command` | `drop_in_weapon_game_init`, `drop_in_weapon_on_act_state_changed`, `drop_in_weapon_game_done` | the switch of §4 |
-| +0x3b2 | magazine_out | H | `drop_in_weapon_ctor` (0), `human_drop_out_items` (the whole item) | `drop_in_weapon_game_init`, `drop_in_weapon_on_act_state_changed` | copied into the record as one dword with `item_id` |
-| +0x3b4 | clip_ammo | H | `drop_in_weapon_ctor` (0), `human_drop_out_items` (clamped), `human_do_box_drop` (`human+0x6fc`), `dog_spawn_severed_head` (0), `program_process_command` | `drop_in_weapon_game_init`, `drop_in_weapon_on_act_state_changed`, `human_drop_out_items` | ¹ |
-| +0x3b8 | reserve_ammo | H | `drop_in_weapon_ctor` (0), `human_drop_out_items` (clamped), `dog_spawn_severed_head` (0), `program_process_command` | `drop_in_weapon_game_init`, `drop_in_weapon_on_act_state_changed`, `human_drop_out_items` | ¹ |
-| +0x3bc | source_record | H | `drop_in_weapon_ctor` (0), `human_drop_out_items` (the whole item), `dog_spawn_severed_head` (0), `program_process_command` (0) | `drop_in_weapon_game_init`, `drop_in_weapon_on_act_state_changed` | both copy it to the record's `+0x34` and then overwrite that dword with the record's address |
+| +0x3b0 | item_id | H | `drop_in_weapon_ctor` (0), `human_drop_out_items` (the whole item), `human_do_box_drop` (0), `dog_spawn_severed_head` (`0x20`), `program_process_command` | `drop_in_weapon_game_init`, `drop_in_weapon_on_act_state_changed`, `drop_in_weapon_game_done`, `using_object_save_game_save`, `using_object_save_game_get_size` | the switch of §4 |
+| +0x3b2 | magazine_out | H | `drop_in_weapon_ctor` (0), `human_drop_out_items` (the whole item) | `drop_in_weapon_game_init`, `drop_in_weapon_on_act_state_changed`, `using_object_save_game_save` | copied into the record as one dword with `item_id` |
+| +0x3b4 | clip_ammo | H | `drop_in_weapon_ctor` (0), `human_drop_out_items` (clamped), `human_do_box_drop` (`human+0x6fc`), `dog_spawn_severed_head` (0), `program_process_command` | `drop_in_weapon_game_init`, `drop_in_weapon_on_act_state_changed`, `human_drop_out_items`, `using_object_save_game_save` | ¹ |
+| +0x3b8 | reserve_ammo | H | `drop_in_weapon_ctor` (0), `human_drop_out_items` (clamped), `dog_spawn_severed_head` (0), `program_process_command` | `drop_in_weapon_game_init`, `drop_in_weapon_on_act_state_changed`, `human_drop_out_items`, `using_object_save_game_save` | ¹ |
+| +0x3bc | source_record | H | `drop_in_weapon_ctor` (0), `human_drop_out_items` (the whole item), `dog_spawn_severed_head` (0), `program_process_command` (0) | `drop_in_weapon_game_init`, `drop_in_weapon_on_act_state_changed`, `using_object_save_game_save` | both copy it to the record's `+0x34` and then overwrite that dword with the record's address |
 | +0x3c0 | use_record | H | `drop_in_weapon_ctor` (record `+0x10` and `+0x18..+0x34`), `drop_in_weapon_game_init`, `drop_in_weapon_update` (the position) | `using_object_add_object` (from `drop_in_weapon_game_init`), `using_object_del_object` (from `drop_in_weapon_on_act_state_changed`) | §5 |
 
 ¹ `human_drop_out_items` clamps the two counts for an item id above 1 and below the item-table
@@ -119,7 +119,7 @@ no data reference.
 
 | Creator | What is dropped | The item band (`+0x3b0..+0x3bc`) |
 |---|---|---|
-| `human_drop_out_items` | the weapons a dying human carried | the inventory `S_GameItem`, the counts clamped (§2 ¹) |
+| `human_drop_out_items` | the items a human gives up: what a dying human carried, but also what a living one drops or has no room for | the inventory `S_GameItem`, the counts clamped (§2 ¹) |
 | `human_do_box_drop` | a carried crate the player puts down | `item_id` 0; `clip_ammo` = the carrier's box owner value `human+0x6fc` |
 | `dog_spawn_severed_head` | a decapitated dog's head | `item_id` `0x20` ("Dogs head"), the rest 0 |
 | `program_process_command` | whatever a mission script asks for | `item_id` and the two counts from the command, `source_record` 0 |
@@ -198,7 +198,7 @@ in-place record and, for a non-zero `item_id`, releases the frame and clears `+0
 ## 7. Related
 
 `structs/physical_object.md` (the base) · `structs/dropout.md` (the next unit) ·
-`structs/entity_kind.md` §1 (the kind enum) · `structs/using_object.md` (the registry) ·
+`basic/artifacts/actor_kind.md` §1 (the kind enum) · `structs/using_object.md` (the registry) ·
 `structs/inventory.md` §1a (`S_GameItem`) · `basic/artifacts/player-interactions.md` (the action
 menu this class feeds).
 

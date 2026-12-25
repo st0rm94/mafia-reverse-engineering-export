@@ -1,6 +1,6 @@
 # `ai_ghost` — the per-entity collision exemptions ("ghosts")
 
-**Created** 2026-08-02 11:32 +0200 · **Modified** 2026-10-30 19:30 +0100
+**Created** 2026-08-02 11:32 +0200 · **Modified** 2026-12-22 13:11 +0100
 
 `ai_ghost` is **how an NPC walks through an object that stands on its detour.** While a route
 follows a spec (detour) waypoint, `ai_path_tick` records a "ghost" for the blocker that waypoint
@@ -69,7 +69,7 @@ record.
 Measured by a register-tag census of every `this + N` access in the class's functions, a displacement
 census of `C_entity+0x1268..+0x1278` over `.text`, and reading every body. That census finds only the
 class's methods, `entity_tick_ghosts`, `entity_ctor` and `entity_dtor`, plus the `lea` receivers in the
-two producers and in `entity_action_tick`, `entity_game_init`, `entity_hit`, `entity_release_target` and
+two producers and in `entity_action_tick`, `entity_game_init`, `entity_hit`, `entity_invalidate_actor` and
 `entity_reset`, so no other consumer exists. The record is reached through a walking pointer, so its
 cells come from the bodies.
 
@@ -83,7 +83,7 @@ cells come from the bodies.
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x0 | pos | H | `ai_ghost_add_or_refresh` | `entity_tick_ghosts` | a snapshot of `frame+0x40..+0x48`, never re-read from the frame; read by exactly one statement, the drift test |
+| +0x0 | pos | H | `ai_ghost_add_or_refresh`, `entity_tick_ghosts`, `ai_ghost_invalidate_actor` | `entity_tick_ghosts` | a snapshot of `frame+0x40..+0x48`, never re-read from the frame; read by exactly one statement, the drift test |
 | +0xc | expiry_ms | H | `ai_ghost_add_or_refresh` | `entity_tick_ghosts` | the only field a refresh rewrites |
 | +0x10 | drift_radius_sq | H | `ai_ghost_add_or_refresh` | `entity_tick_ghosts` | compared with the squared distance from `pos` |
 | +0x14 | actor | H | `ai_ghost_add_or_refresh` | `ai_ghost_add_or_refresh`, `ai_ghost_invalidate_actor`, `entity_tick_ghosts` | half the dedup key, the invalidate key; its `+0x68` is the frame |
@@ -112,7 +112,7 @@ None: every function does more than one load or store.
 | 0x0043a6e0 | `ai_ghost_add_human_colliders` | `AddHuman__8ai_ghostFP7C_humanUif` | 0x00349c70 | CONFIRMED | one ghost per element of the human's stride-4 collider array (count `human+0x690`, data `human+0x688`), because a person is several collidable parts |
 | 0x0043a730 | `ai_ghost_clear_all` | `Init__8ai_ghostFv` | 0x00349d10 | CONFIRMED | `end = begin`, `changed_flag = 0`; callers `entity_game_init`, `entity_reset` |
 | 0x0043a770 | `ai_ghost_clear_all_and_mark_changed` | `Reset__8ai_ghostFv` | 0x00349d80 | CONFIRMED | the same with `changed_flag = 1` (§3e); callers `entity_hit`, `entity_action_tick` |
-| 0x0043a7b0 | `ai_ghost_invalidate_actor` | `Invalidate__8ai_ghostFP7C_actorP18tDynamicCollObject` | 0x00349e00 | CONFIRMED | reverse walk, erases every record whose `actor` matches; does not set `changed_flag` (§4c); one callsite, `entity_release_target` |
+| 0x0043a7b0 | `ai_ghost_invalidate_actor` | `Invalidate__8ai_ghostFP7C_actorP18tDynamicCollObject` | 0x00349e00 | CONFIRMED | reverse walk, erases every record whose `actor` matches; does not set `changed_flag` (§4c); one callsite, `entity_invalidate_actor` |
 
 ### 3d. Free helpers
 
@@ -190,7 +190,7 @@ both vectors finds no function touching both except `entity_ctor` and `entity_dt
 
 ### 4c. `ai_ghost_invalidate_actor` leaves the ignore list alone
 
-`entity_release_target` calls it when a target dies or is despawned, so no record keeps a pointer to an
+`entity_invalidate_actor` calls it when a target dies or is despawned, so no record keeps a pointer to an
 actor that no longer exists. Its body has no store to `changed_flag`, so the ignore list still holds the
 erased records' colliders until something else sets the flag: an append, a marked clear, or a tick that
 drops another record.

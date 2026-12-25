@@ -1,6 +1,6 @@
 # `C_smoke_trail` — entity kind `0xf`, the pieces an explosion throws
 
-**Created** 2026-08-17 11:24 +0200 · **Modified** 2026-11-01 19:11 +0100
+**Created** 2026-08-17 11:24 +0200 · **Modified** 2026-12-25 19:42 +0100
 
 `C_smoke_trail` is a **`C_bottle` subclass**, the same family as `C_cartridge` (`structs/cartridge.md`),
 `C_grenade` (`structs/grenade.md`) and the bottle itself (`structs/bottle.md`). It is a short-lived,
@@ -52,7 +52,7 @@ such offset is a row of §1a.
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x0 | base | H | `smoke_trail_ctor`, `smoke_trail_dtor`, `smoke_trail_game_init` | `smoke_trail_ai_tick`, `smoke_trail_game_done`, `smoke_trail_update` | the rows of §1a |
+| +0x0 | base | H | `smoke_trail_ctor`, `smoke_trail_dtor`, `smoke_trail_game_init` | `smoke_trail_ai_tick`, `smoke_trail_game_done`, `smoke_trail_update`, `game_new_smoke_trail` | the rows of §1a |
 
 ## 3. Method family
 
@@ -80,7 +80,7 @@ None: every function does more than one load or store.
 |---|---|---|---|---|---|
 | 0x00462330 | `stub_rettrue_args4_00462330` | `SaveGameSave__13C_smoke_trailFPPv` | 0x00212150 | base-stub | slot 23, the shared default |
 | 0x00462330 | `stub_rettrue_args4_00462330` | `SaveGameLoad__13C_smoke_trailFPPv` | 0x00212160 | base-stub | slot 24, the same stub |
-| 0x00462420 | `stub_ret0_cdecl_00462420` | `SaveGameGetSize__13C_smoke_trailFv` | 0x00212140 | base-stub | slot 22, the shared default |
+| 0x00462420 | `stub_ret0_args0_00462420` | `SaveGameGetSize__13C_smoke_trailFv` | 0x00212140 | base-stub | slot 22, the shared default |
 | 0x00477710 | `stub_rettrue_args4_00477710` | `SaveData__13C_smoke_trailFP7C_chunk` | 0x00212190 | base-stub | slot 19, the shared default |
 | 0x00477710 | `stub_rettrue_args4_00477710` | `LoadData__13C_smoke_trailFP7C_chunk` | 0x002121a0 | base-stub | slot 20, the same stub |
 | 0x00482690 | `stub_retfalse_args24_00482690` | `Collision__13C_smoke_trailFP7C_actorRC8S_vectorRC8S_vectorRC8S_vectorfP9I3D_frame` | 0x00212170 | base-stub | slot 30, the shared default |
@@ -177,7 +177,7 @@ game (`structs/vehicle.md`). The emitters are the `tables\particles.def` records
 
 `structs/bottle.md` (the base class and the slot map this class inherits) · `structs/cartridge.md` and
 `structs/grenade.md` (the sibling subclasses; all three share `bottle_subclass_init_require_frame`) ·
-`structs/entity_kind.md` §1 (row `0xf`) · `structs/game.md` (the ring and the deferred retire queue) ·
+`basic/artifacts/actor_kind.md` §1 (row `0xf`) · `structs/game.md` (the ring and the deferred retire queue) ·
 `structs/vehicle.md` (the engine damage pool behind a damaged car's smoke).
 
 ## 7. Open items

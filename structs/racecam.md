@@ -1,6 +1,6 @@
 # `C_racecam` — the race-track camera actor
 
-**Created** 2026-08-16 07:38 +0200 · **Modified** 2026-11-01 17:14 +0100
+**Created** 2026-08-16 07:38 +0200 · **Modified** 2026-12-25 19:42 +0100
 
 A **camera placed on the race track**, and nothing else. The class holds one `0x18`-byte
 `G_RaceCamera` record, fills it with defaults when the scene binds it to a frame, and hands that
@@ -116,7 +116,7 @@ The class has no accessor of its own.
 
 | PC VA | PC name | PS2 twin | PS2 VA | Status | Role |
 |---|---|---|---|---|---|
-| 0x00477700 | `stub_ret0_cdecl_00477700` | `SaveGameGetSize__9C_racecamFv` | 0x001db9a0 | base-stub | slots 22, 35; returns 0, so the savegame stores nothing for the camera |
+| 0x00477700 | `stub_ret0_args0_00477700` | `SaveGameGetSize__9C_racecamFv` | 0x001db9a0 | base-stub | slots 22, 35; returns 0, so the savegame stores nothing for the camera |
 | 0x00477710 | `stub_rettrue_args4_00477710` | `SaveGameSave__9C_racecamFPPv` | 0x001db9b0 | base-stub | slot 23; returns true |
 | 0x00477710 | `stub_rettrue_args4_00477710` | `SaveGameLoad__9C_racecamFPPv` | 0x001db9c0 | base-stub | the same function as the row above, slot 24 |
 | 0x004d3420 | `racecam_init` | `Init__9C_racecamFP9I3D_frame` | 0x001db730 | CONFIRMED | slot 18; `actor_init`, then binds the frame and seeds the record (70, 70, 1.0, gates 0) |
@@ -171,7 +171,7 @@ The class position is settled by five independent measurements:
 | PC `.rdata` vtable order | `0x0063ca58` (`C_pumper`) → **`0x0063cb00`** → `0x0063cbd0` (`C_railway`, kind 8) |
 | link order by source file | `C_pumper.cpp` → **`C_racecam.cpp`** → the rail family |
 | CRT static-init / atexit bounds | the unit opens at its own guard `0x004d33a0` and closes at the next guard `0x004d35c0` |
-| kind byte | `__ct__9C_racecamFv` writes `0x1c` at PS2 `+0x50`, the value the PC ctor writes at `+0x10` (`structs/entity_kind.md` §1) |
+| kind byte | `__ct__9C_racecamFv` writes `0x1c` at PS2 `+0x50`, the value the PC ctor writes at `+0x10` (`basic/artifacts/actor_kind.md` §1) |
 | body agreement | all eight methods with a body agree statement for statement across builds |
 
 * **Field delta:** a uniform `+0x10` inside the class band: `save_excluded` PC `+0x65` ↔ PS2
@@ -192,7 +192,7 @@ The class position is settled by five independent measurements:
 - `structs/camera.md` §4b — `G_Camera`'s race-camera mode.
 - `structs/racing.md` — `C_circuit` and the sibling racing classes.
 - `basic/artifacts/racing.md` — the racing mode.
-- `structs/entity_kind.md` — kind `0x1c`.
+- `basic/artifacts/actor_kind.md` — kind `0x1c`.
 
 ## 7. Open items
 

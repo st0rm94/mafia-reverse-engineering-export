@@ -1,8 +1,8 @@
 # `ai_talkman` — the NPC speech scheduler
 
-**Created** 2026-07-26 22:47 +0200 · **Modified** 2026-11-15 23:55 +0100
+**Created** 2026-07-26 22:47 +0200 · **Modified** 2026-12-25 19:27 +0100
 
-Static analysis of `Game-ghidra.exe.annotated.c`, cross-checked against the shipped `tables\voices.def`.
+Static analysis of the decompiled source, cross-checked against the shipped `tables\voices.def`.
 
 `ai_talkman` decides **when an AI person says something out loud**. It is a four-slot scheduler: callers
 bind a *talk group* to a slot with `ai_talkman_say`, and the per-frame tick fires lines from due slots through
@@ -29,7 +29,7 @@ Offsets from the `ai_talkman` base.
 ```c
 typedef struct ai_talkman {                   // 0x98 bytes, at C_entity+0x10cc
     /* +0x00 */ uint8_t  enabled;             // [H] plays no line while 0
-    /* +0x04 */ talk_slot slots[4];           // [H] the scheduler slots (§1a)
+    /* +0x04 */ S_talk_slot slots[4];         // [H] the scheduler slots (§1a)
     /* +0x94 */ C_entity *owner;              // [H] the person who speaks
 } ai_talkman;
 ```
@@ -39,11 +39,11 @@ typedef struct ai_talkman {                   // 0x98 bytes, at C_entity+0x10cc
 room between `enabled` and `owner`. Each entry is one talk group bound to the person at that moment, so a person
 can have four groups scheduled at once; a fifth request takes a disarmed slot or evicts one by priority (§4).
 
-### 1a. `talk_slot` — one scheduler slot, `0x24` bytes
+### 1a. `S_talk_slot` — one scheduler slot, `0x24` bytes
 
 ```c
-typedef struct talk_slot {                    // 0x24 bytes
-    /* +0x00 */ uint32_t flags;               // [H] state bits (§2a)
+typedef struct S_talk_slot {                    // 0x24 bytes
+    /* +0x00 */ E_talk_slot_flags flags;      // [H] state bits (§2a)
     /* +0x04 */ uint32_t group;               // [H] the talk group, an index into g_ai_talk_line_groups
     /* +0x08 */ uint32_t last_line;           // [H] the line drawn last
     /* +0x0c */ uint32_t delay;               // [H] repeat delay, ms
@@ -51,8 +51,8 @@ typedef struct talk_slot {                    // 0x24 bytes
     /* +0x14 */ uint32_t last_due;            // [H] mission clock when the armed slot last came due, played or not; no reader (.text scan)
     /* +0x18 */ uint32_t next_due;            // [H] mission clock at which the slot is eligible
     /* +0x1c */ uint32_t percent;             // [H] fire probability, 0..100
-    /* +0x20 */ uint32_t priority;            // [H] eviction key, the lowest is evicted (§4a)
-} talk_slot;
+    /* +0x20 */ int32_t  priority;            // [H] eviction key, the lowest is evicted (§4a)
+} S_talk_slot;
 ```
 
 ## 2. Field evidence
@@ -78,14 +78,16 @@ reached through a walking pointer, so the slot cells come from the bodies.
 | +0x1c | percent | H | `ai_talkman_init`, `ai_talkman_say` | `ai_talkman_tick` | the tick draws rand(101) and plays when the draw is below it |
 | +0x20 | priority | H | `ai_talkman_init`, `ai_talkman_say` | `ai_talkman_say` | §4a |
 
-### 2a. `flags` — the slot state
+### 2a. `E_talk_slot_flags` — the bits of `flags`, the slot state
+
+A 4-byte enum. The names are this project's.
 
 | Value | Meaning | Evidence |
 |---|---|---|
-| `0x01` | armed | set by `ai_talkman_say` (stores 9 or `0xb`); cleared by `ai_talkman_tick` after a one-shot fires |
-| `0x02` | one-shot | set by `ai_talkman_say` (`flags & 0x02`) and by the tick's demotion; cleared by `ai_talkman_say` when it refreshes a demoted slot |
-| `0x08` | requested this frame | set by `ai_talkman_say` on every request; cleared by `ai_talkman_begin_frame` |
-| `0x20` | demoted by the tick | set by `ai_talkman_tick` (`flags \|= 0x22` when neither `0x08` nor `0x02` is set); cleared by `ai_talkman_say` when it refreshes the slot |
+| `0x01` | `TALK_SLOT_ARMED`: armed | set by `ai_talkman_say` (stores 9 or `0xb`); cleared by `ai_talkman_tick` after a one-shot fires |
+| `0x02` | `TALK_SLOT_ONE_SHOT`: one-shot | set by `ai_talkman_say` (`flags & 0x02`) and by the tick's demotion; cleared by `ai_talkman_say` when it refreshes a demoted slot |
+| `0x08` | `TALK_SLOT_REQUESTED`: requested this frame | set by `ai_talkman_say` on every request; cleared by `ai_talkman_begin_frame` |
+| `0x20` | `TALK_SLOT_DEMOTED`: demoted by the tick | set by `ai_talkman_tick` (`flags \|= 0x22` when neither `0x08` nor `0x02` is set); cleared by `ai_talkman_say` when it refreshes the slot |
 
 `entity_ai` clears `0x08` on every slot, then the callers request, then the tick runs. So a **repeating line keeps
 repeating only while its caller requests it every frame**: once the requests stop, the tick demotes the slot to
@@ -164,22 +166,22 @@ The situations below are read from the requesting code (the spoken words: Open i
 
 | group | lines | `voices.def` rows | line priority | banks | eviction key | requested by, in which situation, and how |
 |---|---|---|---|---|---|---|
-| 0 | 21..23 | 19..21 | 45 | 20 | -1 | fight start (`ai_action_new_crouch_fight`, `_normal_fight`) when the target is visible and the person is armed: one-shot, 20 % · normal fight, on the state 9 → state 1 transition: one-shot, 25 % · normal fight, state 10 fast path: one-shot after 0.5 s, 25 %, idle-only |
+| 0 | 21..23 | 19..21 | 45 | 20 | -1 | fight start (`ai_action_new_crouch_fight`, `_normal_fight`) when the target is visible and the person is armed: one-shot, 20 % · normal fight, on the state 7 → state 1 transition: one-shot, 25 % · normal fight, state 10 fast path: one-shot after 0.5 s, 25 %, idle-only |
 | 1 | 37..41 | 35..39 | 50 | 19 | -1 | fight start when the target is visible (armed or not): one-shot, 20 % |
 | 2 | 45..50 | 43..48 | 60 | 25 | 50 | crouch and normal fight while the target is seen: every 20 s +-5 s, first after 5 s, 25 % |
-| 3 | 15..16 | 13..14 | 0 | 14 | 50 | `ai_vis_logs_tick`, for an actor in the visual logs without an `ai_logs` record (or with a log whose `+0x04` is not `0x29a`) while the person's AI state (`entity+0xf40`, the 10000 and `0x29a` offsets removed) is neither 3 nor 4: one-shot, 50 % |
+| 3 | 15..16 | 13..14 | 0 | 14 | 50 | `ai_vis_logs_tick`'s corpse scan, for a corpse in sight with no `ai_logs` record of it (or one whose `+0x04` is not `0x29a`, the death mark) while the person's AI state (`entity+0xf40`, the 10000 and `0x29a` offsets removed) is neither 3 nor 4: one-shot, 50 % |
 | 4 | 33..36 | 31..34 | 40 | 18 | 50 | crouch and normal fight when `entity+0x11e0 > 0.98`: one-shot after 0.4 s, 5 % |
 | 5 | 6..8 | 4..6 | 50 | 17 | 50 | `entity_dispatch_event` for type groups 3..6 with a resolved `ai_group`, AI state not 4: one-shot after 5-7 s, 75 %, idle-only |
 | 6 | 9..11 | 7..9 | 50 | 15 | 50 | no requester |
 | 7 | 2..5 | 0..3 | 50 | 20 | 50 | no requester |
-| 8 | 70..74 | 68..72 | 50 | 18 | 50 | normal fight, the fall-through of states 9 and 10: every 12 s +-2.5 s, first after 4 s or 2 s, 50 % |
+| 8 | 70..74 | 68..72 | 50 | 18 | 50 | normal fight, enemy lost, in states 2, 7 and 10: every 12 s +-2.5 s, first after 4 s or 2 s, 50 % |
 | 9 | 75..78 | 73..76 | 40 | 16 | 50 | normal fight, right after the fight-mode scores are reset (`ai_fight_modes_finish_mode`): one-shot, 25 % |
 | 0xa | 66..69 | 64..67 | 85 | 27-28 | 50 | `entity_ai`, AI state 4 with `entity+0xf44 == 0`, the reaction that queues a run-away job from `entity+0x127c`: every 10 s +-2.5 s, first after 4 s, 75 % |
 | 0xb | 61..65 | 59..63 | 70 | 23 | 50 | `entity_ai`, AI state 4 with `entity+0xf44 == 1`, the reaction that queues a freeze job of at least 20 s: every 5 s +-2.5 s, first after 1 s, 60 % · `entity_dispatch_event` for type group 1: one-shot after 1.5-2 s, 50 %, idle-only |
-| 0xc | 79..83 | 77..81 | 40 | 19 | 50 | `entity_cb_hit_info` when the attacker's `ai_logs` record has `+0x08 == 1` and the hit value (`param_2`) exceeds 25.0: one-shot after 1 s, 30 %, idle-only |
+| 0xc | 79..83 | 77..81 | 40 | 19 | 50 | `entity_cb_hit_info` when the attacking NPC's `ai_logs` record of the victim has `relation` 1 and the damage exceeds 25.0: one-shot after 1 s, 30 %, idle-only |
 | 0xd | 94..96 | 92..94 | 90 | 32 | 50 | no requester |
-| 0xe | 150..151 | 148..149 | 70 | 2 | 50 | police action (`0x21`): a suspect leaving a car within 3.5 m, at most every 5 s: one-shot, always, idle-only |
-| 0xf | 139..144 | 137..142 | 70 | 2 | 0 | police action: a throttled (4 s + random) one-in-N roll: one-shot, always, idle-only |
+| 0xe | 150..151 | 148..149 | 70 | 2 | 50 | police action (`0x21`): a suspect who sits in a car slower than 1.0 within 3.5 m, at most every 5 s: one-shot, always, idle-only |
+| 0xf | 139..144 | 137..142 | 70 | 2 | 0 | police action: a throttled (4 s + random) roll of 1 in 2: one-shot, always, idle-only |
 | 0x10 | 145..146 | 143..144 | 76 | 2 | 0 | police action, unarmed suspect: one-shot after 1 s, always, idle-only |
 | 0x11 | 147..149 | 145..147 | 79 | 2 | 60 | police action, armed suspect: one-shot after 1 s, always, idle-only |
 | 0x12 | 152..154 | 150..152 | 70-72 | 1-2 | 60 | no requester |

@@ -1,6 +1,6 @@
 # `C_sound_table` — the `sounds.dat` sound bank
 
-**Created** 2026-09-04 08:51 +0200 · **Modified** 2026-11-16 16:16 +0100
+**Created** 2026-09-04 08:51 +0200 · **Modified** 2026-12-21 01:05 +0100
 
 The engine's **named-sound registry**. Every "play sound N" in the game goes through it:
 a caller hands `sound_table_construct_sound` an empty `I3D_sound` and a numeric sound id,
@@ -32,9 +32,9 @@ nothing. The address comes from the disassembly of `sound_table_static_ctor`
 
 ```c
 typedef struct C_sound_table {
-    /* +0x00 */ void          *vt;            // [H] g_sound_table_vt
-    /* +0x04 */ int            next_group_id; // [H] post-incremented by sound_table_add_group
-    /* +0x08 */ int            next_sound_id; // [H] post-incremented by sound_table_add_sound
+    /* +0x00 */ C_sound_table_vtbl *vt;       // [H] g_sound_table_vt (§1e)
+    /* +0x04 */ int32_t        next_group_id; // [H] post-incremented by sound_table_add_group
+    /* +0x08 */ int32_t        next_sound_id; // [H] post-incremented by sound_table_add_sound
     /* +0x0c */ char           rec_alloc;     // [H] std::vector<S_sound_table> allocator byte
     /* +0x10 */ S_sound_table *rec_begin;     // [H] the records: begin
     /* +0x14 */ S_sound_table *rec_end;       // [H] the records: end
@@ -51,14 +51,14 @@ The group table is **not** a member: it is a file-scope
 ```c
 typedef struct S_sound_table {
     /* +0x00 */ char   *name;              // [H] display name; freed by DelSound / FreeTables; not restored on load (§5)
-    /* +0x04 */ int     id;                // [H] the key every consumer looks up
-    /* +0x08 */ int     group_id;          // [H] matches S_sound_group.id
+    /* +0x04 */ int32_t id;                // [H] the key every consumer looks up
+    /* +0x08 */ int32_t group_id;          // [H] matches S_sound_group.id
     /* +0x0c */ char   *variant_file[6];   // [H] up to six alternative .wav names
-    /* +0x24 */ int     variant_thresh[6]; // [H] cumulative percentages, ascending, last = 100
-    /* +0x3c */ byte    variant_count;     // [H] live entries of the two arrays above, 0..6
-    /* +0x3d */ byte    param_count;       // [H] live entries of params, 0..4
-    /* +0x3e */ byte    playable;          // [H] 1 = usable, 0 = its file would not open
-    /* +0x3f */ byte    pad_3f;            // [U] no access; alignment before params
+    /* +0x24 */ int32_t variant_thresh[6]; // [H] cumulative percentages, ascending, last = 100
+    /* +0x3c */ uint8_t variant_count;     // [H] live entries of the two arrays above, 0..6
+    /* +0x3d */ uint8_t param_count;       // [H] live entries of params, 0..4
+    /* +0x3e */ uint8_t playable;          // [H] 1 = usable, 0 = its file would not open
+    /* +0x3f */ uint8_t pad_3f;            // [U] no access; alignment before params
     /* +0x40 */ S_sound_params params[4];  // [H] the playback blocks, stride 0x24
 } S_sound_table;                           // 0x40 + 4*0x24 = 0xd0 exactly
 ```
@@ -73,7 +73,7 @@ states where the limits come from.
 
 ```c
 typedef struct S_sound_params {        // the I3D_sound setters are named in §7
-    /* +0x00 */ byte  mode;            // [H] 0/1/2 -> sound type 3/1/2 (vtable slot 0x58); 3 = error
+    /* +0x00 */ uint8_t  mode;         // [H] 0/1/2 -> sound type 3/1/2 (vtable slot 0x58); 3 = error
     /* +0x04 */ float range[4];        // [H] the four arguments of the range setter, slot 0x5c
     /* +0x14 */ float cone[2];         // [H] inner and outer cone angle in radians, slot 0x60
     /* +0x1c */ float volume;          // [H] slot 0x68
@@ -95,8 +95,8 @@ block are 0.
 
 ```c
 typedef struct S_sound_group {
-    /* +0x00 */ char name[0x20];       // [H] the group's display name, zero-padded in the file
-    /* +0x20 */ int  id;               // [H] the key S_sound_table.group_id holds
+    /* +0x00 */ char name[32];         // [H] the group's display name, zero-padded in the file
+    /* +0x20 */ int32_t  id;           // [H] the key S_sound_table.group_id holds
 } S_sound_group;
 ```
 
@@ -118,6 +118,28 @@ open, and every later request for that id then returns 0 at the first gate.
 
 If sound is missing, it's skipped. That is exactly what the latch buys: one failed open per id, then silence, and no repeated I/O.
 
+### 1e. `C_sound_table_vtbl` — the slot layout of `g_sound_table_vt`, 0x30 bytes
+
+The twelve slots of §6 as a record; `g_sound_table_vt` is typed with it. Slots 5 and 6 take a record
+(`__stdcall`), slot 9 is the fold of §6a; `sound_table_del_group` calls slot 4.
+
+```c
+typedef struct C_sound_table_vtbl {        // 12 slots @ 0x0063eee0
+    /* +0x00 */ C_sound_table_vt_save_tables *save_tables;                         // [H] sound_table_save_tables
+    /* +0x04 */ C_sound_table_vt_add_group *add_group;                             // [H] sound_table_add_group
+    /* +0x08 */ C_sound_table_vt_del_group *del_group;                             // [H] sound_table_del_group
+    /* +0x0c */ C_sound_table_vt_add_sound *add_sound;                             // [H] sound_table_add_sound
+    /* +0x10 */ C_sound_table_vt_del_sound *del_sound;                             // [H] sound_table_del_sound
+    /* +0x14 */ C_sound_table_vt_set_file_name *set_file_name;                     // [H] sound_table_set_file_name
+    /* +0x18 */ C_sound_table_vt_sort_variants_by_weight *sort_variants_by_weight; // [H] sound_table_sort_variants_by_weight
+    /* +0x1c */ C_sound_table_vt_get_record_by_id *get_record_by_id;               // [H] sound_table_get_record_by_id
+    /* +0x20 */ C_sound_table_vt_get_num_sounds *get_num_sounds;                   // [H] sound_table_get_num_sounds
+    /* +0x24 */ C_sound_table_vt_slot_09 *slot_09;                                 // [H] folded_get_dword_0x10
+    /* +0x28 */ C_sound_table_vt_construct_sound *construct_sound;                 // [H] thunk_sound_table_construct_sound
+    /* +0x2c */ C_sound_table_vt_clear_invisible_flag *clear_invisible_flag;       // [H] sound_table_clear_invisible_flag
+} C_sound_table_vtbl;
+```
+
 ## 2. Field evidence
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
@@ -136,7 +158,7 @@ The cells of §2a to §2c come from the bodies and a displacement census over th
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x0 | name | H | `sound_table_add_sound`, `sound_table_del_sound` | `sound_table_del_sound`, `sound_table_free_tables` | the loader seeks past the name (§5), so at run time it is non-NULL only for a record `sound_table_add_sound` made |
+| +0x0 | name | H | `sound_table_add_sound`, `sound_table_del_sound` | `sound_table_del_sound`, `sound_table_free_tables`, `sound_table_record_list_erase_range`, `sound_table_record_list_insert_n`, `sound_table_save_tables` | the loader seeks past the name (§5), so at run time it is non-NULL only for a record `sound_table_add_sound` made |
 | +0x4 | id | H | `sound_table_add_sound`, `sound_table_load_tables` | `sound_table_construct_sound`, `sound_table_del_sound`, `sound_table_get_record_by_id`, `sound_table_save_tables` | - |
 | +0x8 | group_id | H | `sound_table_add_sound`, `sound_table_load_tables` | `sound_table_del_group`, `sound_table_save_tables` | - |
 | +0xc | variant_file | H | `sound_table_load_tables`, `sound_table_set_file_name`, `sound_table_sort_variants_by_weight` | `sound_table_construct_sound`, `sound_table_del_sound`, `sound_table_free_tables`, `sound_table_save_tables`, `sound_table_sort_variants_by_weight` | - |
@@ -161,8 +183,25 @@ The cells of §2a to §2c come from the bodies and a displacement census over th
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x0 | name | H | `sound_table_add_group` | `sound_table_save_tables` | the loader seeks past the file's whole group block (§5) |
+| +0x0 | name | H | `sound_table_add_group`, `sound_table_del_group` | `sound_table_save_tables`, `sound_table_del_group` | the loader seeks past the file's whole group block (§5) |
 | +0x20 | id | H | `sound_table_add_group` | `sound_table_del_group`, `sound_table_save_tables` | - |
+
+### 2d. `C_sound_table_vtbl`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | save_tables | H | the vtable at `0x0063eee0` | not attributed per slot | - |
+| +0x04 | add_group | H | the vtable at `0x0063eee0` | not attributed per slot | - |
+| +0x08 | del_group | H | the vtable at `0x0063eee0` | not attributed per slot | - |
+| +0x0c | add_sound | H | the vtable at `0x0063eee0` | not attributed per slot | - |
+| +0x10 | del_sound | H | the vtable at `0x0063eee0` | `sound_table_del_group` | - |
+| +0x14 | set_file_name | H | the vtable at `0x0063eee0` | not attributed per slot | a `__stdcall` record function in the table (§6) |
+| +0x18 | sort_variants_by_weight | H | the vtable at `0x0063eee0` | not attributed per slot | a `__stdcall` record function in the table (§6) |
+| +0x1c | get_record_by_id | H | the vtable at `0x0063eee0` | not attributed per slot | - |
+| +0x20 | get_num_sounds | H | the vtable at `0x0063eee0` | not attributed per slot | - |
+| +0x24 | slot_09 | H | the vtable at `0x0063eee0` | not attributed per slot | the three-owner fold (§6a) |
+| +0x28 | construct_sound | H | the vtable at `0x0063eee0` | not attributed per slot | - |
+| +0x2c | clear_invisible_flag | H | the vtable at `0x0063eee0` | not attributed per slot | - |
 
 ## 3. Method family
 
@@ -257,7 +296,7 @@ u32   version              // must be 2 or the loader closes the file and return
 u32   next_group_id
 u32   next_sound_id
 u32   group_count
-S_sound_group[group_count] // 0x24 each: char name[0x20]; u32 id
+S_sound_group[group_count] // 0x24 each: char name[32]; u32 id
 u32   record_count
 record_count x {
     u32  name_len;  char name[name_len]      // NO terminator

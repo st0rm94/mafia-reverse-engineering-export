@@ -1,6 +1,6 @@
 # `C_I3D_cache<T>` — the three engine resource caches
 
-**Created** 2026-09-03 00:36 +0200 · **Modified** 2026-11-16 16:16 +0100
+**Created** 2026-09-03 00:36 +0200 · **Modified** 2026-12-25 19:19 +0100
 
 Three file-scope objects of one class template — the **model**, **sound** and **animation-set**
 caches. Each is a name-keyed store of loaded engine resources with a capacity cap, so a `.i3d`
@@ -23,11 +23,20 @@ a per-resource derived class, §5), and its element type `I3D_animation_set` is 
 
 ## 1. Base field layout
 
-All three objects share one layout.
+All three objects share one layout; `T` is the cached type. The database holds one type set per instance:
+
+| Instance | Class | `T` | Item | Table |
+|---|---|---|---|---|
+| `g_i3d_model_cache` | `C_I3D_model_cache` | `I3D_model` | `S_itm_model` | `C_I3D_model_cache_vtbl` |
+| `g_i3d_sound_cache` | `C_I3D_sound_cache` | `I3D_sound` | `S_itm_sound` | `C_I3D_sound_cache_vtbl` |
+| `g_i3d_anim_cache` | `C_I3D_anim_cache` | `I3D_animation_set` | `S_itm_anim` | `C_I3D_anim_cache_vtbl` |
+
+Each is the typedef below with its own `T`. The five folded slots (§5) keep the template class `C_I3D_cache`, and the
+item-vector helpers keep `S_itm`.
 
 ```c
 typedef struct C_I3D_cache {                 // 0x28 bytes
-    /* +0x00 */ void  *vtable;               // [H] the derived table, §5
+    /* +0x00 */ C_I3D_cache_vtbl *vtable;   // [H] the derived table (§1c, §5)
     /* +0x04 */ std::vector<S_itm> items;    // [H] {alloc, begin, end, cap}: the cached resources
     /* +0x14 */ std::vector<C_string> dirs;  // [H] {alloc, begin, end, cap}: the search directories
     /* +0x24 */ int32_t size_limit;          // [H] the capacity cap, 0x100 entries
@@ -66,15 +75,95 @@ the PS2 class body (§7f), shifted by the PC's vtable pointer.
 
 ```c
 typedef struct I3D_animation_set {
-    /* +0x00 */ void    *vtable;             // [H] virtual 0 = Release, virtual 1 = the load
+    /* +0x00 */ I3D_animation_set_vtbl *vtable; // [H] virtual 0 = Release, virtual 1 = the load (structs/ls3d_engine.md)
     /* +0x04 */ int32_t  refcount;           // [H] bumped on every cache hit
-    /* +0x08 */ int32_t  default_options;    // [H] the I3D_ANIMOPTIONS a track starts with
+    /* +0x08 */ I3D_ANIMOPTIONS default_options; // [H] loop or play once, for a clip started without options (§6b)
     /* +0x0c */ void    *owned_array;        // [U] a delete[]-owned array; no Game.exe access, meaning in ls3df.dll
     /* +0x10 */ void    *anim_blob;          // [M] the loaded animation data; no Game.exe access
 } I3D_animation_set;
 ```
 
-**What `default_options == 2` means.** `== 2` loops the clip; anything else plays it once (§6b).
+**`default_options`** is an `I3D_ANIMOPTIONS`: `ANIMOPTIONS_LOOP` loops the clip, anything else plays it once (§6b).
+
+### 1c. `C_I3D_cache_vtbl` — the slot layout of the derived tables
+
+Every slot is called with the cache in ECX, and each slot's prototype takes the `C_I3D_cache` receiver
+and the stack arguments of the functions the slot holds (§5 lists them per cache; the arity is the
+same in all three tables). The argument or result of the cached type `T` is typed per instance (§1). `del_dir` takes the `char *` its callers pass (`add_dir` hands its `dir` on); the
+functions in the slot overwrite that stack slot with their own `C_string`.
+
+```c
+typedef struct C_I3D_cache_vtbl {            // 13 slots: g_i3d_model_cache_vt, g_i3d_sound_cache_vt, g_i3d_anim_cache_vt
+    /* +0x00 */ C_I3D_cache_vt_set_size *set_size;                         // [H] slot 0: (int maximum_number)
+    /* +0x04 */ C_I3D_cache_vt_open *open;                                 // [H] slot 1: the Open of §3c, 6 stack arguments
+    /* +0x08 */ C_I3D_cache_vt_create *create;                             // [H] slot 2: (char *name, void **object, cb, ctx)
+    /* +0x0c */ C_I3D_cache_vt_create_new *create_new;                     // [H] slot 3: returns a new T from the driver
+    /* +0x10 */ C_I3D_cache_vt_clear *clear;                               // [H] slot 4
+    /* +0x14 */ C_I3D_cache_vt_scalar_deleting_dtor *scalar_deleting_dtor; // [H] slot 5: (byte flags)
+    /* +0x18 */ C_I3D_cache_vt_add_dir *add_dir;                           // [H] slot 6: (char *dir)
+    /* +0x1c */ C_I3D_cache_vt_del_dir *del_dir;                           // [H] slot 7: (char *dir)
+    /* +0x20 */ C_I3D_cache_vt_clear_dirs *clear_dirs;                     // [H] slot 8
+    /* +0x24 */ C_I3D_cache_vt_num_dirs *num_dirs;                         // [H] slot 9: returns the directory count
+    /* +0x28 */ C_I3D_cache_vt_get_dir *get_dir;                           // [H] slot 10: (int directory_index) -> char *
+    /* +0x2c */ C_I3D_cache_vt_resolve_name *resolve_name;                 // [H] slot 11: (char *buf); never dispatched
+    /* +0x30 */ C_I3D_cache_vt_duplicate *duplicate;                       // [H] slot 12: (void *dst, void *src)
+} C_I3D_cache_vtbl;
+```
+
+On a hit the `Open` members call slot 12 to copy the cached object into the caller's (destination
+first); on a miss they call slot 3 for a new object and slot 12 to copy the caller's loaded object
+into it. The `Create` members call slot 3. The three `add_dir` call slot 7 before inserting, so a
+directory is never listed twice.
+
+### 1d. `S_i3d_open_callback_ctx` — the open-callback context, 8 bytes
+
+The engine's `open` of a frame or an animation set takes a notify function and a context pointer,
+and hands the context back to the function. Every load in `Game.exe` passes
+`i3d_open_notify_forward_cb` with the address of this pair; on notification code `0x10` the
+function calls `callback` and ignores the other codes. `i3d_cache_model_open`,
+`i3d_cache_anim_open` and the `Create` members store their own callback and context in it; the
+`Open` inlined into the external loaders stores 0 into both words, so nothing is called.
+
+```c
+typedef struct S_i3d_open_callback_ctx {    // 8 bytes; built on the loader's stack
+    /* +0x00 */ I3D_open_callback *callback; // [H] called by i3d_open_notify_forward_cb on code 0x10
+    /* +0x04 */ void *callback_context;      // [H] the caller's context, stored beside the callback
+} S_i3d_open_callback_ctx;
+```
+
+### 1e. `U_itm_anim_or_i3d_open_callback_ctx` — a stack slot `traffic_car_game_init` shares, 8 bytes
+
+`traffic_car_game_init` builds the anim-cache item it inserts into `g_i3d_anim_cache` (an `S_itm_anim`,
+cleared by `clear1_dword_at_0x04` and handed to `i3d_cache_items_insert_one`) and, on another path,
+the open-callback context of an inlined anim-set `Open` in the same 8-byte slot. Both temporaries
+start at the slot's base, so the slot is a union and the decompiler picks the member per access.
+
+```c
+typedef union U_itm_anim_or_i3d_open_callback_ctx { // 8 bytes; a stack slot two temporaries share
+    /* +0x00 */ S_itm_anim item;                    // [H] the anim-cache item (S_itm, §1a)
+    /* +0x00 */ S_i3d_open_callback_ctx open_ctx;   // [H] the open-callback context (§1d)
+} U_itm_anim_or_i3d_open_callback_ctx;
+```
+
+### 1f. `I3D_releasable_vtbl` — the vtable of that head
+
+Only slot 0 is common to the three classes.
+
+```c
+typedef struct I3D_releasable_vtbl {     // 0x4 bytes
+    /* +0x00 */ I3D_releasable_vt_release *release; // [H] drops one reference
+} I3D_releasable_vtbl;
+```
+
+### 1g. `I3D_releasable` — the shared head of the objects a cache releases
+
+`i3d_cache_clear` releases models, animation sets and sounds through the same first slot.
+
+```c
+typedef struct I3D_releasable {          // 0x4 bytes
+    /* +0x00 */ I3D_releasable_vtbl *vtable;    // [H] the object's vtable; slot 0 is `release`
+} I3D_releasable;
+```
 
 ## 2. Field evidence
 
@@ -86,8 +175,8 @@ functions reach the fields through those globals (footnotes).
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
 | +0x00 | vtable | H | the three ctors (derived table); every dtor level (its own table on entry, the next one down on exit) | virtual dispatch | §5 |
-| +0x04 | items | H | the ctors, the dtors, the `Open` / `Create` members, `i3d_cache_clear`, the `i3d_cache_items_*` helpers, and 11 external functions ¹ | the same members and 31 external functions ² | stride-8 `S_itm`; entry count `(end − begin) >> 3` |
-| +0x14 | dirs | H | the ctors, the dtors, `i3d_cache_*_add_dir`, `i3d_cache_*_del_dir`, `i3d_cache_clear_dirs`, `engine_init` (the `"Anims"` seed) | the `Open` / `Create` members, `i3d_cache_*_del_dir`, `i3d_cache_clear_dirs`, `i3d_cache_num_dirs`, `i3d_cache_get_dir`, the three `*_resolve_name`, and 7 external functions ³ | freed before `items`, in reverse declaration order |
+| +0x04 | items | H | the ctors (`i3d_anim_cache_ctor`, `i3d_model_cache_ctor`, `i3d_sound_cache_ctor`), the dtors (`i3d_anim_cache_dtor`, `i3d_model_cache_dtor`, `i3d_sound_cache_dtor`, `i3d_cache_anim_dtor`, `i3d_cache_model_dtor`, `i3d_cache_sound_dtor`), the `Open` / `Create` members (`i3d_cache_anim_create`, `i3d_cache_anim_open` and `i3d_cache_sound_open` store the vector words), `i3d_cache_clear`, the `i3d_cache_items_*` helpers, and 11 external functions ¹ | the same members and 31 external functions ² | stride-8 `S_itm`; entry count `(end − begin) >> 3` |
+| +0x14 | dirs | H | the ctors (`i3d_anim_cache_ctor`, `i3d_model_cache_ctor`, `i3d_sound_cache_ctor`), the dtors (`i3d_anim_cache_dtor`, `i3d_model_cache_dtor`, `i3d_sound_cache_dtor`, `i3d_cache_anim_dtor`, `i3d_cache_model_dtor`, `i3d_cache_sound_dtor`), `i3d_cache_anim_add_dir`, `i3d_cache_model_add_dir`, `i3d_cache_sound_add_dir`, `i3d_cache_*_del_dir`, `i3d_cache_clear_dirs`, `engine_init` (the `"Anims"` seed) | the `Open` / `Create` members, `i3d_cache_anim_add_dir`, `i3d_cache_model_add_dir`, `i3d_cache_sound_add_dir`, `i3d_cache_*_del_dir`, `i3d_cache_clear_dirs`, `i3d_cache_num_dirs`, `i3d_cache_get_dir`, the three `*_resolve_name`, and 7 external functions ³ | freed before `items`, in reverse declaration order |
 | +0x24 | size_limit | H | the three ctors (`0x100`), `i3d_cache_set_size` | the `Open` / `Create` members, and 28 external functions ⁴ | the eviction bound (§6a) |
 
 ¹ `bridge_game_init`, `engine_shutdown`, `game_init`, `human_do_throw_occupant_from_car`,
@@ -112,15 +201,53 @@ the vector without the cap.
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
 | +0x00 | object | H | `i3d_cache_items_copy_construct_one`, `i3d_cache_items_copy_assign_one`, `i3d_cache_items_insert_one`, the inlined `Open` add step | the `Open` / `Create` members (hit test), `i3d_cache_clear` (virtual release) | copied plainly |
-| +0x04 | name | H | `i3d_cache_items_copy_construct_one` (addref), `i3d_cache_items_copy_assign_one`, `i3d_cache_items_copy_assign_range`, `i3d_cache_items_insert_one` | the `Open` / `Create` members (the wildcard match of §6a), `i3d_cache_items_destroy_one` / `_destroy_range` (release) | a refcounted `C_string` |
+| +0x04 | name | H | `i3d_cache_items_copy_construct_one` (addref), `i3d_cache_items_copy_assign_one`, `i3d_cache_items_fill_range`, `i3d_cache_items_insert_one` | the `Open` / `Create` members (the wildcard match of §6a), `i3d_cache_items_destroy_one` / `_destroy_range` (release); `police_manager_apply_state`, `mission_open_bin`, `wagon_game_init`, `human_do_throw_occupant_from_car`, `player_ai_walk`, `crash_obj_create_crash_actors` | a refcounted `C_string` |
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x00 | vtable | H | `ls3df.dll` | the anim-cache release path, `(**(code **)*set)(set)` at `0x005bfd2a`; `i3d_cache_anim_create` (virtual 0 on a failed load and on eviction, virtual 1 the load), `i3d_cache_anim_open` (virtual 1 on the caller's set), `i3d_cache_clear` and the three anim destructors (virtual 0) | the PC class is polymorphic |
-| +0x04 | refcount | H | `i3d_cache_anim_create` (`inc dword [set+4]` at `0x0047fb9a`, a cache hit; and + 1 on a newly loaded set) | `i3d_cache_anim_create` (eviction takes the first set whose count is 1, one the cache alone holds), `ls3df.dll` (`Release`) | §7f |
-| +0x08 | default_options | H | `i3d_animation_set_set_default_options` | `ls3df.dll` (the track's options when none are given) | §6b |
+| +0x00 | vtable | H | `ls3df.dll` | `human_change_state`, the anim-cache release path, `(**(code **)*set)(set)` at `0x005bfd2a`; `i3d_cache_anim_create` (virtual 0 on a failed load and on eviction, virtual 1 the load), `i3d_cache_anim_open` (virtual 1 on the caller's set), `i3d_cache_clear` and the three anim destructors (virtual 0), `anim_machine_set_anim`, `dog_ai`, `dog_enter_state`, `pumper_game_init`, `engine_shutdown`, `game_init`, `mission_close`, `mission_uninit`, `traffic_car_adopt_car_with_new_driver`, `traffic_car_game_init`, `recorder_release_object_table`, `human_skip_anim_to_notify`, `program_process_command`, `human_force_death`, `i3d_anim_cache_dtor`, `i3d_cache_anim_dtor`, `anim_machine_get_active_anim_time`, `anim_machine_set_extended_anim`, `anim_machine_sync_slot_time`, `anim_machine_tick`, `recorder_open_speech_sound_for_text_id`, `human_hit`, `human_recompile_death_pos`, `dog_save_game_load`, `human_do_change_weapon`, `human_do_attack`, `human_die_in_exploding_car`, `human_shooting` | the PC class is polymorphic |
+| +0x04 | refcount | H | `i3d_cache_anim_create` (`inc dword [set+4]` at `0x0047fb9a`, a cache hit; and + 1 on a newly loaded set), `pumper_game_init`, `game_init`, `traffic_car_adopt_car_with_new_driver` | `i3d_cache_anim_create` (eviction takes the first set whose count is 1, one the cache alone holds), `ls3df.dll` (`Release`), `pumper_game_init`, `game_init`, `i3d_cache_anim_open`, `traffic_car_adopt_car_with_new_driver` | §7f |
+| +0x08 | default_options | H | `i3d_animation_set_set_default_options`, `human_recompile_death_pos`, `human_die_in_exploding_car`, `human_force_death`, `anim_machine_set_anim`, `anim_machine_set_extended_anim`, `actor_track_apply_key_texture_anim`, `actor_track_apply_pose_at_time`, `recorder_load_anim_by_name` | `ls3df.dll` (the track's options when none are given) | §6b |
 | +0x0c | owned_array | U | - | - | no access in the 77 bodies of this doc; the `delete[]` ownership is §7f's; Open item 2 |
 | +0x10 | anim_blob | M | `ls3df.dll` (the clip loader) | `ls3df.dll` | no access in the 77 bodies of this doc; §7f; Open item 2 |
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | set_size | H | the three derived tables (§5) | not attributed per slot | slot 0: `i3d_cache_set_size` |
+| +0x04 | open | H | the three derived tables | not attributed per slot | slot 1: `i3d_cache_model_open`, `i3d_cache_sound_open`, `i3d_cache_anim_open` |
+| +0x08 | create | H | the three derived tables | not attributed per slot | slot 2: `i3d_cache_model_create`, `i3d_cache_sound_create`, `i3d_cache_anim_create` |
+| +0x0c | create_new | H | the three derived tables | `i3d_cache_anim_create`, `i3d_cache_anim_open`, `i3d_cache_model_create`, `i3d_cache_model_open`, `i3d_cache_sound_create`, `i3d_cache_sound_open` | slot 3: `i3d_model_cache_create_new`, `i3d_sound_cache_create_new`, `i3d_anim_cache_create_new` |
+| +0x10 | clear | H | the three derived tables | not attributed per slot | slot 4: `i3d_cache_clear` |
+| +0x14 | scalar_deleting_dtor | H | the three derived tables | not attributed per slot | slot 5: the derived scalar-deleting destructors (§3a) |
+| +0x18 | add_dir | H | the three derived tables | not attributed per slot | slot 6: `i3d_cache_model_add_dir`, `i3d_cache_sound_add_dir`, `i3d_cache_anim_add_dir` |
+| +0x1c | del_dir | H | the three derived tables | `i3d_cache_anim_add_dir`, `i3d_cache_model_add_dir`, `i3d_cache_sound_add_dir` | slot 7: `i3d_cache_model_del_dir`, `i3d_cache_sound_del_dir`, `i3d_cache_anim_del_dir` |
+| +0x20 | clear_dirs | H | the three derived tables | not attributed per slot | slot 8: `i3d_cache_clear_dirs` |
+| +0x24 | num_dirs | H | the three derived tables | not attributed per slot | slot 9: `i3d_cache_num_dirs` |
+| +0x28 | get_dir | H | the three derived tables | not attributed per slot | slot 10: `i3d_cache_get_dir` |
+| +0x2c | resolve_name | H | the three derived tables | - | slot 11: the three `*_resolve_name`; never dispatched (§5) |
+| +0x30 | duplicate | H | the three derived tables | `i3d_cache_anim_open`, `i3d_cache_model_open`, `i3d_cache_sound_open` | slot 12: `i3d_model_cache_duplicate`, `i3d_sound_cache_duplicate`, `stub_noop_args8_00575c00` |
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | callback | H | `i3d_cache_model_open`, `i3d_cache_anim_open`, `i3d_cache_model_create`, `i3d_cache_sound_create` (the caller's callback); 0 from the inlined `Open` of `car_load_particle_effects`, `game_new_grenade`, `human_drop_out_items`, `loadsave_savegame_load`, `mission_open_bin`, `racing_spawn_winners_scene`, `traffic_car_game_init`, `traffic_car_spawn_mafia_pursuit_car`, `traffic_car_take_over_cruising_car`, `using_object_save_game_load`, `human_do_throw_occupant_from_car`, `player_ai_walk` | `i3d_open_notify_forward_cb` (code `0x10`) | the pair's address is the `open` call's last argument |
+| +0x04 | callback_context | H | `i3d_cache_model_open`, `i3d_cache_anim_open`, `i3d_cache_model_create`, `i3d_cache_sound_create` (the caller's context); 0 from the inlined `Open` of `car_load_particle_effects`, `game_new_grenade`, `human_drop_out_items`, `loadsave_savegame_load`, `mission_open_bin`, `racing_spawn_winners_scene`, `traffic_car_game_init`, `traffic_car_spawn_mafia_pursuit_car`, `traffic_car_take_over_cruising_car`, `using_object_save_game_load`, `crash_obj_create_crash_actors`, `traffic_car_activate_or_spawn_pursuit_vehicles`, `human_do_throw_occupant_from_car`, `player_ai_walk` | `i3d_open_notify_forward_cb` | no reader in `Game.exe`; `i3d_open_notify_forward_cb` calls `callback` with no argument |
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | item | H | `traffic_car_game_init` | `i3d_cache_items_insert_one` (through the pointer) | its fields are §2's `S_itm` rows |
+| +0x00 | open_ctx | H | `traffic_car_game_init` (0, 0) | the anim set's `open` (through the pointer) | its fields are the `S_i3d_open_callback_ctx` rows |
+
+### 2a. `I3D_releasable_vtbl`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | release | H | - | - | - |
+
+### 2b. `I3D_releasable`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | vtable | H | - | `i3d_cache_clear` | - |
 
 ## 3. Method family
 
@@ -190,7 +317,7 @@ PS2) and the item-vector helpers.
 | 0x0044e880 | `i3d_cache_items_destroy_one` | - | - | - | the item destructor, releases the name; 7 callsites in these helpers and `i3d_cache_clear`, and 60 unwind funclets of the functions that inline `Open` |
 | 0x0044e8c0 | `i3d_cache_items_destroy_range` | - | - | - | releases the name of each item in a range; 37 callsites |
 | 0x0044e8f0 | `i3d_cache_items_uninit_fill_n` | - | - | - | copy-constructs N copies of one item; 1 callsite, in `i3d_cache_items_insert_one` |
-| 0x0044e920 | `i3d_cache_items_copy_assign_range` | - | - | - | copy-assigns a range, taking the source reference before releasing the destination's; 1 callsite, in `i3d_cache_items_insert_one` |
+| 0x0044e920 | `i3d_cache_items_fill_range` | - | - | - | assigns one item to every item of a range, taking the source reference before releasing the destination's; 1 callsite, in `i3d_cache_items_insert_one` |
 | 0x0047fa10 | `i3d_cache_anim_create` | `Create__32C_I3D_cache<17I3D_animation_set>FPCcPP17I3D_animation_setPFPCcPv_vPv` | 0x00306770 | CONFIRMED | slot 2; the anim entry point, 23 callsites ⁵ |
 | 0x0047fe60 | `i3d_cache_items_insert_one` | - | - | - | inserts one item, growing by half the count when full; 60 callsites, each the add-item step of an inlined `Open` |
 | 0x0047ffe0 | `i3d_cache_items_copy_range` | - | - | - | copy-assigns a range forward; 28 callsites, all cache code |
@@ -323,15 +450,23 @@ a statement-identical copy of the mid one.
 **first** entry whose object's refcount (`+0x04`) is 1, one only the cache holds. When no entry
 qualifies, the new entry is inserted anyway, so the count can pass the cap.
 
-### 6b. `default_options == 2` loops the clip
+### 6b. `I3D_ANIMOPTIONS` — loop or play once
 
-`== 2` loops the clip; anything else plays it once (§7f). The default of 1 is therefore play-once,
+A 4-byte enum. The type name comes from the driver's prototypes (§7f), the two value names are this project's.
+
+| Value | Name | At the end of the clip |
+|---|---|---|
+| 1 | `ANIMOPTIONS_PLAY_ONCE` | the clip stops |
+| 2 | `ANIMOPTIONS_LOOP` | the clip's time starts again |
+
+Only 2 is tested, so any other value plays the clip once. The default of 1 is therefore play-once,
 and `MODEL_PLAYANIM` overriding it to 2 through `i3d_animation_set_set_default_options` is what
 makes a scripted model animation loop until `MODEL_STOPANIM`, which matches every shipped use
 (mission `EXTREME`, script `detector_ufo01`: the hovering UFO; mission `EXTREME`, script
 `godzila`: the walk cycle). The field is on the **shared, cached** clip set, not on the track, so
 writing it changes the default for every later user of the same clip; nothing in the PC build
-writes it back.
+writes it back. The animation machine sets the field before every clip it starts
+(`structs/anim_machine.md`).
 
 ## 7. PC vs PS2
 

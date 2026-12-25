@@ -1,6 +1,6 @@
 # `C_ff_manager` and the effect family — force feedback, and the effects the game plays
 
-**Created** 2026-08-13 23:54 +0200 · **Modified** 2026-11-08 22:21 +0100
+**Created** 2026-08-13 23:54 +0200 · **Modified** 2026-12-25 04:29 +0100
 
 Two classes live here. **The manager** is the singleton at `0x006f91e0`: it owns the effect lists, hands out handles and arbitrates
 device slots. **The effect** is a five-class polymorphic family of records, each wrapping one device-side effect. The device-side
@@ -49,11 +49,11 @@ scan of `.text` for that immediate (80 callsites). The tick adds 1000 against a 
 
 ```c
 typedef struct S_ff_effect {                 // 0x38 / 0x3c / 0x44 bytes by family
-    /* +0x00 */ void    *vtable;             // [H] one of the five of section 7
+    /* +0x00 */ S_ff_effect_vtbl *vtable;    // [H] one of the five of section 7 (§1c)
     /* +0x04 */ uint32_t unread_04[4];       // [U] zeroed by its own ctor; no reader (class census)
-    /* +0x14 */ uint32_t type;               // [H] 0 Constant, 1 Ramp, 2-6 Periodic, 7-10 Condition, 0xc unsupported
-    /* +0x18 */ uint32_t direction;          // [H] direction angle, a float bit pattern
-    /* +0x1c */ uint32_t gain;               // [H] the base upload and force_feedback_manager_set_gain send it through device slot +0x1c
+    /* +0x14 */ E_ff_effect_type type;       // [H] 0 Constant, 1 Ramp, 2-6 Periodic, 7-10 Condition, 0xc unsupported (§2e)
+    /* +0x18 */ float    direction;          // [H] direction angle in radians
+    /* +0x1c */ float    gain;               // [H] the base upload and force_feedback_manager_set_gain send it through device slot +0x1c
     /* +0x20 */ uint32_t duration_us;        // [H] microseconds
     /* +0x24 */ uint32_t priority;           // [H] never transmitted; section 6
     /* +0x28 */ uint8_t  device_selector;    // [H] 0 = the device of binding 0x26, else the device of binding 1
@@ -97,6 +97,16 @@ typedef struct S_ff_condition {              // 0x18 bytes, one per axis
 {0, 1, 1, 1, 1, 0}; `car_create_force_feedback_effects` creates the effects with {0, 1, 1, 0, 0, 0} and zeros. The block is read on
 the device side, in `ijoy.dll`, so the field order is [M] (Open item 3).
 
+### 1c. `S_ff_effect_vtbl` — the one virtual
+
+The five effect tables of §7 hold one slot each, called with the effect in ECX.
+
+```c
+typedef struct S_ff_effect_vtbl {            // 1 slot; the five tables at 0x0063e394..0x0063e3a4
+    /* +0x00 */ S_ff_effect_vt_upload_params *upload_params; // [H] slot 0: push the parameters to the device
+} S_ff_effect_vtbl;
+```
+
 ## 2. Field evidence
 
 Cells come from a census of each class's functions, read against the bodies. The manager's effect list scans are read as `*(list + i * 4) + N`,
@@ -117,14 +127,14 @@ so the effect's cells also take the manager functions below.
 | +0x20 | next_handle | H | `force_feedback_manager_create_effect`, `force_feedback_manager_game_init`, `force_feedback_manager_reset_handle_counter` | `force_feedback_manager_create_effect` | - |
 | +0x24 | tick_accumulator | H | `force_feedback_manager_ctor`, `force_feedback_manager_tick` | `force_feedback_manager_tick` | - |
 | +0x28 | tick_period | H | `force_feedback_manager_ctor` | `force_feedback_manager_tick` | - |
-| +0x2c | human_enabled | H | `force_feedback_manager_game_init` | `force_feedback_manager_is_enabled`, `game_done`, `game_init` | `game_init` and `game_done` read the global (§5a); every human rumble site tests it |
+| +0x2c | human_enabled | H | `force_feedback_manager_game_init` | `force_feedback_manager_is_enabled`, `game_done`, `game_init`, `human_shooting` | `game_init` and `game_done` read the global (§5a); every human rumble site tests it |
 | +0x2d | car_enabled | H | `force_feedback_manager_game_init` | `force_feedback_manager_is_enabled`, `game_done`, `game_init` | §5a |
 
 ### 2b. The effect record
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x0 | vtable | H | `force_feedback_effect_ctor`, `force_feedback_effect_periodic_ctor`, `force_feedback_manager_create_effect` | - | virtual dispatch: `force_feedback_manager_set_gain` and the other setters call slot 0 |
+| +0x0 | vtable | H | `force_feedback_effect_ctor`, `force_feedback_effect_periodic_ctor`, `force_feedback_manager_create_effect` | `force_feedback_manager_play_effect` | virtual dispatch: `force_feedback_manager_set_gain` and the other setters call slot 0 |
 | +0x4 | unread_04 | U | `force_feedback_effect_zero_member_at_0x04` | - | no reader (class census); Open item 2 |
 | +0x14 | type | H | `force_feedback_effect_ctor`, `force_feedback_effect_periodic_ctor` | `force_feedback_effect_create_on_device`, `force_feedback_effect_periodic_ctor`, `force_feedback_manager_set_condition_params`, `force_feedback_manager_set_constant_magnitude`, `force_feedback_manager_set_periodic_params`, `force_feedback_manager_set_ramp_range` | the periodic ctor stores `0xc` for a type outside 2..6 |
 | +0x18 | direction | H | `force_feedback_effect_ctor`, `force_feedback_manager_set_direction` | `force_feedback_effect_create_on_device`, `force_feedback_effect_upload_common_params` | `human_do_jump` picks 0, π/2 or 3π/2 |
@@ -134,7 +144,7 @@ so the effect's cells also take the manager functions below.
 | +0x28 | device_selector | H | `force_feedback_effect_ctor` | `force_feedback_manager_create_effect` | - |
 | +0x29 | pending | H | `force_feedback_effect_ctor`, `force_feedback_manager_play_effect` | `force_feedback_manager_find_highest_priority_pending`, `force_feedback_manager_retry_pending_effects` | - |
 | +0x2c | handle | H | `force_feedback_manager_create_effect` | `force_feedback_manager_create_effect`, `force_feedback_manager_find_effect_by_handle` | `create_effect` returns it |
-| +0x30 | device_effect | H | `force_feedback_effect_ctor`, `force_feedback_manager_create_effect` | `force_feedback_effect_condition_upload_params`, `force_feedback_effect_constant_upload_params`, `force_feedback_effect_create_on_device`, `force_feedback_effect_is_playing`, `force_feedback_effect_periodic_upload_params`, `force_feedback_effect_ramp_upload_params`, `force_feedback_effect_upload_common_params`, `force_feedback_manager_game_done` | `force_feedback_effect_is_playing` tests ijoy status `+0x58 == 5` |
+| +0x30 | device_effect | H | `force_feedback_effect_ctor`, `force_feedback_manager_create_effect` | `force_feedback_effect_condition_upload_params`, `force_feedback_effect_constant_upload_params`, `force_feedback_effect_create_on_device`, `force_feedback_effect_is_playing`, `force_feedback_effect_periodic_upload_params`, `force_feedback_effect_ramp_upload_params`, `force_feedback_effect_upload_common_params`, `force_feedback_manager_game_done`, `force_feedback_manager_play_effect` | `force_feedback_effect_is_playing` tests ijoy status `+0x58 == 5` |
 | +0x34 | param | H | `force_feedback_effect_periodic_ctor`, `force_feedback_manager_create_effect`, `force_feedback_manager_set_condition_params`, `force_feedback_manager_set_constant_magnitude`, `force_feedback_manager_set_periodic_params`, `force_feedback_manager_set_ramp_range` | `force_feedback_effect_condition_upload_params`, `force_feedback_effect_constant_upload_params`, `force_feedback_effect_periodic_upload_params`, `force_feedback_effect_ramp_upload_params` | the real strength. `[0]` constant magnitude, ramp start, periodic magnitude or the axis-0 condition block; `[1]` ramp end, periodic offset or the axis-1 block; `[2]` periodic phase; `[3]` periodic period, which `car_update` re-sets each frame for the speed vibration |
 
 ### 2c. `S_ff_condition`
@@ -147,6 +157,33 @@ so the effect's cells also take the manager functions below.
 | +0x0c | positive_saturation | M | `force_feedback_manager_set_condition_params` | - | read in `ijoy.dll`; 0.8 on axis 0, 1.0 on axis 1 from `car_update` |
 | +0x10 | negative_saturation | M | `force_feedback_manager_set_condition_params` | - | read in `ijoy.dll`; as `positive_saturation` |
 | +0x14 | dead_band | M | `force_feedback_manager_set_condition_params` | - | read in `ijoy.dll`; 0 from both callers |
+
+### 2d. `S_ff_effect_vtbl`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | upload_params | H | the five tables of §7 | `force_feedback_manager_set_condition_params`, `force_feedback_manager_set_constant_magnitude`, `force_feedback_manager_set_periodic_params`, `force_feedback_manager_set_ramp_range` | slot 0: the per-family `*_upload_params` of §7 |
+
+### 2e. `E_ff_effect_type` — the values of `type`
+
+A 4-byte enum with DirectInput's eleven effect types in DirectInput's order: `ijoy.dll` fills its effect table in exactly this order, one
+slot per DirectInput effect GUID, and the value is the slot. It types `S_ff_effect.type`, the `type` / `effect_type` parameters of the two
+constructors and of `force_feedback_manager_create_effect`.
+
+| Value | Name | Family | Created by the game |
+|---|---|---|---|
+| 0 | `FF_EFFECT_CONSTANT` | Constant | `g_ff_effect_weapon`, `g_ff_effect_hit`, `g_ff_car_effect_impact` |
+| 1 | `FF_EFFECT_RAMP` | Ramp | `g_ff_effect_landing` |
+| 2 | `FF_EFFECT_SQUARE` | Periodic | `g_ff_car_effect_speed_vibration`, `g_ff_car_effect_steady_vibration` |
+| 3 | `FF_EFFECT_SINE` | Periodic | `g_ff_effect_jump` |
+| 4 | `FF_EFFECT_TRIANGLE` | Periodic | - |
+| 5 | `FF_EFFECT_SAWTOOTH_UP` | Periodic | - |
+| 6 | `FF_EFFECT_SAWTOOTH_DOWN` | Periodic | - |
+| 7 | `FF_EFFECT_SPRING` | Condition | `g_ff_car_effect_lateral_spring` |
+| 8 | `FF_EFFECT_DAMPER` | Condition | - |
+| 9 | `FF_EFFECT_INERTIA` | Condition | - |
+| `0xa` | `FF_EFFECT_FRICTION` | Condition | `g_ff_car_effect_wheel_friction` |
+| `0xc` | `FF_EFFECT_UNSUPPORTED` | - | stored by the periodic constructor for a type outside 2..6 |
 
 ## 3. Method family
 

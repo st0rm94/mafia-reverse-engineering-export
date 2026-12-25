@@ -1,6 +1,6 @@
-# `C_irenka` — the police spike strip (entity kind `0x1f`)
+# `C_spike_strip` — the police spike strip (entity kind `0x1f`)
 
-**Created** 2026-08-14 09:10 +0200 · **Modified** 2026-11-09 20:59 +0100
+**Created** 2026-08-14 09:10 +0200 · **Modified** 2026-12-25 17:48 +0100
 
 A static, deployable obstacle the police lay across a road. In gameplay a roadblock is a **composite**
 of patrol cars (`police_manager` vec2), spike strips (vec3) and foot cops with Thompsons and shotguns
@@ -27,7 +27,7 @@ the savegame exclusion byte `+0x65` (set by `spike_strip_game_init`) and the fra
 `barrier.4ds`.
 
 ```c
-typedef struct C_irenka {                     // C_actor base +0x00..+0x70
+typedef struct C_spike_strip {                     // : C_actor; base +0x00..+0x70
     /* +0x70 */ uint8_t  owns_frame;          // [H] 1 on the police-built strips; GameDone releases the frame when set
     /* +0x74 */ tDynamicCollObject coll;      // [H] the collision record, 0x48 bytes
     /* +0xbc */ S_matrix inverse_world;       // [H] inverse of the frame's world matrix
@@ -35,7 +35,7 @@ typedef struct C_irenka {                     // C_actor base +0x00..+0x70
     /* +0x100 */ float   end_a_z;             // [H] the first end point, world z
     /* +0x104 */ float   end_b_x;             // [H] the second end point, world x
     /* +0x108 */ float   end_b_z;             // [H] the second end point, world z
-} C_irenka;
+} C_spike_strip;
 ```
 
 ## 2. Field evidence
@@ -69,7 +69,7 @@ it, no alignment padding before it, restore-fragment bytes) and none qualifies.
 | 0x004ae800 | `crt_static_init_guard_004ae800` | the translation unit | - | - | - | the unit's `.CRT$XCU` initializer |
 | 0x004ae820 | `crt_atexit_register_004ae820` | the translation unit | - | - | - | registers the shared no-op static destructor |
 | 0x004ae830 | `spike_strip_ctor` | instance | `__ct__8C_irenkaFv` | 0x0018fe50 | CONFIRMED | `actor_ctor`, zeroes `coll`, vtable, kind `0x1f`; callers `mission_create_actor`, `police_manager_apply_state` |
-| 0x004ae860 | `spike_strip_deleting_dtor` | instance | `__dt__8C_irenkaFv` | 0x0018feb0 | CONFIRMED | slot 16 |
+| 0x004ae860 | `spike_strip_scalar_deleting_dtor` | instance | `__dt__8C_irenkaFv` | 0x0018feb0 | CONFIRMED | slot 16 |
 | 0x004ae880 | `spike_strip_dtor` | instance | `__dt__8C_irenkaFv` | 0x0018feb0 | CONFIRMED | restores the vtable, `actor_dtor` |
 
 ### 3b. Accessors
@@ -84,7 +84,7 @@ None: every function does more than one load or store.
 | 0x00461180 | `stub_noop_args4_00461180` | `NetDirect__8C_irenkaFUi` | 0x0018ff60 | base-stub | slot 15, the same stub |
 | 0x00462330 | `stub_rettrue_args4_00462330` | `SaveGameSave__8C_irenkaFPPv` | 0x00190380 | base-stub | slot 23, the shared default |
 | 0x00462330 | `stub_rettrue_args4_00462330` | `SaveGameLoad__8C_irenkaFPPv` | 0x00190390 | base-stub | slot 24, the same stub |
-| 0x00462420 | `stub_ret0_cdecl_00462420` | `SaveGameGetSize__8C_irenkaFv` | 0x00190370 | base-stub | slot 22, the shared default |
+| 0x00462420 | `stub_ret0_args0_00462420` | `SaveGameGetSize__8C_irenkaFv` | 0x00190370 | base-stub | slot 22, the shared default |
 | 0x004ae890 | `actor_subclass_init_require_frame` | `Init__8C_irenkaFP9I3D_frame` | 0x0018ff10 | STRUCTURAL | slot 18; a fold owned by no class (§6) |
 | 0x004ae8b0 | `spike_strip_ai_tick` | `AI__8C_irenkaFUi` | 0x0018ff40 | CONFIRMED | slot 13; sets act state 1 |
 | 0x004ae8c0 | `spike_strip_game_init` | `GameInit__8C_irenkaFv` | 0x0018ff70 | CONFIRMED | slot 25; fills `coll`, inserts it, computes the end points (§7) |
@@ -144,8 +144,8 @@ collision half of the first:
 
 ## 8. PC vs PS2
 
-* **Class name.** `C_irenka`: Czech *Irenka*, a developer's pet name; the police code calls the object an
-  **Iris** (`FreeTempIris`, `S_road_block_iris`).
+* **Class name.** The PS2 class is `C_irenka`, a Czech name; the typedef here uses the PC vocabulary,
+  `C_spike_strip`. The police code calls the object an **Iris** (`FreeTempIris`, `S_road_block_iris`).
 * **`Init` (§6).** `actor_subclass_init_require_frame` is statement-identical to PS2's
   `Init__8C_irenkaFP9I3D_frame` (`if (!frame) return false; return C_actor::Init(frame) != 0;`).
 * **Field skew.** PC `+0x68/+0x70/+0x74/+0xb8` ↔ PS2 `+0x70/+0xc0/+0xd0/+0x118`; PS2's dyn-coll block is

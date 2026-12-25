@@ -1,6 +1,6 @@
 # `ai_blob_log` / `ai_blob` — the scent trail
 
-**Created** 2026-07-16 14:59 +0200 · **Modified** 2026-11-01 09:28 +0100
+**Created** 2026-07-16 14:59 +0200 · **Modified** 2026-12-24 18:59 +0100
 
 An `ai_blob_log` is a **scent trail**: a 16-slot ring of `ai_blob` records, each a position the owning human occupied,
 dropped at most once every 500 ms. It is the trail producer of the **smell** sense that `ai_sensors` scores beside sight
@@ -36,7 +36,7 @@ and hearing (`structs/ai_sensors.md`), and a pursuing character follows it throu
 
 ```c
 typedef struct ai_blob_log {        // 0x244 bytes, embedded at C_human+0x758
-    /* +0x000 */ ai_blob  ring[16]; // [H] the trail: 16 slots x 0x24 = 0x240, oldest overwritten first
+    /* +0x000 */ ai_blob  ring[16];   // [H] the trail: 16 slots x 0x24 = 0x240, oldest overwritten first
     /* +0x240 */ uint32_t cursor;   // [H] index of the newest blob; 0xffffffff = never written; masked with & 0xf at each use
 } ai_blob_log;
 ```
@@ -71,11 +71,11 @@ stands in. `ai_group_send_sniff_event` also builds these records outside any rin
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x0 | pos | H | `ai_blob_log_add_blob`, `ai_group_send_sniff_event` | `ai_blob_log_add_blob`, `ai_blob_log_get_blob`, `ai_sensors_get_smelled_target_info`, `entity_trace_human_scent` | `ai_blob_log_get_blob` copies the whole record |
-| +0xc | dir | H | `ai_blob_log_add_blob`, `ai_group_send_sniff_event` | `ai_blob_log_get_blob`, `ai_sensors_get_smelled_target_info` | - |
-| +0x18 | emitted_ms | H | `ai_blob_log_add_blob`, `ai_group_send_sniff_event` | `ai_blob_log_add_blob`, `ai_blob_log_get_blob`, `ai_sensors_get_smelled_target_info` | - |
-| +0x1c | flags | H | `ai_blob_log_add_blob`, `ai_group_send_sniff_event` | `ai_blob_log_get_blob`, `ai_sensors_get_smelled_target_info` | `ai_group_send_sniff_event` writes 0; no reader uses the value (§2b) |
-| +0x20 | owner | H | `ai_blob_log_add_blob`, `ai_group_send_sniff_event` | `ai_blob_log_add_blob`, `ai_blob_log_get_blob` | - |
+| +0x0 | pos | H | `ai_blob_log_add_blob`, `ai_group_send_sniff_event`, `ai_blob_log_get_blob`, `ai_fight_manager_tick`, `entity_action_tick` | `ai_blob_log_add_blob`, `ai_blob_log_get_blob`, `ai_sensors_get_smelled_target_info`, `entity_trace_human_scent`, `ai_fight_manager_tick` | `ai_blob_log_get_blob` copies the whole record |
+| +0xc | dir | H | `ai_blob_log_add_blob`, `ai_group_send_sniff_event`, `ai_fight_manager_tick`, `entity_action_tick` | `ai_blob_log_get_blob`, `ai_sensors_get_smelled_target_info`, `entity_action_tick` | a step shorter than 0.0001 becomes a unit vector on its first non-zero axis, in the order x, z, y; no step at all gives (0, 1, 0) |
+| +0x18 | emitted_ms | H | `ai_blob_log_add_blob`, `ai_group_send_sniff_event`, `ai_fight_manager_tick`, `entity_action_tick` | `ai_blob_log_add_blob`, `ai_blob_log_get_blob`, `ai_sensors_get_smelled_target_info` | - |
+| +0x1c | flags | H | `ai_blob_log_add_blob`, `ai_group_send_sniff_event`, `ai_fight_manager_tick`, `entity_action_tick` | `ai_blob_log_get_blob`, `ai_sensors_get_smelled_target_info` | `ai_group_send_sniff_event` writes 0; no reader uses the value (§2b) |
+| +0x20 | owner | H | `ai_blob_log_add_blob`, `ai_group_send_sniff_event`, `ai_fight_manager_tick` | `ai_blob_log_add_blob`, `ai_blob_log_get_blob`, `entity_dispatch_event`, `entity_action_tick` | - |
 
 ### 2b. `flags` — the blob flag word
 
@@ -109,7 +109,7 @@ No row.
 | PC VA | PC name | PS2 twin | PS2 VA | Status | Role |
 |---|---|---|---|---|---|
 | 0x0048ee60 | `ai_blob_log_add_blob` | `Blob__11ai_blob_logFPv` | 0x001653c0 | CONFIRMED | The trail producer: one blob per 500 ms, called only by `human_update` |
-| 0x0048f2c0 | `ai_blob_log_get_blob` | `GetBlob__11ai_blob_logFUi` | 0x00165830 | CONFIRMED | Heap-clones the blob `cursor - n` (caller frees); 0 for an empty ring or `n > cursor` |
+| 0x0048f2c0 | `ai_blob_log_get_blob` | `GetBlob__11ai_blob_logFUi` | 0x00165830 | CONFIRMED | Heap-clones the blob `cursor - n` (caller frees); NULL for an empty ring or `n > cursor`. An `n` above 15 on a long trail wraps to a newer blob |
 | 0x0048f310 | `ai_blob_log_clear` | `Clear__11ai_blob_logFv` | 0x001658c0 | CONFIRMED | Wipes the ring and sets the cursor to `0xffffffff`; called by `human_game_init`, `human_activate`, `engine_new_mission`, and by a tail jump from `human_reset_pose_and_scent_trail` |
 
 ### 3d. Free helpers

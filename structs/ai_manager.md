@@ -1,6 +1,6 @@
 # `ai_manager` — the AI root object
 
-**Created** 2026-08-03 16:30 +0200 · **Modified** 2026-11-03 23:17 +0100
+**Created** 2026-08-03 16:30 +0200 · **Modified** 2026-12-25 13:56 +0100
 
 `ai_manager` is **the single object that owns every AI subsystem.** It is not a manager in the behavioural
 sense: it has no tick logic of its own on PC and makes no decisions. It is a container, one file-scope C++
@@ -35,20 +35,20 @@ documented in their own files.
 ## 1. Base field layout
 
 Offsets from `0x00655218`. Every vector inside a member is the MSVC four-word shape `{allocator, begin, end,
-cap}`, which is why `ai_manager_ctor` writes a byte then three zeroed pointers, eight times; the byte is the
-allocator member, not a flag.
+cap}`, which is why `ai_manager_ctor` writes a byte then three zeroed pointers nine times, once of them through
+`std_vector_construct_empty`; the byte is the allocator member, not a flag.
 
 ```c
 typedef struct ai_manager {                   // file-scope singleton at 0x00655218, 0x130 bytes
     /* +0x00 */ ai_check_builder check_builder; // [H] no fields, padded to 4 (§4)
     /* +0x04 */ check_seg_clusters clusters;  // [H] the map's segment store
     /* +0x0c */ ai_wayfind wayfind;           // [H] the route planner, 0x84 bytes (§6a)
-    /* +0x90 */ police_board board;           // [H] the police squad board
+    /* +0x90 */ ai_police_board board;        // [H] the police squad board
     /* +0xc4 */ ai_groups groups;             // [H] the AI groups
     /* +0xec */ ai_follow_manager follow;     // [H] the follow groups
     /* +0x100 */ ai_fight_manager fight;      // [H] the fight parties
-    /* +0x110 */ std_vector unread_vector_110; // [U] built by ai_manager_ctor, freed by ai_manager_dtor; no reader (.text scan); §6b
-    /* +0x120 */ std_vector unread_vector_120; // [U] built by ai_manager_ctor, freed by ai_manager_dtor; no reader (.text scan); §6b
+    /* +0x110 */ std::vector<undefined> unread_vector_110; // [U] built by ai_manager_ctor, freed by ai_manager_dtor; no reader (.text scan); §6b
+    /* +0x120 */ std::vector<undefined> unread_vector_120; // [U] built by ai_manager_ctor, freed by ai_manager_dtor; no reader (.text scan); §6b
 } ai_manager;
 ```
 
@@ -63,10 +63,10 @@ member's absolute address.
 | +0x0 | check_builder | H | - | `ai_check_builder_get_dir8_index`, `ai_check_builder_test_space_8dir`, `vec3_rotate_by_angle_in_place` | no fields; the address is only loaded as `this` (§4) |
 | +0x4 | clusters | H | `check_seg_clusters_*` | `check_seg_clusters_*`, `ai_wayfind_plan_route_via_corner`, `ai_loc_update`, `ai_path_find_segment_for_node`, `entity_save_action_man`, `entity_load_action_man` | `structs/check_seg.md`; `ai_manager_ctor` does not touch it |
 | +0xc | wayfind | H | `ai_wayfind_*`, `ai_manager_ctor` (the route vector at `+0x58`) | `ai_wayfind_*`, `ai_manager_dtor` | `structs/ai_wayfind.md`; `mov ecx, 0x655224` in `entity_action_tick` 92x, `entity_process_command` 8x, `entity_script_tick` 5x, `dog_replan_path`, `dog_set_destination_and_plan`, `ai_fight_modes_tick`, `ai_loc_update` |
-| +0x90 | board | H | `police_board_*`, `ai_manager_ctor` | `police_board_*`, `ai_manager_dtor` | `structs/police-board.md`; the vector head at `+0xa0` |
-| +0xc4 | groups | H | `ai_groups_*`, `ai_manager_ctor` | `ai_groups_*`, `ai_manager_dtor` | `structs/ai_group.md`; the vector heads at `+0xcc` and `+0xdc` |
-| +0xec | follow | H | `ai_follow_manager_*`, `ai_manager_ctor` | `ai_follow_manager_*`, `ai_manager_dtor` | `structs/ai_follow_manager.md` |
-| +0x100 | fight | H | `ai_fight_manager_*`, `ai_manager_ctor` | `ai_fight_manager_*`, `ai_manager_dtor` | `structs/ai_fight_manager.md`; one vector ending at `+0x110` |
+| +0x90 | board | H | `police_board_*`, `ai_manager_ctor`, `program_process_command` | `police_board_*`, `ai_manager_dtor`, `player_collision`, `player_hit`, `program_process_command` | `structs/police-board.md`; the vector heads at `+0x90` and `+0xa0` |
+| +0xc4 | groups | H | `ai_groups_*`, `ai_manager_ctor` | `ai_groups_*`, `ai_manager_dtor`, `program_process_command` | `structs/ai_group.md`; the vector heads at `+0xcc` and `+0xdc` |
+| +0xec | follow | H | `ai_follow_manager_*`, `ai_manager_ctor` | `ai_follow_manager_*`, `ai_manager_dtor`, `player_do_action_button_in_car` | `structs/ai_follow_manager.md` |
+| +0x100 | fight | H | `ai_fight_manager_*`, `ai_manager_ctor` | `ai_fight_manager_*`, `ai_manager_dtor`, `program_process_command` | `structs/ai_fight_manager.md`; one vector ending at `+0x110` |
 | +0x110 | unread_vector_110 | U | `ai_manager_ctor` | `ai_manager_dtor` | no function outside the ctor and dtor touches `0x00655328..0x00655347` (`.text` scan); Open item 1 |
 | +0x120 | unread_vector_120 | U | `ai_manager_ctor`, `ai_manager_dtor` | `ai_manager_dtor` | the same; freed through `stub_noop_args8_00575c00`, so its elements have no destructor |
 
@@ -87,7 +87,7 @@ counterpart, all in §7. The destructors `ai_wayfind_dtor`, `police_board_dtor`,
 | 0x00443560 | `ai_manager_register_atexit_dtor` | `0x00655218` | - | - | CONFIRMED | `push ai_manager_static_dtor ; call atexit` |
 | 0x00443570 | `ai_manager_static_dtor` | `0x00655218` | - | - | CONFIRMED | `mov ecx, 0x655218 ; jmp ai_manager_dtor`, the pointer handed to `atexit` |
 | 0x00443580 | `ai_manager_dtor` | `0x00655218` | `__dt__10ai_managerFv` | 0x0036ac50 | CONFIRMED | tears the members down in reverse construction order |
-| 0x00443720 | `ai_manager_ctor` | `0x00655218` | - | - | CONFIRMED | default-constructs the eight `std::vector` members and calls nothing else of the members; a constructor, not the `Init` method (§5) |
+| 0x00443720 | `ai_manager_ctor` | `0x00655218` | - | - | CONFIRMED | default-constructs the nine `std::vector` members and calls nothing else of the members; a constructor, not the `Init` method (§5) |
 
 ### 3b. Accessors
 
@@ -101,7 +101,7 @@ None: the class has no behaviour on PC (§5).
 
 | PC VA | PC name | PS2 twin | PS2 VA | Status | Role |
 |---|---|---|---|---|---|
-| 0x00443b00 | `std_vector_construct_empty` | - | - | - | the empty-allocator call `ai_manager_ctor` makes once |
+| 0x00443b00 | `std_vector_construct_empty` | - | - | - | builds one empty vector; `ai_manager_ctor` calls it once, for the board's `anim_items` at `+0x90` |
 | 0x00443b20 | `ai_group_vector_destroy` | - | - | - | frees the `ai_groups` vector at `+0xcc` for `ai_manager_dtor` |
 | 0x00443b60 | `police_action_destroy_range` | - | - | - | destroys the board's action records for `ai_manager_dtor` |
 | 0x00443b90 | `vec_owner_scalar_deleting_dtor` | - | - | - | the element destructor of the follow-group and fight-party vectors (`ai_manager_dtor`, stride `0x38` and `0x48`) |
@@ -154,7 +154,7 @@ class's lifecycle:
 ```
 game_init:                                   game_done:
 police_board_reset();                        police_board_end_all_pursuits();
-ai_groups_clear_all_groups();                ai_follow_manager_destroy();
+ai_groups_init();                ai_follow_manager_destroy();
 ai_follow_manager_clear_all_groups();        ai_fight_manager_destroy();
 ai_fight_manager_clear_all_parties();        ai_groups_destroy();
                                              check_seg_clusters_clear();

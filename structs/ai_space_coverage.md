@@ -1,9 +1,9 @@
-# `ai_space_coverage` — the 8-direction "where should I go next" scorer
+# `ai_space_coverage` — the 8-direction "where should I look next" scorer
 
-**Created** 2026-07-30 16:45 +0200 · **Modified** 2026-11-04 09:23 +0100
+**Created** 2026-07-30 16:45 +0200 · **Modified** 2026-12-25 17:48 +0100
 
 An `ai_space_coverage` answers one question for one AI decision: **"of the eight compass
-directions, which one should I take?"** It combines three inputs into a per-direction score —
+directions, which one should I look in?"** It combines three inputs into a per-direction score —
 how much open space the direction has (measured once, by a collision probe), how strongly the
 caller has asked for it (a bias the caller writes), and how long it has been since the character
 last went that way (accumulated per tick) — and hands back the winner as a unit vector.
@@ -46,8 +46,8 @@ The object is the first member of a `_hostile_coverage` action's payload (§4).
 typedef struct ai_space_coverage {          // 0x5c bytes
     /* +0x00 */ float     score[8];            // [H] live per-direction scores, dir 0..7
     /* +0x20 */ float     bias[8];             // [H] persistent per-direction biases (§5)
-    /* +0x40 */ float     anchor[3];           // [H] the world position the evaluation is pinned to
-    /* +0x4c */ uint32_t  cooldown_ms;         // [H] mission clock; the tick gate (+1000 ms)
+    /* +0x40 */ S_vector  anchor;              // [H] the world position the evaluation is pinned to
+    /* +0x4c */ uint32_t  next_score_ms;       // [H] game clock after which the next scoring may run
     /* +0x50 */ uint32_t  permit_mask;         // [H] 1 bit per direction, from the space probe
     /* +0x54 */ float     probe_threshold;     // [H] the probe's out-float: mean clearance - 0.25
     /* +0x58 */ uint32_t  chosen_dir;          // [H] the direction taken at the last scoring tick; 0x29a = none
@@ -60,8 +60,8 @@ typedef struct ai_space_coverage {          // 0x5c bytes
 |---|---|---|---|---|---|
 | +0x00 | score | H | `ai_space_coverage_compute` (= 0), `ai_space_coverage_tick` | `ai_space_coverage_tick`, `ai_space_coverage_get_look_dir` | eight floats; the tick adds `bias + 0.1` to every eligible direction except the one being taken, with a further `−0.05` on its two neighbours |
 | +0x20 | bias | H | `ai_space_coverage_compute` (= 0), `ai_space_coverage_prefer_dir` | `ai_space_coverage_tick`, `ai_space_coverage_prefer_dir` (when accumulating) | eight floats; a bias `>= 0.1` makes its direction eligible even when the permit mask excludes it |
-| +0x40 | anchor | H | `ai_space_coverage_compute` | `ai_space_coverage_tick` (x and z only) | the tick runs only while the character is within `0.5` squared units of it, measured on the horizontal plane |
-| +0x4c | cooldown_ms | H | `ai_space_coverage_compute` (= mission clock), `ai_space_coverage_tick` (= mission clock + 1000) | `ai_space_coverage_tick` | the tick scores at most once per 1000 ms |
+| +0x40 | anchor | H | `ai_space_coverage_compute` | `ai_space_coverage_tick` (x and z only), `entity_action_tick` | copied whole from the `S_vector` argument of `ai_space_coverage_compute`; the tick runs only while the character is within `0.5` squared units of it, measured on the horizontal plane |
+| +0x4c | next_score_ms | H | `ai_space_coverage_compute` (= mission clock), `ai_space_coverage_tick` (= mission clock + 1000) | `ai_space_coverage_tick` | `ai_space_coverage_tick` scores only when the clock has passed it, so at most once per 1000 ms |
 | +0x50 | permit_mask | H | `ai_space_coverage_compute` (the probe's return value) | `ai_space_coverage_tick` | bit *i* = direction *i* has above-average clearance (§2a) |
 | +0x54 | probe_threshold | H | `ai_check_builder_test_space_8dir`, through the out-pointer `ai_space_coverage_compute` passes | - | written, never read by this class (§2a) |
 | +0x58 | chosen_dir | H | `ai_space_coverage_compute` (= `0x29a`), `ai_space_coverage_tick` (the direction being taken) | - | written, never read by this class; `ai_space_coverage_get_look_dir` returns its winner instead of storing it |
@@ -161,9 +161,9 @@ The payload fields after the coverage object, as the factory seeds them:
 4. **`ai_space_coverage_get_look_dir(out)`** returns the highest-scoring direction as a unit vector.
 
 **The gameplay reading:** this is what makes a hostile NPC taking cover, or circling, not simply
-oscillate. Standing still and facing one way steadily raises the appeal of every other open
-direction, with the two nearest directions raised least — so when the character does move, it
-tends to move *decisively* rather than by one step.
+stare. Facing one way steadily raises the appeal of every other open direction, with the two
+nearest directions raised least, so the next look tends to go far to the side rather than one step
+on. `entity_action_tick` case `0x24` only turns the pose or the body; it never moves the NPC.
 
 ⚠️ **Default answer:** a freshly computed object that has never been ticked or biased has all
 scores at 0 against the `−1.0` seed, so `ai_space_coverage_get_look_dir` returns **direction 0** —
@@ -215,7 +215,7 @@ the `+Z` axis.
 - **Naming.** `GetLook` returns a direction, so the PC name keeps the PS2 verb and adds `_dir`.
   `Preffer` is a PS2 misspelling of "prefer", rendered `prefer_dir`. The sibling
   `PrefferMode__14ai_fight_modesFUifb` — same verb, same `(id, float, bool)` shape — is rendered
-  `ai_fight_modes_set_mode_score`, so the two renderings of the same verb differ.
+  `ai_fight_modes_set_mode_pref_score`, after the field it writes, so the two renderings of the same verb differ.
 
 ## 7. Related
 

@@ -1,6 +1,6 @@
 # `C_actor` — the root actor base class
 
-**Created** 2026-07-12 09:41 +0200 · **Modified** 2026-11-15 18:48 +0100
+**Created** 2026-07-12 09:41 +0200 · **Modified** 2026-12-25 19:42 +0100
 
 The root of the game's actor hierarchy: `C_actor` ← `C_human` ← { `C_entity`, `C_player` }, with
 `C_car` / `C_traffic_car` / `C_railway` / `C_wagon`, spike-strips and props deriving from it as well.
@@ -29,24 +29,24 @@ their fields belong in the respective class doc. Offsets are PC (`Game.exe`, ima
 ```c
 typedef struct C_actor {                    // 0x70 bytes; PC offsets
     /* +0x00 */ void      *vtable;              // [H] g_actor_vt; ctor sets, dtor restores
-    /* +0x04 */ uint32_t   track_flags;         // [H] C_actor_track mode flags, a dword (§4)
-    /* +0x08 */ void      *track;               // [H] the C_recorder keyframe track
+    /* +0x04 */ E_track_flags track_flags;      // [H] C_actor_track mode flags, a dword (§4)
+    /* +0x08 */ S_track   *track;               // [H] the recorder track (structs/recorder.md §1d)
     /* +0x0c */ uint16_t   ref_count;           // [H] reference count; ctor = 1
     /* +0x10 */ int32_t    kind;                // [H] class discriminator; 1 for a bare C_actor
-    /* +0x14 */ int32_t    class_id;            // [H] branch tag: 1 base, 2 C_human, 3 C_car_ex
+    /* +0x14 */ E_actor_class class_id;         // [H] branch tag (§2g): C_actor, C_human or C_car_ex
     /* +0x18 */ uint32_t   net_guid;            // [H] network GUID; top byte = owning peer (§7)
     /* +0x1c */ int32_t    act_state;           // [H] 0 active, 1 inactive, 2 switched off (§2b)
-    /* +0x20 */ uint8_t    ai_driven;           // [H] tick selector: 0 Update, non-zero AI
-    /* +0x24 */ float      cached_world_pos[3]; // [H] cached world position x/y/z
-    /* +0x30 */ float      cached_forward[3];   // [H] cached forward row of the frame
-    /* +0x3c */ float      position[3];         // [H] placement position
-    /* +0x48 */ float      rotation[4];         // [H] placement quaternion
-    /* +0x58 */ void      *frame_parent;        // [H] saved frame parent (placement round trip)
+    /* +0x20 */ uint8_t    net_driven;          // [H] tick selector: 0 AI slot, non-zero NetDirect
+    /* +0x24 */ S_vector   cached_world_pos;    // [H] cached world position
+    /* +0x30 */ S_vector   cached_forward;      // [H] cached forward row of the frame
+    /* +0x3c */ S_vector   position;            // [H] placement position
+    /* +0x48 */ S_quat     rotation;            // [H] placement quaternion
+    /* +0x58 */ I3D_frame *frame_parent;        // [H] saved frame parent (placement round trip)
     /* +0x5c */ uint8_t    frame_visible;       // [H] saved frame visibility byte
     /* +0x5d */ uint8_t    alive;               // [H] non-zero = alive
     /* +0x5e */ uint8_t    death_processed;     // [H] once-only death latch
     /* +0x5f */ uint8_t    in_camera_sector;    // [H] 1 = same visibility cell as the camera (§2c)
-    /* +0x60 */ void      *pending_track_event; // [H] recorder event record queued for the next key
+    /* +0x60 */ S_pending_track_event *pending_track_event; // [H] recorder event record queued for the next key
     /* +0x64 */ uint8_t    owns_frame_owner_block; // [H] actor_game_init allocated the owner block
     /* +0x65 */ uint8_t    save_excluded;       // [H] 1 = the savegame skips this actor
     /* +0x66 */ uint8_t    scene_placed;        // [H] 1 = placed by the scene .bin loader
@@ -69,34 +69,124 @@ typedef struct S_posscoll_frame {           // 8 bytes
 } S_posscoll_frame;
 ```
 
+### 1b. `C_actor_vtbl` — the actor family's virtual table
+
+The layout every `C_actor`-family vtable shares: slots 0-12 are the `C_actor_track` interface
+(§4), slots 13-38 `C_actor`'s own virtuals (§3). The database lays it on the 35 family tables,
+`g_actor_vt` among them; each slot's prototype takes the `C_actor` receiver. The word after
+slot 38 of `g_actor_vt` is the next table's first entry, `event_msg_serialize_header`.
+Tables with slots of their own extend it: `C_car_vtbl` (`structs/car.md` §1a).
+
+```c
+typedef struct C_actor_vtbl {               // 39 slots, `g_actor_vt` @ `0x0063b640`
+    /* +0x00 */ C_actor_vt_track_record_key *track_record_key;               // [H] slot 0
+    /* +0x04 */ C_actor_vt_track_apply_key_anim *track_apply_key_anim;       // [H] slot 1
+    /* +0x08 */ C_actor_vt_track_apply_pose_at_clock *track_apply_pose_at_clock; // [H] slot 2
+    /* +0x0c */ C_actor_vt_track_apply_pose_at_time *track_apply_pose_at_time; // [H] slot 3
+    /* +0x10 */ C_actor_vt_track_get_pos_at_time *track_get_pos_at_time;     // [H] slot 4
+    /* +0x14 */ C_actor_vt_track_get_rot_at_time *track_get_rot_at_time;     // [H] slot 5
+    /* +0x18 */ C_actor_vt_track_set_recording *track_set_recording;         // [H] slot 6
+    /* +0x1c */ C_actor_vt_track_set_playback *track_set_playback;           // [H] slot 7
+    /* +0x20 */ C_actor_vt_track_apply_mode_changes *track_apply_mode_changes; // [H] slot 8
+    /* +0x24 */ C_actor_vt_track_create *track_create;                       // [H] slot 9
+    /* +0x28 */ C_actor_vt_track_key_stream_size *track_key_stream_size;     // [H] slot 10
+    /* +0x2c */ C_actor_vt_track_key_offset_of *track_key_offset_of;         // [H] slot 11
+    /* +0x30 */ C_actor_vt_track_dump_keys *track_dump_keys;                 // [H] slot 12
+    /* +0x34 */ C_actor_vt_ai *ai;                                           // [H] slot 13
+    /* +0x38 */ C_actor_vt_update *update;                                   // [H] slot 14
+    /* +0x3c */ C_actor_vt_net_direct *net_direct;                           // [H] slot 15
+    /* +0x40 */ C_actor_vt_scalar_deleting_dtor *scalar_deleting_dtor;       // [H] slot 16
+    /* +0x44 */ C_actor_vt_release *release;                                 // [H] slot 17
+    /* +0x48 */ C_actor_vt_init *init;                                       // [H] slot 18
+    /* +0x4c */ C_actor_vt_save_data *save_data;                             // [H] slot 19
+    /* +0x50 */ C_actor_vt_load_data *load_data;                             // [H] slot 20
+    /* +0x54 */ C_actor_vt_duplicate_from *duplicate_from;                   // [H] slot 21
+    /* +0x58 */ C_actor_vt_save_game_get_size *save_game_get_size;           // [H] slot 22
+    /* +0x5c */ C_actor_vt_save_game_save *save_game_save;                   // [H] slot 23
+    /* +0x60 */ C_actor_vt_save_game_load *save_game_load;                   // [H] slot 24
+    /* +0x64 */ C_actor_vt_game_init *game_init;                             // [H] slot 25
+    /* +0x68 */ C_actor_vt_game_done *game_done;                             // [H] slot 26
+    /* +0x6c */ C_actor_vt_change_state *change_state;                       // [H] slot 27
+    /* +0x70 */ C_actor_vt_get_actor_speed *get_actor_speed;                 // [H] slot 28
+    /* +0x74 */ C_actor_vt_death *death;                                     // [H] slot 29
+    /* +0x78 */ C_actor_vt_collision *collision;                             // [H] slot 30
+    /* +0x7c */ C_actor_vt_hit *hit;                                         // [H] slot 31
+    /* +0x80 */ C_actor_vt_get_material_id *get_material_id;                 // [H] slot 32
+    /* +0x84 */ C_actor_vt_is_possible_coll *is_possible_coll;               // [H] slot 33
+    /* +0x88 */ C_actor_vt_get_bound_points_2d *get_bound_points_2d;         // [H] slot 34
+    /* +0x8c */ C_actor_vt_get_program *get_program;                         // [H] slot 35
+    /* +0x90 */ C_actor_vt_coll_tester *coll_tester;                         // [H] slot 36
+    /* +0x94 */ C_actor_vt_sounds_change *sounds_change;                     // [H] slot 37
+    /* +0x98 */ C_actor_vt_slot_38 *slot_38;                                 // [H] slot 38
+} C_actor_vtbl;
+```
+
+Slot 1 keeps the interface name `track_apply_key_anim`; on `g_actor_vt` it holds
+`actor_track_apply_key_texture_anim` (§2d).
+
+### 1c. `S_actor_save_header` — the head of the actor's savegame record
+
+The `0xd`-byte head `actor_save_game_save` writes at the stream cursor, byte-packed; for a
+`C_car` one block per type-9 model frame follows (model base name, frame name and parent name,
+each a 16-bit length and its bytes, then the frame's scale, local position and local
+quaternion).
+
+```c
+typedef struct S_actor_save_header {        // 0xd bytes, packed
+    /* +0x00 */ uint8_t  tag;                 // [H] 3 = a C_actor record
+    /* +0x01 */ uint8_t  act_state;           // [H] the actor's act_state
+    /* +0x02 */ uint32_t net_guid;            // [H] the actor's net_guid
+    /* +0x06 */ uint8_t  alive;               // [H] the actor's alive byte
+    /* +0x07 */ uint8_t  death_processed;     // [H] the actor's death latch
+    /* +0x08 */ uint8_t  frame_on;            // [H] bit 0 of the frame's flags; 0 without a frame
+    /* +0x09 */ uint32_t frame_count;         // [H] the model-frame blocks that follow
+} S_actor_save_header;
+```
+
+### 1d. `S_pending_track_event` — the recorder event waiting for the next key, `0x48` bytes
+
+A project name. `human_track_queue_anim_event` allocates it once per actor and fills it while the track records;
+`human_track_record_key` packs it into the next key and clears `pending`.
+
+```c
+typedef struct S_pending_track_event {      // 0x48 bytes
+    /* +0x00 */ uint8_t  pending;           // [H] 1 while the event waits for the next key
+    /* +0x01 */ uint8_t  gap_1[3];          // [U] padding
+    /* +0x04 */ int32_t  event_value;       // [H] event code; the key keeps its low 4 bits
+    /* +0x08 */ char     frame_name[36];    // [H] frame name of the supplying actor, empty when none
+    /* +0x2c */ S_vector position;          // [H] the frame's position when the event was queued
+    /* +0x38 */ S_quat   rotation;          // [H] the frame's rotation when the event was queued
+} S_pending_track_event;
+```
+
 ## 2. Field evidence
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x00 | vtable | H | `actor_ctor`, `actor_dtor` | `actor_tick`, `actor_release` | `g_actor_vt`; read through virtual dispatch |
-| +0x04 | track_flags | H | `actor_ctor` (=0) | `actor_tick` | bits 0 and 2 suppress the per-frame Update/AI dispatch; owned by `C_actor_track` (§4) |
-| +0x08 | track | H | `actor_ctor` (=0) | the slot 0–12 interface | the `C_recorder` keyframe track (§4) |
-| +0x0c | ref_count | H | `actor_ctor` (=1) | `actor_release` | 16-bit. `actor_release` pre-decrements and, at zero, invokes vtable slot 16 (`+0x40`) — the scalar deleting destructor — with the delete flag |
-| +0x10 | kind | H | `actor_ctor`, `human_ctor`, `entity_ctor`, `player_ctor` | `folded_get_dword_0x10` | 1 actor, 2 player, 3 human, 4 car, 0x13 `C_don_ocas` (the ambient-crowd stand-in actor), 0x14 `C_bridge`, 0x1b entity — `structs/entity_kind.md` §1. The engine's stand-in for RTTI, the build carrying no RTTI at all, which is why the reader has 346 direct callsites. The reader symbol is ICF-folded and also serves `C_mission` and `C_sound_table` (§3b) |
-| +0x14 | class_id | H | `actor_ctor` (=1), `human_ctor` (=2), `car_extended_ctor` (=3) | `actor_get_class_id` | a branch tag with exactly three values — **1** every class that does not restamp it, **2** `C_human` (inherited by `C_entity` and `C_player`), **3** `C_car_ex`. The three ctor stores are every store at this offset in the binary's constructors. Its one reader tests `kind == 4 && +0x14 == 3` to select a truck |
-| +0x18 | net_guid | H | `actor_init` (`++C_mission+0x08`, `structs/mission.md` §1), `actor_apply_net_guid_table`, `actor_save_game_load_guid` | `actor_apply_net_guid_table`, the event-message layer | `actor_init` draws it from a per-mission counter; top byte = owning peer slot (§7) |
-| +0x1c | act_state | H | `actor_init` (=0), `actor_game_init` (=0), `actor_set_act_state`, `actor_rebirth` (=0), `actor_save_game_load` | `actor_rebirth`, the tag-3 savegame record | the three-value enum of §2b |
-| +0x20 | ai_driven | H | `actor_ctor` (=0), `actor_apply_net_guid_table` | `actor_tick` | `actor_tick` dispatches the Update slot when this byte is zero and the AI slot otherwise; the network layer sets it for every actor this peer does not own (§7) |
-| +0x24 | cached_world_pos | H | `actor_game_init`, `car_update`, `actor_set_cached_world_pos`, `entity_action_tick` (case `0x21` substate `0xa`: the arrest spot) | `actor_get_cached_world_pos`, `actor_get_world_position` (when the actor has no frame), `garage_game_done`, `entity_action_tick` (case `0x25`) | three floats; the fast path against the frame recompute. `car_update` refreshes it on every tick of a locally simulated car (`+0x20 == 0`) from the body position `car+0x40c`, so a car's copy is current. `actor_set_cached_world_pos` is an out-of-line inline member hosted by the `C_program` translation unit (`structs/program.md` §8); its three callsites all take the receiver out of the script VM's actor register file |
-| +0x30 | cached_forward | H | `actor_game_init`, `actor_set_direction`, `entity_action_tick` (case `0x21` substate `0xa`: the negated approach direction) | `actor_get_direction`, `entity_action_tick` (case `0x25`) | three floats; the frame's forward row, cached. The `actor_setdir` arm normalises a direction, stores it here, reads it straight back through `actor_get_direction` and hands it to the frame's world-forward virtual |
-| +0x3c | position | H | `actor_game_init`, `actor_internal_placement_reset` | `actor_reset_placement`, `actor_game_done` | three floats. The placement round trip: `actor_reset_placement` pushes position and quaternion into the frame's local matrix with `S_quat::Normalize` and the dirty masks; `actor_internal_placement_reset` reads them back |
-| +0x48 | rotation | H | `actor_game_init`, `actor_internal_placement_reset` | `actor_reset_placement`, `actor_game_done` | the placement quaternion of the same round trip, normalised on push |
-| +0x58 | frame_parent | H | `actor_game_init`, `actor_internal_placement_reset` | `actor_reset_placement`, `actor_game_done` | the frame's parent, for the placement round trip |
-| +0x5c | frame_visible | H | `actor_game_init` (bit 0 of the frame's flags) | `actor_reset_placement`, `actor_game_done` | the visibility byte of the same round trip |
-| +0x5d | alive | H | set (=1): the `C_actor` init, `human_activate`; cleared: seven functions; restored: `actor_save_game_load` | `actor_is_alive`, `entity_is_tickable`, `entity_script_tick`, `entity_suspend_ai_and_hide`, `actor_tick`, `entity_process_command` | non-zero = alive ¹ |
-| +0x5e | death_processed | H | set (=1): `actor_tick`, `human_death`, `human_hit`, `car_explosion`; cleared (=0): `actor_game_init`, `human_activate`, `car_game_init`, `car_reset`; restored: `actor_save_game_load` | `actor_is_death_processed`, `police_manager_count_officers_alive_for_target` | the death has been handled, so the teardown runs exactly once ² |
-| +0x5f | in_camera_sector | H | `actor_game_init` (= 0), `actor_tick` | `actor_is_in_camera_sector`, `car_update`, `car_extended_update` | recomputed every tick (§2c); `car_update` copies it into `C_Vehicle +0x360` every frame (`structs/vehicle.md` §2) |
+| +0x00 | vtable | H | `actor_ctor`, `actor_dtor`, `player_ctor`, `player_dtor` | `actor_tick`, `actor_release`, `box_ai_tick`, `box_solve_impulse_vs_car`, `garage_destroy_car`, `opponent_tick_overtake`, `police_action_tick`; `police_manager_game_done`, `police_board_release_all_group_vehicles`, `game_stop_all_sounds`, `crash_obj_create_actor`, `human_track_apply_key_anim`, `box_solve_impulse_vs_box`, `loadsave_save_actor_proc`, `recorder_set_track_active`, `recorder_track_seek_to_clock`, `recorder_track_step_keys_to_clock`, `engine_new_mission`, `game_done_intern`, `traffic_car_hit`, `traffic_car_is_possible_coll`, `traffic_car_registry_set_hidden`, `entity_save_logs`, `game_scratch_add`, `car_react_to_collision`, `game_tick_car_sound_manager`, `recorder_attach_existing_track`, `airplane_fly_along_route`, `car_update`, `racing_release_winners_scene`, `human_drop_out_items`, `human_shooting`, `program_process_command` | `g_actor_vt`; read through virtual dispatch |
+| +0x04 | track_flags | H | `actor_ctor` (=0), `recorder_set_track_active`, `recorder_attach_existing_track` | `actor_tick`, `opponent_tick_overtake`, `particle_create`, `human_movement`, `engine_new_mission`, `recorder_set_track_active`, `recorder_attach_existing_track` | bits 0 and 2 suppress the per-frame Update/AI dispatch; owned by `C_actor_track` (§4) |
+| +0x08 | track | H | `actor_ctor` (=0), `recorder_add_track`, `recorder_attach_existing_track`, `recorder_bindings_attach_object` | the slot 0–12 interface, `recorder_track_rewind_cursors`, `recorder_track_seek_to_clock`, `recorder_track_step_keys_to_clock`, `recorder_bindings_clear_all`, `folded_track_apply_rigid_pose_at_clock`, `recorder_add_track_binding` | an `S_track` (`structs/recorder.md` §1d): the object's keyframe track (§4) |
+| +0x0c | ref_count | H | `actor_ctor` (=1) | `actor_release`, `game_new_cartridge`, `game_new_smoke_trail` | 16-bit. `actor_release` pre-decrements and, at zero, invokes vtable slot 16 (`+0x40`) — the scalar deleting destructor — with the delete flag |
+| +0x10 | kind | H | `actor_ctor`, `human_ctor`, `entity_ctor`, `player_ctor`, `engine_new_mission` | `folded_get_dword_0x10`, `box_ai_tick`, `opponent_test_node_vs_cars`, `entity_is_in_danger`, `police_action_tick`, `police_manager_register_collision_offence_for_target`, `police_manager_tick`, `police_board_update_sighting`, `actor_ref_save_resolve`, `game_tick_car_sound_manager`, `human_find_special_stroke_victim`, `human_relocate_box_dropped_in_car`, `police_manager_game_done`, `traffic_car_game_init`, `using_object_save_game_get_size`, `using_object_save_game_save`, `loadsave_save_actor_proc`, `police_manager_apply_state`, `car_react_to_collision`, `recorder_end_sequence_and_restore_scene`, `recorder_load_replay_file`, `collision_line_in_dynamics_inner`, `collision_sphere_in_dynamics`, `recorder_add_track_binding`, `recorder_bindings_attach_object`, `airplane_fly_along_route`, `human_do_climb`, `player_ai_walk`, `player_ai`, `player_update_controls`, `player_do_action_button_in_car`, `player_do_action_button_on_foot`, `player_indicator_set_aimed`, `player_invalidate_car_damage_bar`, `player_show_weapon_name`, `speech_apply_recorder_key`, `anim_machine_tick`, `human_shooting` | 1 actor, 2 player, 3 human, 4 car, 0x13 `C_don_ocas` (the ambient-crowd stand-in actor), 0x14 `C_bridge`, 0x1b entity — `basic/artifacts/actor_kind.md` §1. The engine's stand-in for RTTI, the build carrying no RTTI at all, which is why the reader has 346 direct callsites. The reader symbol is ICF-folded and also serves `C_mission` and `C_sound_table` (§3b) |
+| +0x14 | class_id | H | `actor_ctor` (=1), `human_ctor` (=2), `car_extended_ctor` (=3), `engine_new_mission` | `actor_get_class_id`, `engine_new_mission`, `player_ai` | a branch tag with exactly three values — **1** every class that does not restamp it, **2** `C_human` (inherited by `C_entity` and `C_player`), **3** `C_car_ex`. The three ctor stores are every store at this offset in the binary's constructors. Its one reader tests `kind == 4 && +0x14 == 3` to select a truck |
+| +0x18 | net_guid | H | `actor_init` (`++C_mission+0x08`, `structs/mission.md` §1), `actor_apply_net_guid_table`, `actor_save_game_load_guid`, `engine_new_mission`, `net_session_handle_event_msg` | `actor_apply_net_guid_table`, `event_msg_car_damage_serialize`, the event-message layer, `pumper_save_game_save`, `racing_do_gates`, `pursuit_event_save_game_save` (the ids of the referenced actors), `game_get_actor_from_guid`, `net_deactivate_actors_of_peer`, `net_session_partition_peers_by_relevance`, `engine_new_mission`, `entity_save_action_man` | `actor_init` draws it from a per-mission counter; top byte = owning peer slot (§7) |
+| +0x1c | act_state | H | `actor_init` (=0), `actor_game_init` (=0), `actor_set_act_state`, `actor_rebirth` (=0), `actor_save_game_load`, `engine_new_mission` | `actor_rebirth`, the tag-3 savegame record, `game_car_gun_tick`, `racing_tick`, `pursuit_event_save_game_save` (skips cars that are off), `game_tick_car_sound_manager`, `human_find_special_stroke_victim`, `human_relocate_box_dropped_in_car`, `engine_new_mission`, `game_lightness_tick` | the three-value enum of §2b |
+| +0x20 | net_driven | H | `actor_ctor` (=0), `actor_apply_net_guid_table`, `engine_new_mission`, `net_session_handle_event_msg` | `actor_tick`, `engine_new_mission` | `actor_tick` calls vtable slot 13 (AI) when this byte is zero and slot 15 (NetDirect) otherwise, then slot 14 (Update) in both cases; the network layer sets it for every actor this peer does not own (§7), so a remote actor is driven by the network instead of its own AI |
+| +0x24 | cached_world_pos | H | `actor_game_init`, `car_update`, `actor_set_cached_world_pos`, `entity_action_tick` (case `0x21` substate `0xa`: the arrest spot), `anim_machine_tick`, `opponent_do_recover`, `physical_object_integrate_transform` (by address: transformed in place by `S_vector::operator*=`), `engine_new_mission`, `game_new_cartridge`, `game_new_smoke_trail`, `player_start_car_break_in` | `actor_get_cached_world_pos`, `actor_get_world_position` (when the actor has no frame), `garage_game_done`, `entity_action_tick` (case `0x25`), `hud_render_all`, `opponent_end_overtake`, `opponent_overtake`, `opponent_recover`, `racing_game_init`, `racing_tick`; `traffic_car_ai`, `engine_new_mission`, `traffic_car_activate_or_spawn_pursuit_vehicles`, `traffic_car_hit`, `player_start_car_break_in` | an `S_vector`: `actor_get_cached_world_pos` copies all three floats out as one unit and `actor_set_cached_world_pos` stores all three; the fast path against the frame recompute. `car_update` refreshes it on every tick of a locally simulated car (`+0x20 == 0`) from the body position `car+0x40c`, so a car's copy is current. `actor_set_cached_world_pos` is an out-of-line inline member hosted by the `C_program` translation unit (`structs/program.md` §8); its three callsites all take the receiver out of the script VM's actor register file |
+| +0x30 | cached_forward | H | `actor_game_init`, `actor_set_direction`, `entity_action_tick` (case `0x21` substate `0xa`: the negated approach direction), `human_do_dead_body_pick_up`, `anim_machine_tick`, `opponent_do_recover`, `bottle_ai_tick` (by address: transformed in place by `S_vector::operator*=`), `bottle_net_apply_remote_state` (by address: transformed in place by `S_vector::operator*=`), `engine_new_mission`, `game_new_cartridge`, `player_ai_walk`, `player_start_car_break_in` | `actor_get_direction`, `entity_action_tick` (case `0x25`), `human_do_box_drop`, `human_pose_set_pose_aimed`, `human_pose_set_pose_normal`, `racing_fill_driver_curve`, `camera_tick`, `hud_render_all`, `net_session_partition_peers_by_relevance`, `opponent_overtake`, `opponent_recover`, `engine_new_mission`, `player_ai_walk`, `player_start_car_break_in`, `human_drop_out_items` | an `S_vector`: `actor_get_direction` copies all three floats out as one unit and `actor_set_direction` stores all three; the frame's forward row, cached. The `actor_setdir` arm normalises a direction, stores it here, reads it straight back through `actor_get_direction` and hands it to the frame's world-forward virtual |
+| +0x3c | position | H | `actor_game_init`, `actor_internal_placement_reset`, `engine_new_mission` | `actor_reset_placement`, `actor_game_done`, `game_init`, `engine_new_mission` | an `S_vector`, copied whole to and from the frame's `position` (`frame+0x80`, `structs/i3d_frame.md` §1) in both directions of the placement round trip: `actor_reset_placement` pushes position and quaternion into the frame's local matrix with `S_quat::Normalize` and the dirty masks; `actor_internal_placement_reset` reads them back |
+| +0x48 | rotation | H | `actor_game_init`, `actor_internal_placement_reset`, `engine_new_mission` | `actor_reset_placement`, `actor_game_done`, `engine_new_mission` | an `S_quat`: the same round trip copies all four floats to and from the frame's `rotation` (`frame+0x9c`) and normalises them with `S_quat::Normalize` on the push |
+| +0x58 | frame_parent | H | `actor_game_init`, `actor_internal_placement_reset` | `actor_reset_placement`, `actor_game_done`, `engine_new_mission` | the frame's parent, for the placement round trip: an `I3D_frame *`, since `actor_internal_placement_reset` stores the frame's `parent` (`frame+0x120`, `structs/i3d_frame.md` §6) here and `actor_reset_placement` hands it back to frame slot `+0x2c`, which takes the parent |
+| +0x5c | frame_visible | H | `actor_game_init` (bit 0 of the frame's flags) | `actor_reset_placement`, `actor_game_done`; `police_manager_apply_state` | the visibility byte of the same round trip |
+| +0x5d | alive | H | set (=1): the `C_actor` init, `human_activate`; cleared: seven functions; restored: `actor_save_game_load` | `actor_is_alive`, `entity_is_tickable`, `entity_script_tick`, `entity_suspend_ai_and_hide`, `actor_tick`, `entity_process_command`, `police_action_tick`, `ai_logs_tick`, `ai_group_process_events`, `player_save_game_load`, `player_ai_walk`, `player_ai`, `player_ai_car_fire`, `player_ai_drive`, `player_hit` | non-zero = alive ¹ |
+| +0x5e | death_processed | H | set (=1): `actor_tick`, `human_death`, `human_hit`, `car_explosion`; cleared (=0): `actor_game_init`, `human_activate`, `car_game_init`, `car_reset`; restored: `actor_save_game_load` | `actor_is_death_processed`, `police_manager_count_officers_alive_for_target`, `police_manager_tick`, `human_do_throw_occupant_from_car`, `player_ai`, `player_do_action_button_on_foot` | the death has been handled, so the teardown runs exactly once ² |
+| +0x5f | in_camera_sector | H | `actor_game_init` (= 0), `actor_tick` | `actor_is_in_camera_sector`, `car_update`, `car_extended_update`, `opponent_tick`; `traffic_car_ai`, `game_lightness_tick` | recomputed every tick (§2c); `car_update` copies it into `C_Vehicle +0x360` every frame (`structs/vehicle.md` §2) |
 | +0x60 | pending_track_event | H | `actor_ctor` (=0), `human_track_queue_anim_event` (allocates the record once, fills it, stores the pointer) | `human_track_record_key` (encodes the record into the next key and clears its byte 0) | a `0x48`-byte record: byte 0 pending flag, `+0x04` value, `+0x08` target frame name, `+0x2c` position, `+0x38` quaternion; filled only while the track records (`+0x04` bit `0x2`). Measured by a census of `this+0x60` over the methods of every `C_actor`-derived class |
 | +0x64 | owns_frame_owner_block | H | `actor_game_init` (1 when it allocated the block, else 0) | `actor_game_done` | the allocate/free pair across GameInit and GameDone |
-| +0x65 | save_excluded | H | set (=1): `actor_game_init` (`kind == 1`), the `game_init` of every runtime class ³, `car_explosion`, the police-car pool and pursuit-car spawners, `game_load_differences`; set from an argument: `actor_set_save_excluded`; cleared (=0): `detector_set_signal`, `detector_save_game_load`, `human_use_actor` | `entity_save_logs`, `entity_save_vis_logs`, `entity_save_sensors`, `entity_get_logs_size`, `pursuit_event_save_game_get_size`, `pursuit_event_save_game_save`, `loadsave_savegame_save` | 1 = the savegame skips this actor ³ |
+| +0x65 | save_excluded | H | set (=1): `actor_game_init` (`kind == 1`), the `game_init` of every runtime class ³, `car_explosion`, the police-car pool and pursuit-car spawners, `game_load_differences`; set from an argument: `actor_set_save_excluded`; cleared (=0): `detector_set_signal`, `detector_save_game_load`, `human_use_actor`; `police_manager_acquire_from_pool_by_name`; `police_manager_free_temp_car`; `police_manager_vehicle_pool_pop_random` | `entity_save_logs`, `entity_save_vis_logs`, `entity_save_sensors`, `entity_get_logs_size`, `pursuit_event_save_game_get_size`, `pursuit_event_save_game_save`, `loadsave_savegame_save` | 1 = the savegame skips this actor ³ |
 | +0x66 | scene_placed | H | `actor_ctor` (=0), `actor_mark_scene_placed` (=1) | `game_done` | 1 = a FILE-PLACED actor, not one the script, the traffic generator or the pedestrian crowd created ⁴ |
-| +0x68 | frame | H | `actor_ctor` (=0), `actor_init` (binds the frame argument, refusing one another actor owns); released and cleared by `human_game_done`, `car_game_done`, `dropout_game_done`; rebound by `box_init`, `dropout_init` | `folded_get_dword_0x68`, `actor_get_world_position`, `actor_get_forward_normalized`, `entity_process_command` | the transform frame ⁵ |
-| +0x6c | owns_frame | H | `actor_init` (=0), `actor_mark_created_at_runtime` (from its argument) | `actor_dtor` | `actor_dtor` releases the frame through its vtable slot 0 only when this byte is set and the frame is non-null. Set on a freshly duplicated actor whose slot-18 `Init` returned true, immediately before `game_add_temporary_actor`. The complement of `+0x66` |
+| +0x68 | frame | H | `actor_ctor` (=0), `actor_init` (binds the frame argument, refusing one another actor owns); released and cleared by `human_game_done`, `car_game_done`, `dropout_game_done`; rebound by `box_init`, `dropout_init` | `folded_get_dword_0x68`, `actor_get_world_position`, `actor_get_forward_normalized`, `entity_process_command`, `game_cheat_check`, `camera_begin_mode`, `camera_end_mode`, `garage_destroy_car`, `opponent_do_recover`, `opponent_game_init`, `opponent_overtake`, `opponent_test_node_vs_cars`, `racing_remove_opponent_at`; `police_manager_acquire_from_pool_by_name`; `police_manager_free_temp_car`; `police_manager_free_temp_enemy`; `police_manager_game_done`; `police_manager_vehicle_pool_pop_random`, `police_manager_tick`, `police_manager_try_dispatch_pursuit_for_target`, `entity_dispatch_event`, `game_item_blur_tick`, `actor_ref_save_resolve`, `game_tick_car_sound_manager`, `using_object_save_game_get_size`, `using_object_save_game_save`, `ai_path_find_segment_for_node`, `entity_tick_ghosts`, `human_skip_anim_to_notify`, `loadsave_save_actor_proc`, `game_clear_cartridges`, `game_done`, `game_done_intern`, `game_new_smoke_trail`, `game_lightness_tick`, `entity_save_logs`, `recorder_save_replay_file`, `ai_action_new_hostile_coverage`, `box_build_dyn_collision_from_frame`, `detector_create_dynb_coll`, `folded_track_apply_rigid_pose_at_clock`, `recorder_add_track_binding`, `recorder_bindings_attach_object`, `entity_save_action_man`, `pedestrian_manager_try_send_pedestrian_to_parked_car`, `ai_blob_log_add_blob`, `player_ai_walk`, `player_ai`, `player_game_init`, `player_add_alpha_object`, `player_change_model`, `player_del_alpha_object`, `player_do_action_button_on_foot`, `player_set_hand_scale`, `player_set_sniper_mode`, `player_start_car_break_in`, `speech_channel_set_human`, `speech_invalidate_channel_for_actor`, `anim_machine_init_from_actor`, `speech_apply_recorder_key`, `human_drop_out_items`, `human_shooting` | the transform frame ⁵ |
+| +0x6c | owns_frame | H | `actor_init` (=0), `actor_mark_created_at_runtime` (from its argument), `engine_new_mission` | `actor_dtor`; `police_manager_apply_state` | `actor_dtor` releases the frame through its vtable slot 0 only when this byte is set and the frame is non-null. Set on a freshly duplicated actor whose slot-18 `Init` returned true, immediately before `game_add_temporary_actor`. The complement of `+0x66` |
 | +0x6d | may_broadcast | H | 1: `bottle_ctor`, `grenade_ctor`, `box_init`, `physical_object_net_snapshot_state`, `car_net_snapshot_state`; 0: `cartridge_ctor`, `smoke_trail_ctor` | `actor_set_act_state`, `bottle_ai_tick`, `bottle_set_flight_impulse`, `bottle_on_collision`, `bottle_hit`, `bottle_apply_net_event_msg`, `box_ai_tick`, `car_update`, `physical_object_update` | `actor_ctor` does not write it. `actor_set_act_state`, `box_ai_tick`, `car_update` and `physical_object_update` post a state message only under `g_net_session+0x100 == 7` and this byte. Writers closed by a byte scan of `.text`, reading each base register |
 
 ¹ **`+0x5d`** — the seven clears are `human_force_death`, `human_hit`, `human_hit_in_car`,
@@ -133,7 +223,7 @@ readers resolve the world matrix through it. The actor's displayed name is the F
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
 | +0x00 | frame | H | `actor_add_frame_for_possible_coll` | `actor_is_possible_coll_all`, `actor_del_frame_for_possible_coll` (search key) | the candidate's `I3D_frame *`; the upsert and the swap-pop both search the table by it |
-| +0x04 | radius | H | `actor_add_frame_for_possible_coll` | `actor_is_possible_coll_all` | the bounding radius; every caller passes `10.0f` |
+| +0x04 | radius | H | `actor_add_frame_for_possible_coll`, `actor_del_frame_for_possible_coll` (moves the last entry into the freed slot) | `actor_is_possible_coll_all` | the bounding radius; every caller passes `10.0f` |
 
 ### 2b. `+0x1c` — the `act_state` enum, decoded from the script side
 
@@ -179,6 +269,85 @@ independent confirmations that it means "the camera's sector":
 `+0x13c` is the sector slot the two objects are compared on; the noun *sector* is backed by a
 symbol (§8). Consumers: `car_update` and `car_extended_update` gate expensive per-frame work on
 `+0x5f` **plus** a 400-unit distance test — the classic "same visibility cell, and near" cull.
+
+### 2d. `C_actor_vtbl`
+
+The Notes cell names the function the slot holds on `g_actor_vt`; §3 and §4 describe them.
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | track_record_key | H | the 35 `C_actor`-family tables | not attributed per slot | slot 0; `g_actor_vt`: `stub_retminus1_args4_0044a780` |
+| +0x04 | track_apply_key_anim | H | the 35 `C_actor`-family tables | not attributed per slot | slot 1; `g_actor_vt`: `actor_track_apply_key_texture_anim` |
+| +0x08 | track_apply_pose_at_clock | H | the 35 `C_actor`-family tables | not attributed per slot | slot 2; `g_actor_vt`: `actor_track_apply_pose_at_clock` |
+| +0x0c | track_apply_pose_at_time | H | the 35 `C_actor`-family tables | not attributed per slot | slot 3; `g_actor_vt`: `actor_track_apply_pose_at_time` |
+| +0x10 | track_get_pos_at_time | H | the 35 `C_actor`-family tables | not attributed per slot | slot 4; `g_actor_vt`: `actor_track_get_pos_at_time` |
+| +0x14 | track_get_rot_at_time | H | the 35 `C_actor`-family tables | not attributed per slot | slot 5; `g_actor_vt`: `actor_track_get_rot_at_time` |
+| +0x18 | track_set_recording | H | the 35 `C_actor`-family tables | not attributed per slot | slot 6; `g_actor_vt`: `actor_track_set_recording` |
+| +0x1c | track_set_playback | H | the 35 `C_actor`-family tables | not attributed per slot | slot 7; `g_actor_vt`: `actor_track_set_playback` |
+| +0x20 | track_apply_mode_changes | H | the 35 `C_actor`-family tables | not attributed per slot | slot 8; `g_actor_vt`: `actor_track_apply_mode_changes` |
+| +0x24 | track_create | H | the 35 `C_actor`-family tables | not attributed per slot | slot 9; `g_actor_vt`: `actor_track_create` |
+| +0x28 | track_key_stream_size | H | the 35 `C_actor`-family tables | not attributed per slot | slot 10; `g_actor_vt`: `actor_track_key_stream_size` |
+| +0x2c | track_key_offset_of | H | the 35 `C_actor`-family tables | not attributed per slot | slot 11; `g_actor_vt`: `actor_track_key_offset_of` |
+| +0x30 | track_dump_keys | H | the 35 `C_actor`-family tables | not attributed per slot | slot 12; `g_actor_vt`: `crt_atexit_noop_dtor_0060b700` |
+| +0x34 | ai | H | the 35 `C_actor`-family tables | not attributed per slot | slot 13; `g_actor_vt`: `stub_noop_args4_004776f0` |
+| +0x38 | update | H | the 35 `C_actor`-family tables | not attributed per slot | slot 14; `g_actor_vt`: `stub_noop_args4_004776f0` |
+| +0x3c | net_direct | H | the 35 `C_actor`-family tables | not attributed per slot | slot 15; `g_actor_vt`: `stub_noop_args4_004776f0` |
+| +0x40 | scalar_deleting_dtor | H | the 35 `C_actor`-family tables | not attributed per slot | slot 16; `g_actor_vt`: `actor_scalar_deleting_dtor` |
+| +0x44 | release | H | the 35 `C_actor`-family tables | not attributed per slot | slot 17; `g_actor_vt`: `actor_release` |
+| +0x48 | init | H | the 35 `C_actor`-family tables | not attributed per slot | slot 18; `g_actor_vt`: `actor_init` |
+| +0x4c | save_data | H | the 35 `C_actor`-family tables | not attributed per slot | slot 19; `g_actor_vt`: `stub_rettrue_args4_00477710` |
+| +0x50 | load_data | H | the 35 `C_actor`-family tables | not attributed per slot | slot 20; `g_actor_vt`: `stub_rettrue_args4_00477710` |
+| +0x54 | duplicate_from | H | the 35 `C_actor`-family tables | not attributed per slot | slot 21; `g_actor_vt`: `stub_noop_args4_00461180` |
+| +0x58 | save_game_get_size | H | the 35 `C_actor`-family tables | not attributed per slot | slot 22; `g_actor_vt`: `actor_save_game_get_size` |
+| +0x5c | save_game_save | H | the 35 `C_actor`-family tables | not attributed per slot | slot 23; `g_actor_vt`: `actor_save_game_save` |
+| +0x60 | save_game_load | H | the 35 `C_actor`-family tables | not attributed per slot | slot 24; `g_actor_vt`: `actor_save_game_load` |
+| +0x64 | game_init | H | the 35 `C_actor`-family tables | not attributed per slot | slot 25; `g_actor_vt`: `actor_game_init` |
+| +0x68 | game_done | H | the 35 `C_actor`-family tables | not attributed per slot | slot 26; `g_actor_vt`: `actor_game_done` |
+| +0x6c | change_state | H | the 35 `C_actor`-family tables | not attributed per slot | slot 27; `g_actor_vt`: `crt_atexit_noop_dtor_0060b700` |
+| +0x70 | get_actor_speed | H | the 35 `C_actor`-family tables | not attributed per slot | slot 28; `g_actor_vt`: `actor_get_actor_speed` |
+| +0x74 | death | H | the 35 `C_actor`-family tables | not attributed per slot | slot 29; `g_actor_vt`: `stub_noop_args0_00574a40` |
+| +0x78 | collision | H | the 35 `C_actor`-family tables | not attributed per slot | slot 30; `g_actor_vt`: `stub_retfalse_args24_00482690` |
+| +0x7c | hit | H | the 35 `C_actor`-family tables | not attributed per slot | slot 31; `g_actor_vt`: `stub_retfalse_args32_0048a4f0` |
+| +0x80 | get_material_id | H | the 35 `C_actor`-family tables | not attributed per slot | slot 32; `g_actor_vt`: `stub_ret0_args4_00425420` |
+| +0x84 | is_possible_coll | H | the 35 `C_actor`-family tables | not attributed per slot | slot 33; `g_actor_vt`: `stub_retfalse_args40_0044cf90` |
+| +0x88 | get_bound_points_2d | H | the 35 `C_actor`-family tables | not attributed per slot | slot 34; `g_actor_vt`: `actor_get_bound_points_2d` |
+| +0x8c | get_program | H | the 35 `C_actor`-family tables | not attributed per slot | slot 35; `g_actor_vt`: `stub_ret0_args0_00477700` |
+| +0x90 | coll_tester | H | the 35 `C_actor`-family tables | not attributed per slot | slot 36; `g_actor_vt`: `stub_noop_args4_004776f0` |
+| +0x94 | sounds_change | H | the 35 `C_actor`-family tables | not attributed per slot | slot 37; `g_actor_vt`: `stub_noop_args4_004776f0` |
+| +0x98 | slot_38 | H | the 35 `C_actor`-family tables | not attributed per slot | slot 38; `g_actor_vt`: `stub_noop_args8_00575c00` |
+
+### 2e. `S_actor_save_header`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | tag | H | `actor_save_game_save` | `actor_save_game_load`, `actor_save_game_load_guid` | both readers act only on tag 3 |
+| +0x01 | act_state | H | `actor_save_game_save` | `actor_save_game_load` | passed to `actor_set_act_state` |
+| +0x02 | net_guid | H | `actor_save_game_save` | `actor_save_game_load`, `actor_save_game_load_guid` | the identity pre-pass reads only this field |
+| +0x06 | alive | H | `actor_save_game_save` | `actor_save_game_load` | - |
+| +0x07 | death_processed | H | `actor_save_game_save` | `actor_save_game_load` | - |
+| +0x08 | frame_on | H | `actor_save_game_save` | `actor_save_game_load` | the loader hands it to the frame's `set_on` |
+| +0x09 | frame_count | H | `actor_save_game_save` (0, then one per type-9 model frame) | `actor_save_game_load` | the loader's loop count; `actor_save_game_get_size` sizes the same blocks |
+
+### 2f. `S_pending_track_event`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | pending | H | `human_track_queue_anim_event` (= 1), `human_track_record_key` (= 0) | `human_track_record_key` | - |
+| +0x01 | gap_1 | U | - | - | padding |
+| +0x04 | event_value | H | `human_track_queue_anim_event` | `human_track_record_key` | - |
+| +0x08 | frame_name | H | `human_track_queue_anim_event` | `human_track_record_key` | the key stores the recorder's id of the name |
+| +0x2c | position | H | `human_track_queue_anim_event` | - | - |
+| +0x38 | rotation | H | `human_track_queue_anim_event` | - | - |
+
+### 2g. `E_actor_class` — the values of `class_id` (`+0x14`)
+
+A 4-byte enum. The names are this project's.
+
+| Value | Name | Writer(s) | Meaning |
+|---|---|---|---|
+| 1 | `ACTOR_CLASS_C_actor` | `actor_ctor` | every class that does not store its own value |
+| 2 | `ACTOR_CLASS_C_human` | `human_ctor` | `C_human`, `C_entity` and `C_player` |
+| 3 | `ACTOR_CLASS_C_car_ex` | `car_extended_ctor` | `C_car_ex` |
 
 ## 3. Method family
 
@@ -270,12 +439,12 @@ cluster, check whether it is virtual-only before concluding it is inlined.
 | 0x0044e8a0 | `actor_get_actor_speed` | `GetActorSpeed__7C_actorFR8S_vector` | 0x00117bf0 | CONFIRMED | writes the zero vector; `C_human` and `C_car` override it. Vtable **slot 28 in 29 vtables**, **0 direct `E8` callsites** |
 | 0x00461180 | `stub_noop_args4_00461180` | `DuplicateFrom__7C_actorFP7C_actor` | 0x001143d0 | base-stub | slot 21; does nothing; one argument. The slot-21 map across the family is `structs/actor_track.md` §4c |
 | 0x004776f0 | `stub_noop_args4_004776f0` | `AI__7C_actorFUi` · `Update__7C_actorFUi` · `NetDirect__7C_actorFUi` · `cbCollTester__7C_actorFP18tDynamicCollObject` · `SoundsChange__7C_actorFi` | 0x00114f90 · 0x00114f80 · 0x00114fa0 · 0x00117c20 · 0x00117c30 | base-stub | slots 13, 14, 15, 36, 37 — a **5 → 1 fold**: five one-argument base virtuals that do nothing, ICF-folded onto one stub. `C_human` / `C_entity` override `AI`; `actor_tick` dispatches `AI` or `Update` on `+0x20` |
-| 0x00477700 | `stub_ret0_cdecl_00477700` | `GetProgram__7C_actorFv` | 0x00117c10 | base-stub | slot 35; returns 0; `C_entity` overrides it to return its `C_program` |
+| 0x00477700 | `stub_ret0_args0_00477700` | `GetProgram__7C_actorFv` | 0x00117c10 | base-stub | slot 35; returns 0; `C_entity` overrides it to return its `C_program` |
 | 0x00477710 | `stub_rettrue_args4_00477710` | `SaveData__7C_actorFP7C_chunk` · `LoadData__7C_actorFP7C_chunk` | 0x00117bc0 · 0x00117bd0 | base-stub | slots 19 and 20 — a **2 → 1 fold**; returns true; one argument |
 | 0x00482690 | `stub_retfalse_args24_00482690` | `Collision__7C_actorFP7C_actorRC8S_vectorRC8S_vectorRC8S_vectorfP9I3D_frame` | 0x00116060 | base-stub | slot 30; returns false; `ret 0x18` = 6 argument dwords, the PS2 parameter count; overridden per subclass |
 | 0x0048a4f0 | `stub_retfalse_args32_0048a4f0` | `Hit__7C_actorF10E_hit_typeRC8S_vectorRC8S_vectorRC8S_vectorfP7C_actorUiP9I3D_frame` | 0x00116070 | base-stub | slot 31; returns false; `ret 0x20` = 8 argument dwords, the PS2 parameter count; overridden per subclass |
 | 0x004ae890 | `actor_subclass_init_require_frame` | - | - | - | the slot-18 `Init` fold shared by **6** `C_actor`-subclass vtables; `C_actor`'s own slot 18 is `actor_init`. Sibling of `bottle_subclass_init_require_frame` |
-| 0x00574a40 | `stub_noop_cdecl_00574a40` | `Death__7C_actorFv` | 0x00116050 | base-stub | slot 29; does nothing; `actor_tick` reaches it through the death latch |
+| 0x00574a40 | `stub_noop_args0_00574a40` | `Death__7C_actorFv` | 0x00116050 | base-stub | slot 29; does nothing; `actor_tick` reaches it through the death latch |
 | 0x005c86f0 | `actor_set_cached_world_pos` | - | - | - | writes the three floats `+0x24..+0x2c`; the byte-exact mirror of `actor_get_cached_world_pos`; hosted by the `C_program` translation unit (`structs/program.md` §8) |
 | 0x005c8710 | `actor_get_direction` | - | - | - | returns the cached forward vector `+0x30..+0x38` |
 | 0x005c8750 | `actor_get_global_list` | - | - | - | returns the global actor list (§5b) |
@@ -300,14 +469,16 @@ in this unit.
 | 0x0044ded0 | `vec3_rotate_around_y_xz_unit_in_place` | - | - | - | rotates a vector about the world Y axis in place, then flattens Y and normalises on X/Z |
 | 0x0044e030 | `vec3_rotate_around_y_in_place` | - | - | - | rotates a vector about the world Y axis in place, no flatten |
 | 0x0044e090 | `compare_anim_index` | `compare_anim_index__FPCvPCv` | 0x00117980 | CONFIRMED | three-way unsigned compare of the first dword; the `crt_qsort` comparator of the index below |
-| 0x0044e0b0 | `anim_index_init` | `InitAnimIndex__Fv` | 0x001179b0 | CONFIRMED | builds the sorted `{anim_id, ordinal}` index over `g_anim_info_table` |
+| 0x0044e0b0 | `anim_index_init` | `InitAnimIndex__Fv` | 0x001179b0 | CONFIRMED | builds the sorted index over `g_anim_info_table`, one `S_anim_index_entry` per row |
 | 0x0044e150 | `anim_index_free` | `DoneAnimIndex__Fv` | 0x00117a70 | CONFIRMED | frees that index |
-| 0x0044e160 | `anim_index_of_id` | `GetAnimIndex__FUi` | 0x00117a80 | CONFIRMED | binary search: animation id → table ordinal, -1 when absent |
+| 0x0044e160 | `anim_index_of_id` | `GetAnimIndex__FUi` | 0x00117a80 | CONFIRMED | binary search: animation id → table row, -1 when absent |
 
-**The anim-index trio** builds and searches a sorted `{anim_id, ordinal}` index over the static
+**The anim-index trio** builds and searches `g_anim_index`, an array of 8-byte `S_anim_index_entry` records
+{`uint32_t anim_id`, `int32_t table_row`} sorted by id, `g_anim_index_count` of them, over the static
 table at `g_anim_info_table`, which maps an animation id to its `.i3d` clip filename (`run1.i3d`,
 `walk1.i3d`, `strafRL1.i3d`, `!plachteni.i3d`, `breath02a.i3d`, …). Its element is an 8-byte
-`S_anim_info` record with the id at `+0x00` (§8).
+`S_anim_info` record: the file name at `+0x00`, the id at `+0x04` (§8). The ids `0xcc` and `0xcd` stand in two
+rows each, so the search gives one file of each pair and never the other.
 
 ## 4. The PC base class `C_actor_track` — vtable slots 0–12
 
@@ -343,7 +514,7 @@ interface touches — `+0x04` mode flags, `+0x08` track, `+0x60` pending event r
 
 ⁶ The 17 iterators: `game_done`, `game_get_actor_from_guid`, `game_invalidate_actor`,
 `game_stop_all_sounds`, `game_tick_car_sound_manager`, `game_car_gun_tick`,
-`human_can_special_stroke`, `human_do_box_cancel`, `human_find_blocking_drawbridge`,
+`human_find_special_stroke_victim`, `human_relocate_box_dropped_in_car`, `human_find_blocking_drawbridge`,
 `opponent_test_node_vs_cars`, `pedestrian_tick`, `police_manager_game_done`,
 `police_manager_npc_list_tick`, `traffic_car_game_init`, `using_object_save_game_get_size`,
 `using_object_save_game_save`, `wagon_rebuild_all_forward_paths`. Measured by attributing every
@@ -383,7 +554,7 @@ by `actor_ref_save_resolve` and `actor_is_in_global_list`, returned whole by
 * the free-helper tail of §3d;
 * foreign COMDATs that are not `C_actor` methods: `i3d_cache_sound_open` and the cache-item
   helpers `i3d_cache_items_destroy_one`, `i3d_cache_items_destroy_range`,
-  `i3d_cache_items_uninit_fill_n` and `i3d_cache_items_copy_assign_range`
+  `i3d_cache_items_uninit_fill_n` and `i3d_cache_items_fill_range`
   (`structs/i3d_cache.md` §3c).
 
 The next units are `C_actor_shot` (`actor_shot_ctor` at `0x0044e9a0`) and `C_airplane`
@@ -492,8 +663,7 @@ posting types `0x1c` and `0x1d`; their payload helpers are `hit_event_payload_fi
   method.
 * **The translation unit's name** comes from the PS2 symbol `S_hlp$2695C_actor_cpp`, and the
   free-helper alignment of §3d is monotone on both builds.
-* **`S_anim_info`'s internal field order differs** between builds (§3d): PS2 reads the id at
-  `+0x04`, PC at `+0x00`, while the algorithm over it does not. The type name comes from PS2
+* **`S_anim_info` has the same layout** on both builds (§3d), the id at `+0x04`. The type name comes from PS2
   (`std::vector<11S_anim_info>`); the PC decomp shows only a stride-8 record.
 * **The identical-sibling trap in the free-helper tail (§3d).** PS2 has two byte-identical
   `rand()/RAND_MAX` functions — `rnd__Fv` and `RandFloat` at `0x00437f60`, roughly 3 MB away. A

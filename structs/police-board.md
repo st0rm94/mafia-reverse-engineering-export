@@ -1,6 +1,6 @@
-# `police_board` — the pursuit board singleton
+# `ai_police_board` — the pursuit board singleton
 
-**Created** 2026-05-26 11:43 +0200 · **Modified** 2026-11-08 17:25 +0100
+**Created** 2026-05-26 11:43 +0200 · **Modified** 2026-12-25 17:48 +0100
 
 The singleton that owns and drives every active `police_action` squad (`structs/police-action.md`).
 Functions whose receiver is the board carry the `police_board_` prefix; several of them operate on
@@ -10,7 +10,7 @@ The board embeds a second, vestigial class at `+0x00`, `ai_animitem_manager` (§
 methods are listed here with the receiver named in their Role.
 
 It is not `police_manager`: that is the sub-object embedded once in `C_game` at `+0x2da0` (size
-`0xb0`, `structs/police_manager.md`). The two have unrelated content at overlapping offsets (both
+`0xac`, `structs/police_manager.md`). The two have unrelated content at overlapping offsets (both
 have a `+0x24` field with different meanings) and are not views of the same memory.
 
 | | |
@@ -36,15 +36,15 @@ feeds the tail jump `jmp police_board_end_pursuit` at `0x00447788` inside
 `police_board_invalidate_actor`.
 
 ```c
-typedef struct police_board {                         // 0x34 bytes, at 0x006552a8
+typedef struct ai_police_board {                         // 0x34 bytes, at 0x006552a8
     /* +0x00 */ ai_animitem_manager anim_items;       // [H] §1a; always empty
-    /* +0x10 */ std::vector<police_action> squads;    // [H] {alloc, begin, end, cap}, stride 0x6c
-    /* +0x20 */ uint32_t session_id_counter;          // [H] the last pursuit-session id issued
+    /* +0x10 */ std::vector<ai_police_action> squads; // [H] {alloc, begin, end, cap}, stride 0x6c
+    /* +0x20 */ uint32_t session_id_counter;          // [H] the next pursuit-session id to issue
     /* +0x24 */ uint32_t arrest_settle_timer_ms;      // [H] post-arrest settling time
     /* +0x28 */ float    police_speed_factor;         // [H] also addressed as VA 0x006552d0 (§1c)
     /* +0x2c */ uint8_t  busted_cutscene_active;      // [H] a capture cutscene is playing
-    /* +0x30 */ C_actor *taxi_passenger;              // [H] the taxi passenger entity; parked with the suspend / resume pair
-} police_board;
+    /* +0x30 */ C_entity *taxi_passenger;              // [H] the taxi passenger entity; parked with the suspend / resume pair
+} ai_police_board;
 ```
 
 * **`squads`.** `police_board_create_and_engage` hands `board+0x10` to
@@ -57,17 +57,18 @@ typedef struct police_board {                         // 0x34 bytes, at 0x006552
   arrest / fine cutscene (`entity_action_tick` case `0x21` substate `0xb`); the FINE branch does not
   clamp. So the field becomes meaningful (12 s or less) only after an arrest, and it gates when the
   arrest end-screen menu appears (`police_board_arrest_settle_is_zero` in `police_manager_tick` and
-  `program_process_command` case `0x33`). It does not touch `pursuit_record+0x50` or the wanted bar.
-* **`busted_cutscene_active`** means "the player is being captured right now", not "a squad is
-  chasing": `police_board_set_busted_cutscene_active` raises it only in `entity_action_tick` case
+  `program_process_command` case `0x33`). It does not touch `S_pursuit_record+0x50` or the wanted bar.
+* **`busted_cutscene_active`** means "a suspect is being captured right now", the player or another
+  one (`0x0042002d` tests nobody), not "a squad is chasing": `police_board_set_busted_cutscene_active` raises it only in `entity_action_tick` case
   `0x21`, right after `police_board_disband_by_target`, on both the arrest and the fine path, and
   drops it when that cutscene ends (its only two callsites). `police_manager_tick` reads it as the
   gate that suppresses its live per-suspect block (clearing the player's record in the else) while
   the cutscene owns the player; `POLICEITCHFORPLAYER` (case `0x12c`) also reads it. Distinct from
   the per-squad active bit `police_action+0x50 & 1`.
 
-¹ The session counter: `police_board_increment_counter` adds 1 and returns the new value in EAX
-(Ghidra declares it `void`); the value becomes the new squad's `+0x30` and, through
+¹ The session counter: `police_board_increment_counter` adds 1 and returns the value from before
+the increment in EAX (`mov eax,[ecx+0x20]; lea edx,[eax+1]; mov [ecx+0x20],edx`), so the first
+squad of a scene gets id 0; that value becomes the new squad's `+0x30` and, through
 `entity_spawn_police_response`, every squad officer's `+0xf54`.
 
 ### 1a. `ai_animitem_manager` — the embedded item manager, 0x10 bytes
@@ -90,7 +91,7 @@ the 31 board methods, the two item methods and `police_board_dtor` the only writ
 ```c
 typedef struct ai_anim_item {        // 0x10 bytes
     /* +0x00 */ uint32_t unread_00[3]; // [U] moved by the erase; no reader (class census)
-    /* +0x0c */ void    *object;      // [M] a polymorphic object the clear releases
+    /* +0x0c */ I3D_frame *object;    // [M] a frame: the clear unlinks, hides and releases it
 } ai_anim_item;
 ```
 
@@ -117,20 +118,20 @@ functions, plus the absolute-address scan of §1c.
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
 | +0x00 | anim_items | H | `ai_animitem_manager_init` (`end = begin`), `ai_animitem_manager_clear` (erase), `police_board_dtor` (zeroed) | `ai_animitem_manager_clear`, `police_board_dtor` | §1a |
-| +0x10 | squads | H | `police_board_create_and_engage` (insert; the grow path writes the capacity), `police_board_end_pursuit` (`end -= 0x6c`), `police_board_reset` (`end = begin`), `police_board_dtor` | every board method that walks the squads; `police_action_vector_insert_at` (`[ecx+0xc]`, `ECX = board+0x10`) | stride `0x6c`, §1 |
+| +0x10 | squads | H | `police_board_create_and_engage` (insert; the grow path writes the capacity), `police_board_end_pursuit` (`end -= 0x6c`), `police_board_reset` (`end = begin`), `police_board_dtor` | every board method that walks the squads; `police_action_vector_insert_at` (`[ecx+0xc]`, `ECX = board+0x10`), `police_board_update_sighting` | stride `0x6c`, §1 |
 | +0x20 | session_id_counter | H | `police_board_reset` (0), `police_board_increment_counter` (+1) | `police_board_increment_counter` | ¹ |
 | +0x24 | arrest_settle_timer_ms | H | `police_board_reset` (`0xfffffff`), `police_board_tick` (−frame), `police_board_clamp_arrest_settle_12s` (12000) | `police_board_tick`, `police_board_arrest_settle_is_zero`, `police_board_clamp_arrest_settle_12s` | §1 |
-| +0x28 | police_speed_factor | H | `police_board_reset` (1.0), the case `0x173` handler (absolute) | `pursuit_event_dispatch_pursuit_vehicle` (absolute) | §1c |
+| +0x28 | police_speed_factor | H | `police_board_reset` (1.0), `program_process_command` (`POLICE_SPEED_FACTOR`, absolute) | `pursuit_event_dispatch_pursuit_vehicle` (absolute) | §1c |
 | +0x2c | busted_cutscene_active | H | `police_board_reset` (0), `police_board_set_busted_cutscene_active` | `police_board_is_busted_cutscene_active` | §1 |
-| +0x30 | taxi_passenger | H | `police_board_reset` (0), `police_board_set_taxi_passenger`, `police_board_invalidate_actor` (0 when it dies) | `police_board_invalidate_actor`, `police_board_suspend_npcs`, `police_board_resume_npcs` | the setter's only caller is `pedestrian_wave_at_taxi`, with the taxi passenger `C_entity` it has just built (also stored at `C_game +0x204`); parked and un-parked with the other `C_entity` actors (§3c) |
+| +0x30 | taxi_passenger | H | `police_board_reset` (0), `police_board_set_taxi_passenger`, `police_board_invalidate_actor` (0 when it dies) | `police_board_invalidate_actor`, `police_board_suspend_npcs`, `police_board_resume_npcs` | the setter's only caller is `pedestrian_wave_at_taxi`, with the taxi passenger `C_entity` it has just built (also stored at `C_game +0x204`); parked and un-parked with the other `C_entity` actors (§3c); `police_board_suspend_npcs` / `police_board_resume_npcs` move its AI state `+0xf40` by 10000, a `C_entity` field |
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x00 | items | H | `ai_animitem_manager_init`, `ai_animitem_manager_clear`, `police_board_dtor` | `ai_animitem_manager_clear`, `police_board_dtor` | always empty (§1a) |
+| +0x00 | items | H | `ai_animitem_manager_init`, `ai_animitem_manager_clear`, `police_board_dtor`, `thunk_ai_animitem_manager_clear` | `ai_animitem_manager_clear`, `police_board_dtor` | always empty (§1a) |
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x00 | unread_00 | U | `ai_animitem_manager_clear` (the erase moves it down) | - | no reader: no item is ever created (§1a, §1b) |
+| +0x00 | unread_00 | U | `ai_animitem_manager_clear`, `thunk_ai_animitem_manager_clear` (the erase moves it down) | - | no reader: no item is ever created (§1a, §1b) |
 | +0x0c | object | M | `ai_animitem_manager_clear` (nulled) | `ai_animitem_manager_clear` (three virtual calls) | §1b |
 
 ## 3. Method family
@@ -160,7 +161,7 @@ genuinely per-squad methods are in `structs/police-action.md` §3.
 | PC VA | PC name | PS2 twin | PS2 VA | Status | Role |
 |---|---|---|---|---|---|
 | 0x004469e0 | `police_board_reset` | `ZacatekSmeny__18ai_police_nastenkaFv` | 0x0036ee90 | CONFIRMED | scene start: `ai_animitem_manager_init`, empties the squads, writes the five header fields (§5) |
-| 0x00446b00 | `police_board_increment_counter` | `JaChcuCislo__18ai_police_nastenkaFv` | 0x0036ef30 | CONFIRMED | `+0x20 += 1`, returns it; called with the board in ECX by `police_board_create_and_engage` |
+| 0x00446b00 | `police_board_increment_counter` | `JaChcuCislo__18ai_police_nastenkaFv` | 0x0036ef30 | CONFIRMED | `+0x20 += 1`, returns the old value; called with the board in ECX by `police_board_create_and_engage` |
 | 0x00446b10 | `police_board_find_group_by_officer` | `CoVlastneRobimPlukovniku__18ai_police_nastenkaFP7C_actor` | 0x0036ef40 | CONFIRMED | the squad whose roster holds the officer; 10 callsites |
 | 0x00446ba0 | `police_board_find_group_by_session_id` | `MamCisloDejAkci__18ai_police_nastenkaFUi` | 0x0036efe0 | CONFIRMED | the squad whose `+0x30` matches; 11 callsites, among them `entity_ai` and `entity_action_tick` |
 | 0x00446c00 | `police_board_create_and_engage` | `MamProVasAkciHosi__18ai_police_nastenkaFP7C_actorUiRQ23std46vector<P7C_actor,Q23std20allocator<P7C_actor>>bPv` | 0x0036f040 | CONFIRMED | builds a squad (mode → tier, §4 of `structs/police-action.md`), takes a session id, binds the roster, sends the officers into pursuit, fires the siren, inserts it; 5 callsites |
@@ -182,7 +183,7 @@ genuinely per-squad methods are in `structs/police-action.md` §3.
 | 0x00448350 | `police_board_broadcast_for_target` | `PanoveJaUzHoVarovalZmetka__18ai_police_nastenkaFP7C_actorP7C_actor` | 0x003711e0 | CONFIRMED | event `0x17` to every squad on the target (§6) |
 | 0x004483b0 | `police_board_is_busted_cutscene_active` | `PanoveHrajeteSiNaPoldy__18ai_police_nastenkaFv` | 0x00371280 | CONFIRMED | `+0x2c != 0` (PS2 `+0x24`); one byte read, no squad walk |
 | 0x004483d0 | `police_board_is_actor_in_pursuit` | `SemTrefenaLocklaKurva__18ai_police_nastenkaFP7C_actor` | 0x003712a0 | CONFIRMED | the actor (kind `0x1b`, or 2 = the player) is a squad's target (`+0x60`) or roster officer; 3 callsites |
-| 0x00448470 | `police_board_suspend_npcs` | `VseckyUbozakyStopni__18ai_police_nastenkaFP7C_actorP7C_actor` | 0x00371360 | CONFIRMED | parks every `C_entity` of the mission and game actor lists by adding 10000 to its AI state `+0xf40` (`structs/entity.md`), skipping the two given actors and type group 2 (the police); also parks `taxi_passenger`, hides the ambient traffic and sets `g_ambient_ai_suspended`. Its one caller is `entity_action_tick` case `0x21`, when it captures the player |
+| 0x00448470 | `police_board_suspend_npcs` | `VseckyUbozakyStopni__18ai_police_nastenkaFP7C_actorP7C_actor` | 0x00371360 | CONFIRMED | parks every `C_entity` of the mission and game actor lists by adding 10000 to its AI state `+0xf40` (`structs/entity.md`), skipping the two given actors and type group 2 (the police); also parks `taxi_passenger`, hides the ambient traffic and sets `g_railway_suspended`. Its one caller is `entity_action_tick` case `0x21`, when it captures the player |
 | 0x00448550 | `police_board_resume_npcs` | `VseckyUbozakyRozejdi__18ai_police_nastenkaFP7C_actorP7C_actor` | 0x003714d0 | CONFIRMED | the inverse (subtracts 10000, shows the traffic, clears the flag) when the capture cutscene ends; its first loop does not skip type group 2 and its second does not skip the two given actors |
 | 0x00448620 | `police_board_has_active_group_for_target` | `HosiPrkynkujete__18ai_police_nastenkaFP7C_actor` | 0x00371620 | CONFIRMED | a squad has the target (`+0x60`, PS2 `+0x64`) and the active bit (`+0x50 & 1`, PS2 `+0x54`); 2 callsites |
 | 0x00448690 | `police_board_end_all_pursuits` | `KonecSmeny__18ai_police_nastenkaFv` | 0x003716a0 | CONFIRMED | scene end: ends every squad in reverse order, then the item clear (§5) |
@@ -251,7 +252,7 @@ The three lists are stride 4 (task pointers), unrelated to the board's stride-`0
 timer at `+0x24`.
 
 ² `entity+0x10b8`/`+0x10bc` is `C_entity`'s substate-lock table, `std::vector<ai_substate_lock>`,
-stride `0xc`, rows `{key, p1 (uint), p2 (float)}`, and `entity+0x10c4` is `locked_state`, where
+stride `0xc`, rows `{state, substate, force_range}` (`structs/entity.md` §1bx), and `entity+0x10c4` is `locked_state`, where
 `0x29a` (666, the project-wide "none" value) means no lock. The accessors are
 `entity_unlock_substate` (`0x00434550`), `entity_lock_substate`, `entity_has_locked_substate`,
 `entity_has_locked_state` and the persistence pair `entity_save_state` / `entity_load_state`
@@ -302,7 +303,7 @@ on the PC and **3000 ms on the PS2**. The callers of the number lookup correspon
 and `ai_modifier::Tick` on the PS2, `entity_ai` and `entity_action_tick` on the PC. The suspend /
 resume pair matches loop for loop (the mission actor list, then `C_game`'s temporary actors), with
 the same exclusions and the same asymmetry in the resume half, `salina_v_kine` ↔
-`g_ambient_ai_suspended`, and the taxi passenger at PS2 `+0x28` ↔ PC `+0x30`; the PS2 adds and subtracts
+`g_railway_suspended`, and the taxi passenger at PS2 `+0x28` ↔ PC `+0x30`; the PS2 adds and subtracts
 10000 through `NeserADejchej` / `NeserANedejchej` where the PC writes `+0xf40` directly.
 `police_board_end_all_pursuits` ↔ `KonecSmeny`: PS2 `Done__6C_gameFv` calls it where PC `game_done`
 calls this function.

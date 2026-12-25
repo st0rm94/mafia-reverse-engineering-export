@@ -1,6 +1,6 @@
 # police_manager family — the player-side police engine
 
-**Created** 2026-06-21 19:30 +0200 · **Modified** 2026-11-01 15:38 +0100
+**Created** 2026-06-21 19:30 +0200 · **Modified** 2026-12-23 15:43 +0100
 
 Static analysis grounded in the body of `police_manager_tick`. Field names follow
 `structs/police_manager.md`; offence storage, escalation and noticing geometry are in
@@ -16,14 +16,14 @@ Static analysis grounded in the body of `police_manager_tick`. Field names follo
 - `police_board_tick` — per-officer / per-squad AI (out of scope).
 - `police_manager_tick(this = C_game+0x2da0, dt_ms)` — **this doc**: the per-frame state
   machine for the `police_manager` and its `records` vector (`+0x40`, a
-  `std::vector<pursuit_record*>`). One `pursuit_record` = one tracked **suspect** (the player, or a
+  `std::vector<S_pursuit_record*>`). One `S_pursuit_record` = one tracked **suspect** (the player, or a
   pursued NPC). The player has exactly one record; only the player gets a HUD icon.
 
-`police_manager_tick` VA `0x005cb510`, signature `void __thiscall (police_manager*, int dt_ms)`.
+`police_manager_tick` VA `0x005cb510`, signature `void __thiscall (C_police_manager *, int dt_ms)`.
 
 ## 1. The three police states — fine / handcuffs / gun
 
-The committed police-state level lives at `pursuit_record+0x3c` (`police_state`):
+The committed police-state level lives at `S_pursuit_record+0x3c` (`police_state`):
 **1 = fine, 2 = handcuffs, 3 = gun** (4 = searching is a HUD-only override, not stored — §6).
 Triggers, per-offence escalation and on-screen strings are in `offences.md` (§2.3 escalation map,
 §5 strings). This section covers only what the `police_manager` family does with the level.
@@ -162,7 +162,7 @@ decay windows are offences.md §2–§3.
 
 ## 4. Wanted substate — what `police_manager_tick` handles
 
-The wanted substate ("all cops alerted") is `pursuit_record+0x50` (`wanted_substate_flag`) plus the
+The wanted substate ("all cops alerted") is `S_pursuit_record+0x50` (`wanted_substate_flag`) plus the
 on-screen `g_police_wanted_bar`. The flag is *set* elsewhere
 (`police_manager_record_begin_wanted_substate` on sustained pursuit, showing string 2200; or
 `police_manager_escalate_handcuffs_with_optional_wanted` for the `forcearrest` command).
@@ -236,7 +236,7 @@ transitions (`police-system/artifacts/police-system.md` §"Transparent (Faded) S
   - in a car, the current car is the held one.
 
 The `+0x51` writers form a closed set — a byte-store census of the whole binary finds six stores on
-a `pursuit_record`: the four in `police_manager_tick` (`0x005cc77b`, `0x005cc786`, `0x005cc7a4`,
+a `S_pursuit_record`: the four in `police_manager_tick` (`0x005cc77b`, `0x005cc786`, `0x005cc7a4`,
 `0x005cc7b1`), `police_manager_register_actor` and `police_manager_record_clear_pursuit_state` (both
 write 0). An in-car assault on an officer keeps the player known through two traced paths, the
 `entity_hit` identity batch and the sticky bit-13 re-dispatch (`structs/police_manager.md` §8).
@@ -272,15 +272,16 @@ To drive the reinforcement waves (§4), the same block computes a combined index
   the player record only, gated on `+0x50`:
   `g_police_wanted_bar ≈ (wanted_bar_remaining − police_manager.tick_acc_inner) /
   (wanted_bar_max − police_manager.tick_period_inner)`, clamped to [0,1] (the `−acc`/`−period` terms
-  are sub-tick smoothing). It returns the full `1.0` when remaining ≥ max. Because the tick rewrites
-  this global every frame, a script's `pm_setprogress` write is clobbered on the next tick.
+  are sub-tick smoothing). It returns the full `1.0` when remaining ≥ max. Every write to this
+  global in the tick sits behind the `enabled` test, and `pm_setprogress` writes it only while the
+  manager is not enabled, so the tick never overwrites a script's value.
   `g_police_wanted_bar` = `_DAT_00661a10` = hud-singleton `+0x96e0`.
 
 ## 7. Cross-references
 
 - `police-system/artifacts/offences.md` — offence storage (`1<<type`), escalation map (§2.3),
   noticing gates (§6), string printing (§5). The detection black box this doc wraps.
-- `structs/police_manager.md` — `police_manager` (§2) + `pursuit_record` (§3, incl. §3.2 identity
+- `structs/police_manager.md` — `police_manager` (§2) + `S_pursuit_record` (§3, incl. §3.2 identity
   recompute) field layout.
 - `structs/police-board.md` — the out-of-scope squad-AI singleton (busted cutscene flag,
   arrest-settle timer).

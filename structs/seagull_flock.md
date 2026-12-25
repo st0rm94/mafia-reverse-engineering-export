@@ -1,8 +1,9 @@
 # `C_seagull_flock` — entity kind `0x17`, a shootable bird flock nothing constructs
 
-**Created** 2026-08-16 22:24 +0200 · **Modified** 2026-11-09 20:59 +0100
+**Created** 2026-08-16 22:24 +0200 · **Modified** 2026-12-25 19:42 +0100
 
-A complete, working actor class that the shipped game never builds. The class name is ours: neither
+A complete actor class that the shipped game never builds; placed by a modified scene file near a
+web ring it can walk, it runs in game (§6c). The class name is ours: neither
 binary names it, the PS2 has no such class and the PC has no RTTI. It is called the seagull flock
 because the only model it loads is `racek.i3d` (*racek* is Czech for seagull).
 
@@ -24,7 +25,7 @@ Only the class's own band; `+0x00..+0x70` is the `C_actor` base. The class also 
 the savegame exclusion byte `+0x65` (set by `seagull_flock_game_init`) and the frame `+0x68`.
 
 ```c
-typedef struct C_seagull_flock {              // 0x244 bytes; C_actor base +0x00..+0x70
+typedef struct C_seagull_flock {              // : C_actor, 0x244 bytes; base +0x00..+0x70
     /* +0x70 */ tDynamicCollObject coll;      // [H] collision record over the box, 0x48 bytes, never inserted
     /* +0xb8 */ S_matrix coll_matrix;         // [H] identity matrix the collision record points at
     /* +0xf8 */ S_vector box_min;             // [H] wander box, minimum corner
@@ -76,15 +77,15 @@ all eleven bodies. The bird record is read through a walking pointer, so its cel
 | +0xf8 | box_min | H | `seagull_flock_game_init` | `seagull_flock_ai`, `seagull_flock_game_init` | reset to `+FLT_MAX`, grown by the walk (§5) |
 | +0x104 | box_max | H | `seagull_flock_game_init` | `seagull_flock_ai`, `seagull_flock_game_init` | reset to `-FLT_MAX`, grown by the walk |
 | +0x110 | birds_alloc | H | `seagull_flock_ctor` | `seagull_flock_game_init` | the vector's allocator byte |
-| +0x114 | birds_begin | H | `seagull_flock_ctor`, `seagull_flock_dtor` | `seagull_flock_ai`, `seagull_flock_destroy_on_collision`, `seagull_flock_dtor`, `seagull_flock_game_done`, `seagull_flock_hit` | - |
-| +0x118 | birds_end | H | `seagull_flock_ctor`, `seagull_flock_destroy_on_collision`, `seagull_flock_dtor`, `seagull_flock_game_done` | `seagull_flock_ai`, `seagull_flock_destroy_on_collision`, `seagull_flock_game_done`, `seagull_flock_hit` | - |
+| +0x114 | birds_begin | H | `seagull_flock_ctor`, `seagull_flock_dtor` | `seagull_flock_ai`, `seagull_flock_on_collision`, `seagull_flock_dtor`, `seagull_flock_game_done`, `seagull_flock_hit` | - |
+| +0x118 | birds_end | H | `seagull_flock_ctor`, `seagull_flock_on_collision`, `seagull_flock_dtor`, `seagull_flock_game_done` | `seagull_flock_ai`, `seagull_flock_on_collision`, `seagull_flock_game_done`, `seagull_flock_hit` | - |
 | +0x11c | birds_cap | H | `seagull_flock_ctor`, `seagull_flock_dtor` | - | - |
 | +0x120 | planes | H | `seagull_flock_game_init` | `seagull_flock_ai`, `seagull_flock_game_init` | written through `lea [this + 0x120]` for the floor plane and through `this + (plane_count + 0x12) * 0x10` for the walls, so the census sees only the two floor / ceiling lines |
 | +0x240 | plane_count | H | `seagull_flock_game_init` | `seagull_flock_ai`, `seagull_flock_game_init` | - |
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x0 | frame | H | `seagull_flock_game_init` | `seagull_flock_ai`, `seagull_flock_destroy_on_collision`, `seagull_flock_game_done`, `seagull_flock_hit` | an `'OBJ_'` frame holding `racek.i3d` |
+| +0x0 | frame | H | `seagull_flock_game_init` | `seagull_flock_ai`, `seagull_flock_on_collision`, `seagull_flock_game_done`, `seagull_flock_hit` | an `'OBJ_'` frame holding `racek.i3d` |
 | +0x4 | state | H | `seagull_flock_ai`, `seagull_flock_game_init`, `seagull_flock_hit` | `seagull_flock_ai`, `seagull_flock_hit` | §2a |
 | +0x8 | heading | H | `seagull_flock_ai`, `seagull_flock_game_init` | `seagull_flock_ai` | a unit vector with y = 0 at spawn; state 4 lowers its y as gravity |
 | +0x14 | aim_point | H | `seagull_flock_ai`, `seagull_flock_game_init` | `seagull_flock_ai` | the point the frame steers toward |
@@ -127,12 +128,12 @@ None: every function does more than one load or store.
 |---|---|---|---|
 | 0x00461180 | `stub_noop_args4_00461180` | - | slots 14, 15 and 21: no Update, no NetDirect, no DuplicateFrom; a shared stub |
 | 0x00462330 | `stub_rettrue_args4_00462330` | - | slots 19 and 20, SaveData and LoadData; a shared stub |
-| 0x00477700 | `stub_ret0_cdecl_00477700` | - | slot 22, SaveGameGetSize; a shared stub: the flock is not saved |
+| 0x00477700 | `stub_ret0_args0_00477700` | - | slot 22, SaveGameGetSize; a shared stub: the flock is not saved |
 | 0x00477710 | `stub_rettrue_args4_00477710` | - | slots 23 and 24, SaveGameSave and SaveGameLoad; a shared stub |
 | 0x004ae890 | `actor_subclass_init_require_frame` | - | slot 18, the shared fold (`structs/spike_strip.md` §6) |
 | 0x004ea280 | `seagull_flock_game_init` | - | slot 25; builds the box and planes (§5), then five birds (§4) |
 | 0x004eb090 | `seagull_flock_game_done` | - | slot 26; `actor_game_done`, releases every bird frame, empties the vector |
-| 0x004eb100 | `seagull_flock_destroy_on_collision` | - | slot 30, the `Collision` slot: releases every bird frame, empties the vector, returns false (§8) |
+| 0x004eb100 | `seagull_flock_on_collision` | - | slot 30, the `Collision` slot: releases every bird frame, empties the vector, returns false (§8) |
 | 0x004eb160 | `seagull_flock_hit` | - | slot 31; the bird nearest an incoming ray, under 1.0, goes to state 4 (§4) |
 | 0x004eb310 | `seagull_flock_ai` | - | slot 13; the three bird states (§4) |
 | 0x0060b1a0 | `stub_noop_args8_0060b1a0` | - | slot 38; a shared stub |
@@ -160,7 +161,8 @@ and a random normalised 2-D heading, loads `racek.i3d`, and pushes one bird in s
   drawn from the box passes. Then two random headings, the frame moved there, state 2.
 * **State 2.** The frame is aimed at `aim_point` through its direction slot `+0xc` and moves along its
   forward row at 1 unit per second. While `leg_seconds` lasts, `aim_point` moves along `heading` with
-  its y held at 15.0. When it runs out, `next_heading` takes over and a new one is chosen from planes
+  its y held at 15.0, a constant world height stored as an immediate, so the birds climb to y = 15
+  wherever the flock stands. When it runs out, `next_heading` takes over and a new one is chosen from planes
   2..5: of those whose normal has a dot product above `1e-08` with the heading, the smallest
   `(n·p + d) / (n·h)` below 1000 sets the next `leg_seconds` (clamped to 0..100) and the next heading is
   `-2 × normal` plus up to 0.1 of noise per axis, normalised.
@@ -186,15 +188,19 @@ node nearest the actor's frame with filter mask `8`, which selects the category-
    product of the edge with the vertical, and both endpoints grow the box;
 4. the walk ends when it returns to the start node.
 
-The walk indexes the node array with the neighbour's id (`id * 0x1e`), although connections store
-ids, not indices (`structs/web_node.md` §1). After the walk, planes 0 and 1 are overwritten with a
+The walk indexes the node array with the connection's neighbour field (`value * 0x1e`), which holds
+the neighbour's array index (`structs/web_path.md` §1a). After the walk, planes 0 and 1 are overwritten with a
 floor and a ceiling plane taken from the box's height range; `plane_count` stays as the walk set it.
 
-**No shipped web holds the closed ring the walk is built for.** Walking the node chunk of all 71
-shipped `check.bin` files (32 of them carry category-2 nodes) from every category-2 node finds no
-closed ring of two-connection nodes; a ring planted in a test file is found by the same walk. A
-flock built in a shipped mission would therefore get an open chain of planes, not a closed
-outline. What the flock was meant for is not recoverable from the binary or the data.
+**The shipped webs hold rings, but almost all are too long.** Walking the node chunk of all 71
+shipped `check.bin` files as `seagull_flock_game_init` does, from every category-2 node of the 32
+webs that carry them, 2,190 of 2,331 starts return to the start node and 141 end at a node without
+exactly two connections. The shortest walk per web ranges from 1 edge (MISE06-AUTODROM) to 80, and
+ten webs have a start whose walk stays within 18 planes. In FREERIDE every category-2 node lies on
+one of six closed rings of 81 to 380 nodes. A walk longer than 18 edges writes its nineteenth plane
+over `plane_count` and later planes past the end of the instance (§1), so a flock placed in
+FREERIDE overruns its instance. What the flock was meant for is not recoverable from the binary or
+the data.
 
 ## 6. Nothing constructs it
 
@@ -271,6 +277,28 @@ separate low-detail stand-in. The clip names' `LET` and `PLCH` are Czech abbrevi
 and gliding. No scene, difference file or table references `gull.4ds` or either animation, and
 `Game.exe` contains no string naming them.
 
+### 6c. Placed in a modified scene: it runs
+
+**Method:** a copy of FREERIDE's `scene2.bin` with one added DUMMY frame 1 m above the river sound
+frame `wav2` and one added `0xAE21` object definition of kind `0x17` bound to it, with an empty
+`0xAE24` (the class's LoadData is a stub). FREERIDE's own rings are far longer than 18 nodes (§5), so
+the web gains an isolated ring of six category-2 nodes, radius 15 m, around the frame: inserted in X
+order, each node's two connections leading to its ring neighbours, running clockwise seen from above
+so that every wall plane faces inward (the state-1 respawn accepts only points on the inner side of
+all planes).
+
+**In-game observation by the player-tester, through the rifle scope:** four birds seen, three close
+together and one further away; the setup always creates five, at independent random points of the
+ring's bounding box (§4), so the fifth was out of view. They drift slowly, at about 1 unit per
+second, high above the river: the constant y = 15 of §4, about 23 m above the water there. Their
+motion looks jerky and too fast, like a sprite stepping between states; `racek.4ds` is a single
+mesh with no animation, so the jerk most likely comes from the frame being re-aimed every tick.
+Shooting them has no effect, which fits `coll` never being inserted into the collision world (Open
+item 2).
+
+So `mission_open_bin` accepts kind `0x17`, and the class runs once its walk finds a ring of at most
+18 edges, which FREERIDE's shipped web cannot give it.
+
 ## 7. Vtable `0x0063cc98`
 
 | Slot | PC VA | PC name | Note |
@@ -280,15 +308,15 @@ and gliding. No scene, difference file or table references `gull.4ds` or either 
 | 16 | `0x004ea220` | `seagull_flock_scalar_deleting_dtor` | - |
 | 18 | `0x004ae890` | `actor_subclass_init_require_frame` | the shared fold |
 | 19, 20, 21 | `0x00462330`, `0x00462330`, `0x00461180` | `stub_rettrue_args4_00462330` ×2, `stub_noop_args4_00461180` | the shared SaveData / LoadData / DuplicateFrom stubs |
-| 22, 23, 24 | `0x00477700`, `0x00477710`, `0x00477710` | `stub_ret0_cdecl_00477700`, `stub_rettrue_args4_00477710` ×2 | the shared SaveGame stubs |
+| 22, 23, 24 | `0x00477700`, `0x00477710`, `0x00477710` | `stub_ret0_args0_00477700`, `stub_rettrue_args4_00477710` ×2 | the shared SaveGame stubs |
 | 25 | `0x004ea280` | `seagull_flock_game_init` | - |
 | 26 | `0x004eb090` | `seagull_flock_game_done` | - |
-| 30 | `0x004eb100` | `seagull_flock_destroy_on_collision` | `Collision`: §8 |
+| 30 | `0x004eb100` | `seagull_flock_on_collision` | `Collision`: §8 |
 | 31 | `0x004eb160` | `seagull_flock_hit` | - |
 
 ## 8. Slot 30: a contact destroys the flock
 
-`seagull_flock_destroy_on_collision` occupies vtable **slot 30**, the `Collision` slot of this actor
+`seagull_flock_on_collision` occupies vtable **slot 30**, the `Collision` slot of this actor
 family, and has that slot's signature: six stack arguments (`ret 0x18`) and a bool in AL, like the shared
 `stub_retfalse_args24_00482690` that fills slot 30 in the vtables without an override. The engine calls
 slot 30 with six arguments from the contact paths of `box_wake_resting_bodies`, `car_detect_wheel`,
@@ -314,7 +342,7 @@ any of the 11 own functions.**
 
 ## 10. Related
 
-`structs/entity_kind.md` §1 (kind `0x17`) · `structs/bendable_plant.md` §6 (the same shape: nothing
+`basic/artifacts/actor_kind.md` §1 (kind `0x17`) · `structs/bendable_plant.md` §6 (the same shape: nothing
 constructs it) · `structs/railway.md` (the unit immediately before this one) · `structs/web_node.md`
 (the node categories) · `structs/collision.md` (`tDynamicCollObject`).
 
@@ -323,5 +351,5 @@ constructs it) · `structs/railway.md` (the unit immediately before this one) ·
 | Item | State |
 |---|---|
 | 1. the intro footage | seagulls reportedly appear in the intro; `intro.avi` is pre-rendered and `missions/INTRO` has no `0x17`, so any birds there came from a build or scene we do not have; one viewing would confirm what is on screen |
-| 2. `coll` | filled by `seagull_flock_game_init` and never inserted by a function of the class, so what would call slot 30 for a flock is not located |
+| 2. `coll` | filled by `seagull_flock_game_init` and never inserted by a function of the class, so what would call slot 30 for a flock, and what would deliver a shot to slot 31, is not located; in game, shots at a scene-placed flock have no effect (§6c) |
 | 3. the 2000 of `seagull_flock_hit` | it lands one past the last bird, not on the bird hit, and `unread_58` has no reader; what the field was for is not recoverable |

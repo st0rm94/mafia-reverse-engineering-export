@@ -1,6 +1,6 @@
 # `C_silver_screen` — the screen-fade letterbox that nothing starts
 
-**Created** 2026-09-03 00:36 +0200 · **Modified** 2026-11-01 19:11 +0100
+**Created** 2026-09-03 00:36 +0200 · **Modified** 2026-12-27 14:22 +0100
 
 A `0x14`-byte file-scope object at `0x006f9278` with a two-method class: a per-frame tick and a
 destructor. It interpolates one parameter between 0 and 1 at a settable speed and direction, and it
@@ -24,12 +24,12 @@ starts it** (§4). The PC name is behaviour-derived; the class is PS2 `C_silver_
 
 ```c
 typedef struct C_silver_screen {    // 0x14 bytes; the file-scope object at 0x006f9278
-    /* +0x00 */ uint8_t active;     // [H] g_fade_active: gates the per-frame tick
+    /* +0x00 */ uint8_t active;     // [H] gates the per-frame tick
     /* +0x01 */ uint8_t animating;  // [H] set while t is moving; cleared at either end
-    /* +0x04 */ float   speed;      // [H] g_screen_fade_speed; the ctor writes 1.0f
-    /* +0x08 */ float   t;          // [H] g_screen_fade_t, clamped to [0, 1]
+    /* +0x04 */ float   speed;      // [H] the ctor writes 1.0f
+    /* +0x08 */ float   t;          // [H] clamped to [0, 1]
     /* +0x0c */ int32_t direction;  // [H] +1 / -1, multiplied into the step
-    /* +0x10 */ float   aspect;     // [H] g_screen_fade_aspect = 0x3f0a60dd = 1/1.85
+    /* +0x10 */ float   aspect;     // [H] 0x3f0a60dd = 1/1.85, never read
 } C_silver_screen;
 ```
 
@@ -43,7 +43,7 @@ Measured by a byte scan of `Game.exe` for every address `0x006f9278` .. `0x006f9
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x00 | active | H | `screen_fade_static_ctor` (0), `screen_fade_tick` (0 when `t` falls below 0) | `engine_game_loop`, `race_game_loop`, `race_game_loop_net` | each loop runs `if (g_fade_active) screen_fade_tick(dt)` |
+| +0x00 | active | H | `screen_fade_static_ctor` (0), `screen_fade_tick` (0 when `t` falls below 0) | `engine_game_loop`, `race_game_loop`, `race_game_loop_net` | each loop runs `if (g_fade_active.active) screen_fade_tick(&g_fade_active, dt)` |
 | +0x01 | animating | H | `screen_fade_tick` (0 at either end) | `screen_fade_tick` | the tick's own gate; no instruction sets it (§4) |
 | +0x04 | speed | H | `screen_fade_static_ctor` (1.0f) | `screen_fade_tick` | - |
 | +0x08 | t | H | `screen_fade_static_ctor` (0), `screen_fade_tick` | `screen_fade_tick` | `t += dt * 0.001 * speed * direction`, clamped |

@@ -1,6 +1,6 @@
 # `C_DropOut` — a part that has come off a car (kind `0x11`)
 
-**Created** 2026-08-13 17:18 +0200 · **Modified** 2026-12-25 19:42 +0100
+**Created** 2026-08-13 17:18 +0200 · **Modified** 2027-01-01 12:16 +0100
 
 A wheel or a body panel that has detached from a car and is now a physics object of its own.
 `C_PhThing` does the tumbling; this class adds its own scene frame, the two initialisers that copy
@@ -32,7 +32,7 @@ kind `+0x10` (the ctor); the act state `+0x1c`; the savegame exclusion byte `+0x
 
 ```c
 typedef struct C_DropOut {                    // : C_PhThing, 0x3b8 bytes; base +0x00..+0x3b0
-    /* +0x3b0 */ uint32_t part_kind;          // [M] body-panel kind 2..7; 0 for a wheel (§4a); no reader (.text scan)
+    /* +0x3b0 */ E_dropout_part_kind part_kind; // [M] what came off the car; a wheel keeps 0 (§4a); no reader (.text scan)
     /* +0x3b4 */ uint8_t  retire_pending;     // [M] non-zero: every virtual switches the part off; no non-zero writer (.text scan)
 } C_DropOut;
 ```
@@ -50,7 +50,7 @@ in the network message and in the recorder key.
 ```c
 typedef struct S_DROPOUT_BOX {                // 0x18 bytes; car_prepare_body_part_dropout's stack
     /* +0x00 */ S_THING_BOX box;              // [H] mass, velocity, friction (structs/physical_object.md §1c)
-    /* +0x14 */ uint32_t    part_kind;        // [H] 2 bumper, 3 light, 4 plate, 5 mirror, 6 wing, 7 door
+    /* +0x14 */ E_dropout_part_kind part_kind; // [H] what came off the car, 2..7 (§4a)
 } S_DROPOUT_BOX;
 ```
 
@@ -107,7 +107,7 @@ The class has no accessor.
 | 0x0048a880 | `dropout_ai_tick` | `AI__9C_DropOutFUi` | 0x00161d50 | CONFIRMED | slot 13; the `retire_pending` gate around the `C_PhThing` AI |
 | 0x0048a8a0 | `dropout_update` | `Update__9C_DropOutFUi` | 0x00161da0 | CONFIRMED | slot 14; the same gate around the `C_PhThing` update |
 | 0x0048a8c0 | `dropout_on_act_state_changed` | `ChangeState__9C_DropOutFv` | 0x00161dd0 | CONFIRMED | slot 27; the arena policy of §5 |
-| 0x0048aa30 | `thunk_physical_object_init_wheel` | `InitWheel__9C_DropOutFP15S_DROPOUT_WHEEL` | 0x00161e80 | CONFIRMED | a 5-byte `jmp` to `physical_object_init_wheel`, 0 datarefs (non-virtual; the wheel arms of `car_track_spawn_dropout_part` and `car_apply_net_event_msg` call it directly) ¹ |
+| 0x0048aa30 | `dropout_init_wheel` | `InitWheel__9C_DropOutFP15S_DROPOUT_WHEEL` | 0x00161e80 | CONFIRMED | a 5-byte `jmp` to `physical_object_init_wheel`, 0 datarefs (non-virtual; the wheel arms of `car_track_spawn_dropout_part` and `car_apply_net_event_msg` call it directly) ¹ |
 | 0x0048aa40 | `dropout_init_box` | `InitBox__9C_DropOutFP13S_DROPOUT_BOX` | 0x00161e90 | CONFIRMED | `physical_object_init_box`, then `part_kind` = descriptor `+0x14` |
 | 0x0048aa60 | `dropout_on_collision` | `Collision__9C_DropOutFP7C_actorRC8S_vectorRC8S_vectorRC8S_vectorfP9I3D_frame` | 0x00161ed0 | CONFIRMED | slot 30; the gate around `physical_object_on_collision`, else act state 2; returns 1 |
 | 0x0048aaa0 | `dropout_hit` | `Hit__9C_DropOutF10E_hit_typeRC8S_vectorRC8S_vectorRC8S_vectorfP7C_actorUiP9I3D_frame` | 0x00161f00 | CONFIRMED | slot 31; the gate around `physical_object_hit`, else act state 2; returns 1 |
@@ -138,7 +138,7 @@ initialises. The replay calls neither initialiser: the recorded track supplies t
 | `car_apply_net_event_msg` | the network path: a received event message (the case-`0x2d` arm) re-creates it ¹ |
 
 ¹ Payload byte `+8` selects the part: `1` = wheel (from `car+0xd24`, then
-`thunk_physical_object_init_wheel`), `2`..`6` = body panel (looked up through
+`dropout_init_wheel`), `2`..`6` = body panel (looked up through
 `vehicle_find_part_at_encoded_position` into the `car+0x308` table, then `dropout_init_box`). The new
 part is handed to `game_add_temporary_actor`.
 
@@ -161,16 +161,30 @@ two builders that hand a descriptor to `car_drop_out_part`. The network arm of
 | `S_DROPOUT_BOX` | +0x00 | mass | by zone type: 10.0 bumper, 4.0 light, 2.0 plate, 2.0 mirror, 7.0 wing, 20.0 door |
 | `S_DROPOUT_BOX` | +0x04 | initial velocity (vec3) | the part's velocity + the impulse ÷ the mass |
 | `S_DROPOUT_BOX` | +0x10 | friction | 0.5 |
-| `S_DROPOUT_BOX` | +0x14 | part kind | 2 bumper, 3 light, 4 plate, 5 mirror, 6 wing, 7 door |
+| `S_DROPOUT_BOX` | +0x14 | part kind | 2..7 of `E_dropout_part_kind` |
 
 `S_DROPOUT_WHEEL` is `0x20` bytes with exactly the `S_THING_WHEEL` layout, so the PC types it as
 `S_THING_WHEEL`; `S_DROPOUT_BOX` is `0x18`, `S_THING_BOX` plus the part kind (§1a,
 `structs/box_new.md` §4). The part kind is the selector
 `car_drop_out_part` also receives, and the one `structs/car.md` §6b maps onto the deform-zone types.
 
+The part kind is the 4-byte enum `E_dropout_part_kind`:
+
+| Value | Name | Where |
+|---|---|---|
+| 0 | `DROPOUT_PART_NONE` | the constructor's value; a wheel and a replayed part keep it |
+| 1 | `DROPOUT_PART_WHEEL` | only as `kind` of `car_drop_out_part` and of the network message |
+| 2 | `DROPOUT_PART_BUMPER` | a body panel |
+| 3 | `DROPOUT_PART_LIGHT` | a body panel |
+| 4 | `DROPOUT_PART_LICENCE_PLATE` | a body panel |
+| 5 | `DROPOUT_PART_MIRROR` | a body panel |
+| 6 | `DROPOUT_PART_WING` | a body panel |
+| 7 | `DROPOUT_PART_DOOR` | a body panel; the receiver of the network message has no arm for it, so a torn-off door stays on the car there (possible game bug, static reading) |
+
 ## 5. The 15-part arena
 
-Four file-scope statics:
+The limit of 15 counts the parts at rest. Moving parts and parts that are being recorded are not in
+the array. Four file-scope statics:
 
 | Global | VA | Role | Writer(s) | Reader(s) |
 |---|---|---|---|---|

@@ -1,12 +1,12 @@
 # `C_sound_table` — the `sounds.dat` sound bank
 
-**Created** 2026-09-04 08:51 +0200 · **Modified** 2026-12-21 01:05 +0100
+**Created** 2026-09-04 08:51 +0200 · **Modified** 2027-01-01 12:16 +0100
 
 The engine's **named-sound registry**. Every "play sound N" in the game goes through it:
 a caller hands `sound_table_construct_sound` an empty `I3D_sound` and a numeric sound id,
 and the table picks one of up to six alternative `.wav` files by a weighted random roll,
 opens it through the sound cache, and configures the object's volume / distance / looping
-from a stored playback block. **56 callsites image-wide.**
+from a stored playback block. **51 direct calls in 34 functions**, and one vtable slot whose jump thunk leads there (§6).
 
 The whole bank is a shipped data file, `tables\sounds.dat`, read once at startup.
 
@@ -73,7 +73,7 @@ states where the limits come from.
 
 ```c
 typedef struct S_sound_params {        // the I3D_sound setters are named in §7
-    /* +0x00 */ uint8_t  mode;         // [H] 0/1/2 -> sound type 3/1/2 (vtable slot 0x58); 3 = error
+    /* +0x00 */ E_sound_mode mode;     // [H] selects the sound type, vtable slot 0x58 (§2b-i)
     /* +0x04 */ float range[4];        // [H] the four arguments of the range setter, slot 0x5c
     /* +0x14 */ float cone[2];         // [H] inner and outer cone angle in radians, slot 0x60
     /* +0x1c */ float volume;          // [H] slot 0x68
@@ -107,8 +107,9 @@ typedef struct S_sound_group {
 `sound_table_construct_sound` rolls **twice**, and they are independent:
 
 1. **Which file** — `rand()` over 100, then walk `variant_thresh` upward and take the first
-   entry that meets the roll. This only selects correctly because the array is ascending,
-   which is what `sound_table_sort_variants_by_weight` guarantees.
+   entry that is not below the roll. The roll is 0..99, so the first file gets one part in 100 more
+   than its percentage says and the last one part less. This only selects correctly because the array
+   is ascending, which is what `sound_table_sort_variants_by_weight` guarantees.
 2. **Which playback block** — a *uniform* roll over `param_count`.
 
 **The `+0x3e` latch.** `sound_table_load_tables` sets it to 1 on every record it reads.
@@ -135,7 +136,7 @@ typedef struct C_sound_table_vtbl {        // 12 slots @ 0x0063eee0
     /* +0x1c */ C_sound_table_vt_get_record_by_id *get_record_by_id;               // [H] sound_table_get_record_by_id
     /* +0x20 */ C_sound_table_vt_get_num_sounds *get_num_sounds;                   // [H] sound_table_get_num_sounds
     /* +0x24 */ C_sound_table_vt_slot_09 *slot_09;                                 // [H] folded_get_dword_0x10
-    /* +0x28 */ C_sound_table_vt_construct_sound *construct_sound;                 // [H] thunk_sound_table_construct_sound
+    /* +0x28 */ C_sound_table_vt_construct_sound *construct_sound;                 // [H] sound_table_test_construct_sound
     /* +0x2c */ C_sound_table_vt_clear_invisible_flag *clear_invisible_flag;       // [H] sound_table_clear_invisible_flag
 } C_sound_table_vtbl;
 ```
@@ -158,14 +159,14 @@ The cells of §2a to §2c come from the bodies and a displacement census over th
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x0 | name | H | `sound_table_add_sound`, `sound_table_del_sound` | `sound_table_del_sound`, `sound_table_free_tables`, `sound_table_record_list_erase_range`, `sound_table_record_list_insert_n`, `sound_table_save_tables` | the loader seeks past the name (§5), so at run time it is non-NULL only for a record `sound_table_add_sound` made |
-| +0x4 | id | H | `sound_table_add_sound`, `sound_table_load_tables` | `sound_table_construct_sound`, `sound_table_del_sound`, `sound_table_get_record_by_id`, `sound_table_save_tables` | - |
+| +0x0 | name | H | `sound_table_add_sound`, `sound_table_del_sound`, `sound_table_load_tables` | `sound_table_del_sound`, `sound_table_free_tables`, `sound_table_record_list_erase_range`, `sound_table_record_list_insert_n`, `sound_table_save_tables` | the loader seeks past the name (§5), so at run time it is non-NULL only for a record `sound_table_add_sound` made |
+| +0x4 | id | H | `sound_table_add_sound`, `sound_table_load_tables` | `sound_table_construct_sound`, `sound_table_del_sound`, `sound_table_get_record_by_id`, `sound_table_save_tables`, `sound_table_del_group` | - |
 | +0x8 | group_id | H | `sound_table_add_sound`, `sound_table_load_tables` | `sound_table_del_group`, `sound_table_save_tables` | - |
-| +0xc | variant_file | H | `sound_table_load_tables`, `sound_table_set_file_name`, `sound_table_sort_variants_by_weight` | `sound_table_construct_sound`, `sound_table_del_sound`, `sound_table_free_tables`, `sound_table_save_tables`, `sound_table_sort_variants_by_weight` | - |
+| +0xc | variant_file | H | `sound_table_load_tables`, `sound_table_set_file_name`, `sound_table_sort_variants_by_weight`, `sound_table_add_sound`, `sound_table_del_sound` | `sound_table_construct_sound`, `sound_table_del_sound`, `sound_table_free_tables`, `sound_table_save_tables`, `sound_table_sort_variants_by_weight`, `sound_table_set_file_name` | - |
 | +0x24 | variant_thresh | H | `sound_table_load_tables`, `sound_table_sort_variants_by_weight` | `sound_table_construct_sound`, `sound_table_save_tables`, `sound_table_sort_variants_by_weight` | - |
 | +0x3c | variant_count | H | `sound_table_add_sound`, `sound_table_load_tables` | `sound_table_construct_sound`, `sound_table_save_tables`, `sound_table_sort_variants_by_weight` | - |
 | +0x3d | param_count | H | `sound_table_add_sound`, `sound_table_load_tables` | `sound_table_construct_sound`, `sound_table_save_tables` | - |
-| +0x3e | playable | H | `sound_table_clear_invisible_flag`, `sound_table_construct_sound`, `sound_table_load_tables` | `sound_table_construct_sound` | §1d |
+| +0x3e | playable | H | `sound_table_clear_invisible_flag`, `sound_table_construct_sound`, `sound_table_load_tables`, `sound_table_add_sound` | `sound_table_construct_sound` | §1d |
 | +0x3f | pad_3f | U | - | - | no access; the record is zero-filled and copied whole, so the byte is the alignment gap before `params` |
 | +0x40 | params | H | `sound_table_load_tables` | `sound_table_construct_sound`, `sound_table_save_tables` | §2b |
 
@@ -178,6 +179,15 @@ The cells of §2a to §2c come from the bodies and a displacement census over th
 | +0x14 | cone | H | `sound_table_load_tables` | `sound_table_construct_sound` | - |
 | +0x1c | volume | H | `sound_table_load_tables` | `sound_table_construct_sound` | - |
 | +0x20 | out_volume | H | `sound_table_load_tables` | `sound_table_construct_sound` | - |
+
+#### 2b-i. `S_sound_params.mode` (`E_sound_mode`)
+
+| Value | Name | `sound_table_construct_sound` | Shipped blocks |
+|---|---|---|---|
+| 0 | `SOUND_MODE_AMBIENT` | sound type `SOUND_TYPE_AMBIENT` (3) | 1 |
+| 1 | `SOUND_MODE_POSITIONAL` | sound type `SOUND_TYPE_POSITIONAL` (1) | 298 |
+| 2 | `SOUND_MODE_CONE` | sound type `SOUND_TYPE_CONE` (2) | 0 |
+| 3 | `SOUND_MODE_VOLUME` | not supported: a message box names `I3DSOUND_VOLUME`, the sound type stays | 0 |
 
 ### 2c. `S_sound_group`
 
@@ -244,18 +254,18 @@ quartets and table initializers no class of the unit claims sit here; every othe
 | PC VA | PC name | PS2 twin | PS2 VA | Status | Role |
 |---|---|---|---|---|---|
 | 0x0061b540 | `compass_activate` | `Activate__9C_compassFP9I3D_frame` | 0x003ad490 | CONFIRMED | a method of the `C_compass` embedded in `C_game` (`structs/game.md`), hosted here: sets the rectangle from the engine's screen size; called by `game_init` and `game_done` |
-| 0x0061cc30 | `sound_table_free_tables` | `FreeTables__13C_sound_tableFv` | 0x003b02d0 | CONFIRMED | free all seven owned strings per record, then empty |
-| 0x0061cd00 | `sound_table_add_group` | `AddGroup__13C_sound_tableFPCc` | 0x003b03b0 | CONFIRMED | slot 1: append a named group, assign the next id |
-| 0x0061cd50 | `sound_table_del_group` | `DelGroup__13C_sound_tableFi` | 0x003b0470 | CONFIRMED | slot 2: release the group's sounds, then swap-and-pop |
-| 0x0061ce50 | `sound_table_add_sound` | `AddSound__13C_sound_tableFPCcUi` | 0x003b05f0 | CONFIRMED | slot 3: append a zeroed record with name, id, group |
+| 0x0061cc30 | `sound_table_free_tables` | `FreeTables__13C_sound_tableFv` | 0x003b02d0 | CONFIRMED | free all seven owned strings per record, then empty the vector; the buffer and the groups stay |
+| 0x0061cd00 | `sound_table_add_group` | `AddGroup__13C_sound_tableFPCc` | 0x003b03b0 | CONFIRMED | slot 1: append a named group, assign the next id; the name has room for 31 characters, the length is not checked |
+| 0x0061cd50 | `sound_table_del_group` | `DelGroup__13C_sound_tableFi` | 0x003b0470 | CONFIRMED | slot 2: delete the group's sounds through slot 4, then swap-and-pop; the argument is an index, not a group id |
+| 0x0061ce50 | `sound_table_add_sound` | `AddSound__13C_sound_tableFPCcUi` | 0x003b05f0 | CONFIRMED | slot 3: append a zeroed record with name, id, group; `playable` is 0, so it is silent until slot 11 runs |
 | 0x0061cef0 | `sound_table_del_sound` | `DelSound__13C_sound_tableFUi` | 0x003b0830 | CONFIRMED | slot 4: find by id, free its strings, shift down |
 | 0x0061cfe0 | `sound_table_get_record_by_id` | `GetTableFromIDX__13C_sound_tableFUi` | 0x003b0920 | CONFIRMED | slot 7: linear search on `+0x04`; 0 on a miss |
 | 0x0061d040 | `sound_table_set_file_name` | `SetFileName__13C_sound_tableFPQ213C_sound_table13S_sound_tableiPCc` | 0x003b0980 | CONFIRMED | slot 5: replace variant `i`'s filename |
 | 0x0061d0a0 | `sound_table_sort_variants_by_weight` | `OptimalizeTable__13C_sound_tableFPQ213C_sound_table13S_sound_table` | 0x003b09f0 | CONFIRMED | slot 6: selection-sort the thresholds ascending |
 | 0x0061d160 | `sound_table_load_tables` | `LoadTables__13C_sound_tableFPCc` | 0x003b0aa0 | CONFIRMED | read `tables\sounds.dat`; sole caller `engine_init` |
-| 0x0061d3b0 | `sound_table_save_tables` | `SaveTables__13C_sound_tableFPCc` | 0x003b0f90 | CONFIRMED | slot 0: the exact mirror of the loader |
-| 0x0061d5f0 | `sound_table_construct_sound` | `ConstructSound__13C_sound_tableFP9I3D_soundUi` | 0x003b1220 | CONFIRMED | the whole point of the class; 56 callsites |
-| 0x0061d7d0 | `thunk_sound_table_construct_sound` | `TestConstructSound__13C_sound_tableFP9I3D_soundUi` | 0x003b2330 | CONFIRMED | slot 10: folded to a jump on both builds |
+| 0x0061d3b0 | `sound_table_save_tables` | `SaveTables__13C_sound_tableFPCc` | 0x003b0f90 | CONFIRMED | slot 0: writes the loader's format; takes the length of every `name` without a test, and a record from the file has none (§5) |
+| 0x0061d5f0 | `sound_table_construct_sound` | `ConstructSound__13C_sound_tableFP9I3D_soundUi` | 0x003b1220 | CONFIRMED | the whole point of the class; 51 calls in 34 functions |
+| 0x0061d7d0 | `sound_table_test_construct_sound` | `TestConstructSound__13C_sound_tableFP9I3D_soundUi` | 0x003b2330 | CONFIRMED | slot 10: folded to a jump on both builds |
 | 0x0061d7e0 | `sound_table_clear_invisible_flag` | `ClearInvisibleFlag__13C_sound_tableFv` | 0x003b2340 | CONFIRMED | slot 11: re-arm `+0x3e` on every record |
 | 0x0061db10 | `sound_table_record_list_erase_range` | - | - | - | erases a record range; one callsite, `sound_table_load_tables` |
 | 0x0061dbb0 | `sound_table_get_num_sounds` | `GetNumSounds__13C_sound_tableFv` | 0x003b4f10 | CONFIRMED | slot 8: record count |
@@ -278,7 +288,7 @@ cards point here: `fire_*` (`structs/fire.md`), `using_object_*` (`structs/using
 `playsoundex xx, yy` — dispatcher `case 0x16` of `program_process_command` — is a direct
 script entry point into this class: `xx` is the script's `frm[]` index and the frame must be
 an I3D type-4 (sound) frame; **`yy` is a sound id passed straight to
-`sound_table_construct_sound`**, i.e. an index into this bank. On success the case enables the
+`sound_table_construct_sound`**: the `id` of a record of this bank, not its position. On success the case enables the
 frame (virtual `+0x6c`) and starts it (virtual `+0x88`).
 
 The Mafia Script Data Reference documents `yy` only as *"set to 119 ???"* — 119 is not a magic
@@ -330,14 +340,14 @@ The 26 groups: `Weapons`, `Steps`, `Reload`, `Grenade & Molotov`, `Hit baseball 
 
 **Two fields are written and then ignored on load.** The loader reads each record's
 `name_len` and **seeks past the name** — so `record+0x00` stays NULL at runtime — and it
-reads the group count and **seeks past the whole group block**. Both are authored by the
+reads the group count, empties the list of groups in memory and **seeks past the whole group block**.
+So a loaded table cannot be written back by `sound_table_save_tables`. Both are authored by the
 tool that produced the file; only ids matter to the engine. So the human-readable names
 above exist in the FILE and never in memory: anything that wants to show a sound's name has
 to re-read `sounds.dat`.
 
-The `mode` byte is 1 in 298 of the 299 shipped blocks and 0 once. Modes 2 and 3 never
-occur, and mode 3 is the arm that stops the renderer and raises a message box — a
-developer assert.
+Not checked on load: the results of the reads, `variant_count` against 6 and `param_count` against 4.
+The old records are dropped without a free of their texts, which matters only if the function ran twice.
 
 ## 6. The vtable — 12 slots
 
@@ -356,7 +366,7 @@ scattered members to the class.
 | 7 | `sound_table_get_record_by_id` | - |
 | 8 | `sound_table_get_num_sounds` | 0x430 bytes past the class's own band |
 | 9 | `folded_get_dword_0x10` | a shared fold 1.9 MB away (§6a) |
-| 10 | `thunk_sound_table_construct_sound` | a 5-byte `E9` |
+| 10 | `sound_table_test_construct_sound` | a 5-byte `E9` |
 | 11 | `sound_table_clear_invisible_flag` | no textual caller at all |
 
 `sound_table_load_tables` and `sound_table_construct_sound` are **not** virtual.

@@ -1,6 +1,6 @@
 # `S_car_save_record` and its siblings — the packed records of the savegame stream
 
-**Created** 2026-12-14 17:50 +0100 · **Modified** 2026-12-25 18:34 +0100
+**Created** 2026-12-14 17:50 +0100 · **Modified** 2026-12-31 20:12 +0100
 
 A savegame's actor section is one byte stream. Each class's `SaveGameSave` (vtable slot 23) first calls its base class's, then writes **one packed record
 without alignment** at the stream cursor and moves the cursor past it; `SaveGameLoad` (slot 24) reads the same record back, and `SaveGameGetSize` (slot 22) returns
@@ -31,7 +31,7 @@ most fields are not aligned.
 typedef struct S_airplane_save_record { // 0x7c bytes, no alignment; C_airplane
     /* +0x000 */ uint8_t version;             // [H] 2; the loader refuses any other value
     /* +0x001 */ uint8_t unread_01[3];        // [U] the saver does not write it
-    /* +0x004 */ int32_t flight_state;        // [H] the member of `C_airplane`
+    /* +0x004 */ E_airplane_state flight_state; // [H] the member of `C_airplane`
     /* +0x008 */ S_vector position;           // [H] cached_world_pos
     /* +0x014 */ float speed;                 // [H] the member of `C_airplane`
     /* +0x018 */ float segment_t;             // [H] the member of `C_airplane`
@@ -46,7 +46,7 @@ typedef struct S_airplane_save_record { // 0x7c bytes, no alignment; C_airplane
     /* +0x06d */ uint8_t prop_blades_visible; // [H] the member of `C_airplane`
     /* +0x06e */ uint8_t unread_6e[2];        // [U] the saver does not write it
     /* +0x070 */ float engine_health[2];      // [H] the member of `C_airplane`
-    /* +0x078 */ int32_t sound_cur;           // [H] the member of `C_airplane`
+    /* +0x078 */ E_AIRPLANE_SOUND sound_cur;  // [H] the member of `C_airplane`
 } S_airplane_save_record;
 ```
 
@@ -128,7 +128,7 @@ typedef struct S_car_save_record { // 0x7b bytes, no alignment; C_car
 typedef struct S_detector_save_record { // 0xc bytes, no alignment; C_detector
     /* +0x000 */ uint8_t version;         // [H] 1; the loader refuses any other value
     /* +0x001 */ uint32_t inrange_mask;   // [H] the member of `C_detector`
-    /* +0x005 */ uint8_t signal;          // [H] the member of `C_detector`
+    /* +0x005 */ bool signal;             // [H] the member of `C_detector`
     /* +0x006 */ uint8_t waiting_for_use; // [H] the member of `C_detector`
     /* +0x007 */ uint8_t waiting_for_hit; // [H] the member of `C_detector`
     /* +0x008 */ uint32_t action_code;    // [H] the action code of uo; the loader hands it to detector_create_using_object
@@ -171,7 +171,7 @@ typedef struct S_door_save_record { // 0xc bytes, no alignment; C_door
     /* +0x000 */ uint8_t version; // [H] 1; the loader refuses any other value
     /* +0x001 */ uint8_t state;   // [H] the member of `C_door`
     /* +0x002 */ float angle;     // [H] the member of `C_door`
-    /* +0x006 */ uint32_t flags;  // [H] the member of `C_door`
+    /* +0x006 */ E_door_flags flags; // [H] the member of `C_door`
     /* +0x00a */ uint8_t mirror;  // [H] the member of `C_door`
     /* +0x00b */ uint8_t locked;  // [H] the member of `C_door`
 } S_door_save_record;
@@ -317,7 +317,7 @@ typedef struct S_pumper_save_record { // 0x60 bytes, no alignment; C_pumper
 typedef struct S_turnout_save_record { // 0x10 bytes, no alignment; C_turnout
     /* +0x000 */ uint8_t version;      // [H] 2; the loader refuses any other value
     /* +0x001 */ uint8_t unread_01[3]; // [U] the saver does not write it
-    /* +0x004 */ uint32_t state;       // [H] the member of `C_turnout`
+    /* +0x004 */ E_turnout_state state; // [H] the member of `C_turnout`
     /* +0x008 */ uint8_t unread_08[4]; // [U] the saver does not write it
     /* +0x00c */ float blade_angle;    // [H] the member of `C_turnout`
 } S_turnout_save_record;
@@ -423,7 +423,7 @@ typedef struct S_game_save_record { // 0x43 bytes, no alignment; C_game
     /* +0x001 */ int32_t frame_time_ms;      // [H] the member of `C_game`
     /* +0x005 */ int32_t tick_stamp;         // [H] the member of `C_game`
     /* +0x009 */ int32_t mission_number;     // [H] C_mission mission_number; the loader skips it
-    /* +0x00d */ uint8_t hud_flag_3;         // [H] bit 3 of the HUD element_flags
+    /* +0x00d */ uint8_t timer_shown;        // [H] 1 = the mission timer is on the screen
     /* +0x00e */ uint32_t timer_interval;    // [H] hud_timer_get_interval
     /* +0x012 */ uint32_t timer_hours;       // [H] hud_timer_get_time, first value
     /* +0x016 */ uint32_t timer_minutes;     // [H] hud_timer_get_time, second value
@@ -653,7 +653,7 @@ The writer is the store of the saver at the record offset; the reader is the loa
 | +0x18 | segment_t | H | `airplane_save_game_save` | `airplane_save_game_load` | - |
 | +0x1c | rot_cur | H | `airplane_save_game_save` | `airplane_save_game_load` | - |
 | +0x2c | rot_spawn | H | `airplane_save_game_save` | `airplane_save_game_load` | - |
-| +0x3c | unread_3c | U | - | - | the saver does not write it |
+| +0x3c | unread_3c | U | - | - | the saver does not write it; 32 bytes behind `rot_cur` and `rot_spawn`, room for `rot_from` and `rot_to`, which are not saved |
 | +0x5c | node_target_index | H | `airplane_save_game_save` | `airplane_save_game_load` | node_target as a web-path node index |
 | +0x60 | node_prev_index | H | `airplane_save_game_save` | `airplane_save_game_load` | node_prev as a web-path node index |
 | +0x64 | prop_angle | H | `airplane_save_game_save` | `airplane_save_game_load` | - |
@@ -765,7 +765,7 @@ The writer is the store of the saver at the record offset; the reader is the loa
 | +0x49 | unread_49 | U | - | - | the saver does not write it |
 | +0x4c | target_period | H | `dog_save_game_save` | `dog_save_game_load` | - |
 | +0x50 | target_elapsed | H | `dog_save_game_save` | `dog_save_game_load` | - |
-| +0x54 | ground_elapsed | H | `dog_save_game_save` | `dog_save_game_load` | - |
+| +0x54 | ground_elapsed | H | `dog_save_game_save` | - | saved and never read: the load starts the timer at 199 of 200 ms |
 | +0x58 | bleed_elapsed | H | `dog_save_game_save` | `dog_save_game_load` | - |
 | +0x5c | node_cur_index | H | `dog_save_game_save` | `dog_save_game_load` | node_cur as a web-path node index, -1 = none |
 | +0x60 | node_prev_index | H | `dog_save_game_save` | `dog_save_game_load` | node_prev as a web-path node index, -1 = none |
@@ -894,7 +894,7 @@ The writer is the store of the saver at the record offset; the reader is the loa
 | +0x38 | prev_node_index | H | `pumper_save_game_save` | `pumper_save_game_load` | prev_node as a web-path node index, -1 = none |
 | +0x3c | third_node_index | H | `pumper_save_game_save` | `pumper_save_game_load` | third_node as a web-path node index, -1 = none |
 | +0x40 | served_car_guid | H | `pumper_save_game_save` | `pumper_save_game_load` | the net_guid of served_car, -1 = none |
-| +0x44 | refuel_duration | H | `pumper_save_game_save` | `pumper_save_game_load` | - |
+| +0x44 | refuel_duration | H | `pumper_save_game_save` | - | not read back: `pumper_game_init` takes it from the clip |
 | +0x48 | fuel_per_ms | H | `pumper_save_game_save` | `pumper_save_game_load` | - |
 | +0x4c | fuel_flowing | H | `pumper_save_game_save` | `pumper_save_game_load` | - |
 | +0x4d | unread_4d | U | - | - | the saver does not write it |
@@ -1000,11 +1000,11 @@ The writer is the store of the saver at the record offset; the reader is the loa
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x00 | version | H | `game_save_game_save` | `game_save_game_load` | 10; the loader refuses any other value |
+| +0x00 | version | H | `game_save_game_save` | `game_save_game_load`, `game_save_game_load_before` | 10; the loader refuses any other value |
 | +0x01 | frame_time_ms | H | `game_save_game_save` | `game_save_game_load` | - |
 | +0x05 | tick_stamp | H | `game_save_game_save` | `game_save_game_load` | - |
-| +0x09 | mission_number | H | `game_save_game_save` | - | C_mission mission_number; the loader skips it |
-| +0x0d | hud_flag_3 | H | `game_save_game_save` | `game_save_game_load` | bit 3 of the HUD element_flags |
+| +0x09 | mission_number | H | `game_save_game_save` | `game_save_game_load_before` | C_mission mission_number; the loader skips it |
+| +0x0d | timer_shown | H | `game_save_game_save` | `game_save_game_load` | `HUD_TIMER`, bit 3 of the HUD element_flags; the timer fields are read only when it is 1 |
 | +0x0e | timer_interval | H | `game_save_game_save` | `game_save_game_load` | hud_timer_get_interval |
 | +0x12 | timer_hours | H | `game_save_game_save` | `game_save_game_load` | hud_timer_get_time, first value |
 | +0x16 | timer_minutes | H | `game_save_game_save` | `game_save_game_load` | hud_timer_get_time, second value |

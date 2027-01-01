@@ -1,6 +1,6 @@
 # `C_program` — the per-entity mission-script VM
 
-**Created** 2026-08-02 19:48 +0200 · **Modified** 2026-12-25 19:42 +0100
+**Created** 2026-08-02 19:48 +0200 · **Modified** 2027-01-01 12:16 +0100
 
 `C_program` is **the script virtual machine every scripted actor carries**. It compiles a script's
 source text, which `program_load_source_code` reads from a `C_chunk` (the files are listed in §5g),
@@ -561,20 +561,31 @@ typedef struct S_program_group_disband_payload {
 } S_program_group_disband_payload;
 ```
 
+### 1ak. `S_program_detector_wait_for_use_payload` — the arguments of `DETECTOR_WAITFORUSE`
+
+0x8 bytes.
+
+```c
+typedef struct S_program_detector_wait_for_use_payload {
+    /* +0x00 */ int32_t text_id;             // [H] the text id the action menu shows
+    /* +0x04 */ int32_t everywhere;          // [H] 0 = only an actor in the detector's own sector gets the offer
+} S_program_detector_wait_for_use_payload;
+```
+
 ## 2. Field evidence
 
 Cells of the two allocator bytes and of the return stack read the address too: the vector helpers take it as their receiver.
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x0 | vtable | H | `program_ctor`, `program_dtor` | `program_call_process`, `program_compile`, `program_process_command`, `program_set_event`, `game_clear_differences` | read at the slot calls |
-| +0x4 | program_name | M | `program_ctor`, `program_load_source_code` | `program_dtor`, `program_load_source_code`, `program_save_source_code`, `game_global_program_run` | the first of the two source strings in the `C_chunk`; a scan of `.text` at `+0x04`, `C_entity+0xaa0` and `C_detector+0x74` finds no other access, so no PC code uses it as a name. The name comes from the PS2 build (§10e); a PC reader that compares it would make it [H] |
+| +0x0 | vtable | H | `program_ctor`, `program_dtor` | `program_call_process`, `program_compile`, `program_process_command`, `program_set_event`, `game_clear_differences`, `mission_close` | read at the slot calls |
+| +0x4 | program_name | M | `program_ctor`, `program_load_source_code` | `program_dtor`, `program_load_source_code`, `program_save_source_code`, `game_global_program_run`, `mission_global_program_run` | the first of the two source strings in the `C_chunk`; a scan of `.text` at `+0x04`, `C_entity+0xaa0` and `C_detector+0x74` finds no other access, so no PC code uses it as a name. The name comes from the PS2 build (§10e); a PC reader that compares it would make it [H] |
 | +0x8 | source_text | H | `program_ctor`, `program_duplicate_from`, `program_load_source_code`, `program_set_source_code` | `program_dtor`, `program_duplicate_from`, `program_init`, `program_load_source_code`, `program_save_source_code`, `program_set_source_code` | `program_set_source_code` writes it, `program_init` compiles it, `program_duplicate_from` copies it |
 | +0xc | instr_alloc | H | `program_ctor` | `program_clear_after_end`, `program_compile`, `program_instructions_clear`, `program_process_command` | `program_instructions_clear` and `vec_index_addr_stride_0x8` take this address as `this` |
-| +0x10 | instr_begin | H | `program_clear_after_end` (by address, `std_vector8_insert_at`), `program_compile`, `program_ctor`, `program_dtor`, `program_process_command` (by address, `std_vector8_push_back`) | `program_call_process`, `program_clear_after_end`, `program_compile`, `program_done`, `program_dtor`, `program_init`, `program_is_event_id`, `program_leave_compact_block`, `program_next_command`, `program_process_command` (by address, `vec_count_stride_0x8`, `vec_index_addr_stride_0x8`, `std_vector8_push_back`), `program_set_event` | - |
-| +0x14 | instr_end | H | `program_clear_after_end`, `program_compile`, `program_ctor`, `program_done`, `program_dtor`, `program_init`, `program_instructions_clear`, `program_process_command` (by address, `std_vector8_push_back`) | `program_call_process`, `program_compile`, `program_done`, `program_init`, `program_is_event_id`, `program_leave_compact_block`, `program_next_command`, `program_process_command` (by address, `vec_count_stride_0x8`, `std_vector8_push_back`), `program_set_event` | - |
+| +0x10 | instr_begin | H | `program_clear_after_end` (by address, `std_vector8_insert_at`), `program_compile`, `program_ctor`, `program_dtor`, `program_process_command` (by address, `std_vector8_push_back`) | `program_call_process`, `program_clear_after_end`, `program_compile`, `program_done`, `program_dtor`, `program_init`, `program_is_event_id`, `program_leave_compact_block`, `program_next_command`, `program_process_command` (by address, `vec_count_stride_0x8`, `vec_index_addr_stride_0x8`, `std_vector8_push_back`), `program_set_event`, `detector_game_init`, `detector_ai`, `detector_hit`, `detector_use` | - |
+| +0x14 | instr_end | H | `program_clear_after_end`, `program_compile`, `program_ctor`, `program_done`, `program_dtor`, `program_init`, `program_instructions_clear`, `program_process_command` (by address, `std_vector8_push_back`) | `program_call_process`, `program_compile`, `program_done`, `program_init`, `program_is_event_id`, `program_leave_compact_block`, `program_next_command`, `program_process_command` (by address, `vec_count_stride_0x8`, `std_vector8_push_back`), `program_set_event`, `detector_game_init`, `detector_ai`, `detector_hit`, `detector_use` | - |
 | +0x18 | instr_cap | H | `program_clear_after_end` (by address, `std_vector8_insert_at`), `program_compile`, `program_ctor`, `program_dtor`, `program_process_command` (by address, `std_vector8_push_back`) | `program_clear_after_end` (by address, `std_vector8_insert_at`), `program_compile`, `program_process_command` (by address, `std_vector8_push_back`) | tested before each append and rewritten on growth: the `call` arm's copy into the live vector, `program_compile`'s open-coded append, `program_clear_after_end`'s re-insert |
-| +0x1c | pc | H | `program_call_subroutine`, `program_clear_after_end`, `program_init`, `program_leave_compact_block`, `program_next_command`, `program_process_command`, `program_save_game_load`, `program_set_event` | `program_call_process`, `program_leave_compact_block`, `program_next_command`, `program_process_command`, `program_save_game_save`, `program_set_event` | - |
+| +0x1c | pc | H | `program_call_subroutine`, `program_clear_after_end`, `program_init`, `program_leave_compact_block`, `program_next_command`, `program_process_command`, `program_save_game_load`, `program_set_event` | `program_call_process`, `program_leave_compact_block`, `program_next_command`, `program_process_command`, `program_save_game_save`, `program_set_event`, `detector_ai`, `detector_hit`, `detector_use` | - |
 | +0x20 | prev_pc | H | `program_init`, `program_next_command` | - | no reader in `.text`: a scan at `+0x20`, `C_entity+0xabc` and `C_detector+0x90` attributes none to a `C_program` |
 | +0x24 | instr_elapsed_ms | H | `program_init`, `program_next_command`, `program_process_command`, `program_save_game_load`, `program_set_event` | `program_process_command`, `program_save_game_save`, `program_set_event` | `program_process_command` adds the frame delta on every entry, `WAIT` compares against it, `program_next_command` clears it on a pc move (§5) |
 | +0x28 | susp_elapsed_ms | H | `program_save_game_load`, `program_set_event` | `program_process_command`, `program_save_game_save` | - |
@@ -584,7 +595,7 @@ Cells of the two allocator bytes and of the return stack read the address too: t
 | +0x38 | retstack_end | H | `program_call_subroutine`, `program_ctor`, `program_dtor`, `program_init`, `program_return_stack_pop`, `program_return_stack_push`, `program_save_game_load` | `program_call_subroutine`, `program_done`, `program_init`, `program_process_command` (by address, `std_vector2_size`), `program_return_stack_back`, `program_save_game_get_size`, `program_save_game_load`, `program_save_game_save`, `program_set_event` | - |
 | +0x3c | retstack_cap | H | `program_ctor`, `program_dtor`, `program_return_stack_push`, `program_save_game_load` and `program_set_event` (by address, `std_vector2_insert_at`) | `program_return_stack_push`, `program_save_game_load` and `program_set_event` (by address, `std_vector2_insert_at`) | - |
 | +0x40 | ctx_head | H | `program_clear_after_end`, `program_done`, `program_init`, `program_process_command` | `program_clear_after_end`, `program_done`, `program_process_command`, `detector_program_process` | the frames are linked through `next` (§1k); `call` pushes, `end` pops (§5a) |
-| +0x44 | act_state_owner | H | `detector_game_init`, `entity_game_init`, `program_call_subroutine` | `program_clear_after_end`, `program_process_command`, `program_set_event` | `entity_game_init` and `detector_game_init` store the owner itself; `program_clear_after_end` calls `actor_set_act_state(2)` on it |
+| +0x44 | act_state_owner | H | `detector_game_init`, `entity_game_init`, `program_call_subroutine` | `program_clear_after_end`, `program_process_command`, `program_set_event`, `wagon_save_game_save` | `entity_game_init` and `detector_game_init` store the owner itself; `program_clear_after_end` calls `actor_set_act_state(2)` on it |
 | +0x48 | float_regs | H | `program_ctor`, `program_done`, `program_init`, `program_process_command`, `program_save_game_load` | `program_done`, `program_get_float_reg`, `program_init`, `program_process_command`, `program_save_game_load`, `program_save_game_save`, `program_set_float_reg` | - |
 | +0x4c | float_reg_count | H | `program_ctor`, `program_done`, `program_init`, `program_process_command`, `program_save_game_load` | `program_get_float_reg`, `program_process_command`, `program_save_game_get_size`, `program_save_game_load`, `program_save_game_save`, `program_set_float_reg` | - |
 | +0x50 | frame_regs | H | `program_ctor`, `program_done`, `program_init`, `program_process_command`, `program_save_game_load` | `program_done`, `program_get_frame_reg`, `program_init`, `program_process_command`, `program_save_game_get_size`, `program_save_game_load`, `program_save_game_save`, `program_set_frame_reg` | - |
@@ -1012,6 +1023,13 @@ without regard to case, and refuses an unknown word.
 | 13 | `WEATHER_PARAM_DIR_Z` | float |
 | 14 | `WEATHER_PARAM_MODE` | whole number |
 
+### 2at. `S_program_detector_wait_for_use_payload`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | text_id | H | `program_decode_params` | `detector_program_process` | 0 when the script gives none |
+| +0x04 | everywhere | H | `program_decode_params` | `detector_program_process` | handed on as `everywhere == 0`; not in the savegame record of the detector |
+
 ## 3. Method family
 
 36 of the 42 PS2 methods mapped, every one body-diffed on both builds; the other 6 are in §10e. The alignment is forced and
@@ -1097,7 +1115,7 @@ The unit's helpers that fall under no other doc's prefix; every one is called by
 | 0x005c80b0 | `quat_sub_w_add_xyz` | - | - | - | scalar difference, vector sum of two quaternions |
 | 0x005c8100 | `quat_multiply_in` | - | - | - | multiply this quaternion by another, in place |
 | 0x005c81f0 | `quat_scale_to` | - | - | - | scale a quaternion by a float into an output quaternion |
-| 0x005c8240 | `quat_dot` | - | - | - | - |
+| 0x005c8240 | `quat_dot` | - | - | - | dot product of two quaternions, the second one by value |
 | 0x005c8360 | `folded_get_ptr_0x90` | - | - | - | `lea eax,[ecx+0x90]; ret` 🔴 FOLDED SYMBOL - ONE address, TWO source-level accessors |
 | 0x005c8ad0 | `cutscene_set_active` | - | - | - | set or clear the scripted-sequence suppression latch |
 | 0x005c90d0 | `std_vector8_push_back` | - | - | - | append one 8-byte element to a std::vector, growing if needed |
@@ -1235,7 +1253,8 @@ than faulting.
 
 **One undocumented arm.** `rnd xx, yy` (case `0xa`) splits on `yy < 2`: the documented form
 (`yy >= 2`) is `rand_range(yy)` = `rand() % yy`, an integer in `0..yy-1` stored as a float; but
-`yy < 2` calls `rand_float()` and yields a uniform **float in [0,1)**. The Mafia Script Data
+`yy < 2` calls `rand_float()` and yields a **float from 0 to 1, both
+included** (`rand()` times 1/32767, `0x0063b6f4`). The Mafia Script Data
 Reference describes only the integer form.
 
 ### 5a. The three ways a script leaves its own instruction stream
@@ -1251,7 +1270,7 @@ one swaps the *instruction vector itself* for another actor's script. The callee
 (`vtable+0x8c`), called twice: once as the guard (a null result skips the case and steps to the
 next instruction) and once for the copy. Two classes fill the slot: `entity_get_program` returns
 `C_entity+0xaa8` and `detector_get_program` `C_detector+0x7c`, each its `C_program`'s `+0x0c`
-instruction-vector header; every other actor vtable the struct docs list keeps the base
+instruction-vector header (`vector_S_instruction *`); every other actor vtable the struct docs list keeps the base
 `stub_ret0_args0_00477700`, so `call` on any other actor does nothing. `call` allocates a
 **0x18-byte context frame** (`S_program_context`, §1k), saves `pc + 1` in its `saved_pc` and the
 previous `ctx_head` in its `next` (so the list nests), copies every instruction of the current program into the frame's
@@ -1502,7 +1521,7 @@ argument leaves; the arms' docblocks in the decomp list the commands of every gr
 | `0x0c` | `ACT_SETSTATE` | 2 | `S_program_act_set_state_payload` (§1q) |
 | `0x0d` | `DETECTOR_ISSIGNAL` | 3 | `S_program_detector_is_signal_payload` (§1r) |
 | `0x0e` | `DETECTOR_INRANGE`, `DOOR_SETOPENPOSE`, `CAR_SETSPEED` | 2 | `S_program_detector_in_range_payload` (§1s) |
-| `0x0f` | `DETECTOR_WAITFORUSE` | 0 .. 2 | `int32_t[2]`; 0, 0 |
+| `0x0f` | `DETECTOR_WAITFORUSE` | 0 .. 2 | `S_program_detector_wait_for_use_payload` (§1ak); 0, 0 |
 | `0x10` | `CALLSUBROUTINE`, `RECLOAD`, `RECLOADFULL`, `LOADCOLLTREE`, `PRELOADMODEL`, `LOADDIFFERENCES`, `POLICEMANAGER_ADD`, `POLICEMANAGER_DEL`, `SETTRAFFSECTORSND` | 1 | `char[48]`; `unknown` for a text without quotes |
 | `0x11` | `SOUNDFADE`, `STREAM_FADEVOL`, `CREATE_PHYSICALOBJECT` | 4 | `S_program_sound_fade_payload` (§1t) |
 | `0x12` | `ENDOFMISSION` | 2 .. 3 | `S_program_end_of_mission_payload` (§1u); `sound_name` `""` |
@@ -1598,7 +1617,7 @@ padding, and carry one dataref each (their vtable slot) with zero direct `E8` ca
 the vtable of a *standalone* `C_program`, the kind `mission_open_bin` and `game_load_differences`
 build. The table in §6a (`0x0063b45c`) is the *base sub-object* vtable inside a `C_entity`, and a
 finished `C_detector` has a third one for its program at `+0x70`, `0x0063c0a4`: its slots 5 and 6
-are the forwarders `thunk_program_decode_params` and `thunk_program_decode_instruction`, its slot 7
+are the forwarders `detector_program_decode_params` and `detector_program_decode_instruction`, its slot 7
 is `detector_program_process` (`structs/detector.md` §4a). Three tables, one class, different
 embeddings. The slots of `g_program_vt`:
 
@@ -1669,7 +1688,7 @@ or the deferred frame list.
 | an `S_matrix` / `S_quat` living in the script `flt[]` register file | `lea [base + idx*4]` with `base = C_program+0x48`; `matrix4_invert_in_place` takes its matrix as a stack argument, a `flt[]` span or a stack-local matrix | `matrix4_zero`, `matrix4_invert_in_place`, `quat_add`, `quat_sub_w_add_xyz`, `quat_multiply_in`, `quat_scale_to`, `quat_dot` |
 | `g_racing` `0x006f958c` (`C_racing`) | byte-proven | `racing_get_racer_array_ptr`, `racing_get_racer_count` |
 | `g_cache_base_block` `0x006efd80` | byte-proven | `cache_base_block_is_loaded` |
-| an `I3D_frame` from the VM's frame register file | `C_program+0x50`, `folded_get_dword_0x68`, `i3d_frame_get_parent_ptr`, the frame map of `mission_open_bin` ¹ | `i3d_frame_get_type_ptr`, `i3d_frame_set_position_xyz_ptrs`, `i3d_frame_set_scale`, `folded_get_ptr_0x90` (its `I3D_frame::GetScale` role), `i3d_frame_get_rotation_ptr`, `i3d_frame_get_world_rotation_quat`, `i3d_frame_get_scaled_rot_matrix_ptr`, `i3d_frame_is_on`, `i3d_frame_get_name`, `i3d_frame_get_tag_ptr`, `i3d_frame_get_mesh_object_ptr`, `i3d_frame_get_lmap_entry_ptr`, `i3d_frame_get_model_name` |
+| an `I3D_frame` from the VM's frame register file | `C_program+0x50`, `folded_get_dword_0x68`, `i3d_frame_get_parent_ptr`, the frame map of `mission_open_bin` ¹ | `i3d_frame_get_type_ptr`, `i3d_frame_set_position_xyz_ptrs`, `i3d_frame_set_scale`, `folded_get_ptr_0x90` (its `I3D_frame::GetScale` role), `i3d_frame_get_rotation_ptr`, `i3d_frame_get_world_rotation_quat`, `i3d_frame_get_scaled_rot_matrix_ptr`, `i3d_frame_is_on`, `i3d_frame_get_name`, `i3d_frame_get_tag_ptr`, `i3d_frame_get_mesh_object_ptr`, `i3d_lit_object_get_level_ptr`, `i3d_frame_get_model_name` |
 | the `I3D_scene` at `*(g_act_mission + 0x10)` | the return of `folded_get_dword_0x10` on `g_act_mission` | `i3d_scene_get_active_camera_ptr`, `i3d_scene_set_frame_sector_pos` |
 | a `C_actor` from the VM's actor register file | `C_program+0x58` | `actor_set_cached_world_pos` |
 | `g_act_mission` `0x0065115c` (`C_mission`) | byte-proven | the seven `mission_*` accessors (§8a) |

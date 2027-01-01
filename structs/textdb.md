@@ -1,6 +1,6 @@
 # `G_TextDatabase` — the localized string table
 
-**Created** 2026-08-25 22:28 +0200 · **Modified** 2026-12-25 19:27 +0100
+**Created** 2026-08-25 22:28 +0200 · **Modified** 2026-12-27 14:22 +0100
 
 This is the object behind every `textdb_get_string_by_id(...)` call in the binary, the single most-called
 accessor in the UI code. Consumers: `structs/game_menus.md`, `structs/gui_widget.md`.
@@ -24,7 +24,7 @@ Three fields, all set by `textdb_load`.
 
 ```c
 typedef struct G_TextDatabase {               // 0xc bytes
-    /* +0x00 */ void     *buffer;             // [H] the WHOLE .dta file, in one operator new allocation
+    /* +0x00 */ void     *buffer;             // [H] the WHOLE .def file, in one operator new allocation
     /* +0x04 */ uint32_t count;               // [H] record count, the file's first dword
     /* +0x08 */ S_text_record *records;       // [H] the record array, which is buffer + 8
 } G_TextDatabase;
@@ -86,7 +86,7 @@ None: every function does more than one load or store.
 | 0x0057d770 | `textdb_load` | `LoadDatabase__14G_TextDatabaseFPcb` | 0x002e7b90 | CONFIRMED | §4; sole caller `loadsave_language_select` |
 | 0x0057d820 | `textdb_unload` | `Unload__14G_TextDatabaseFv` | 0x002e7cb0 | CONFIRMED | frees `buffer`, zeroes `buffer` and `count`; sole caller `loadsave_close` |
 | 0x0057d850 | `textdb_get_string_by_id` | `GetText__14G_TextDatabaseFUi` | 0x002e7da0 | CONFIRMED | binary search; a miss returns the single-space literal (§5) |
-| 0x0057d8b0 | `textdb_get_string_by_id_or_null` | `GetTextOrNULL__14G_TextDatabaseFUi` | 0x002e7e80 | CONFIRMED | the same search; a miss returns 0 |
+| 0x0057d8b0 | `textdb_get_string_by_id_or_null` | `GetTextOrNULL__14G_TextDatabaseFUi` | 0x002e7e80 | CONFIRMED | the same search but for the first compare (§5); a miss returns 0 |
 
 ### 3d. Free helpers
 
@@ -104,7 +104,8 @@ records = buffer + 8                 -> +0x08
 for each record: record.text += (u32)buffer
 ```
 
-Returns 1 on success, 0 on a null name or a failed open.
+Returns 1 when the file was opened, 0 on a null name or a failed open; the old text stays loaded then. The
+result of the read, the record count and the offsets are not checked.
 
 ## 5. Lookup: `textdb_get_string_by_id` (`0x0057d850`)
 
@@ -112,6 +113,17 @@ A **binary search** over the sorted record array, seeded at `0x1000` and halving
 `&s_space_0064dcf0`, a single space, never a null, which is why a widget bound to an unknown id renders as
 blank rather than crashing. That behaviour is what the *EMPTY-LINE BUG* noted in `gui_action_menu_ctor`'s
 docblock ultimately rests on.
+
+**The two searches differ in the first compare**, the one with the record at the index of the first step (the
+largest power of two that is not above `count`, at most `0x1000`):
+
+| Function | First compare | An id equal to that record |
+|---|---|---|
+| `textdb_get_string_by_id` | `jae` (`0x0057d878`) | goes to the lower part, which ends one record before it: a miss |
+| `textdb_get_string_by_id_or_null` | `ja` (`0x0057d8d5`) | goes to the upper part and is found |
+
+So `textdb_get_string_by_id` never finds the record at index 4096 of the shipped files. Neither function finds
+the last record; the shipped files end with a dummy one (id 99999999, `"EndOfFile!"`).
 
 **The receiver is invisible in the decomp.** Every call is `__thiscall`, so `g_textdb` travels in ECX and
 Ghidra renders the call expression with no argument at all: a search of the decomp for
@@ -138,8 +150,9 @@ its translation unit: the unit's guard pair at `0x0057d6e0` and then this one at
   `hud_language_select`.
 * The lookup binary-searches the record array, so the array must be sorted; the sort is done by the shipped
   file, not by any code here.
-* Neither lookup tests `buffer`, and they read `count` first, so a lookup against a never-loaded database
-  reads a `count` nothing has written: the constructor zeroes only `buffer`.
+* Neither lookup tests `buffer`; they read `count` first. Before the load `count` of `g_textdb` is 0 although
+  the constructor writes only `buffer`: the object lies in the zero-filled part of `.data`. With `count` 0 every
+  id is a miss.
 
 ## 8. PC vs PS2
 
@@ -150,6 +163,9 @@ name `G_TextDatabase` comes from; the PC decomp could not have supplied it.
 | PS2 VA | PS2 method | Why there is no PC function |
 |---|---|---|
 | `0x002e7cf0` | `Transpose__14G_TextDatabaseFUiUiUi` | console-only: its **only** caller is `PSXLoadProductIdFromDTA__15G_LoadSaveClass`, gated on `PSXIEUVER`, the PlayStation memory-card / product-id path. `Transpose(600, 0x29e, 1000)` remaps every record whose id falls in `[600, 670)` to `id + 1000`. The PS2 has **36 `PSX*` methods and the PC has zero**, so this is a console-only subsystem over a closed set, not a failed search |
+
+In both PS2 searches an id equal to the record of the first step goes to the upper part and is found; only the
+PC's `textdb_get_string_by_id` misses it (§5).
 
 The PS2 verb `GetTextOrNULL` names exactly what distinguishes `textdb_get_string_by_id_or_null` from its
 sibling: a miss returns `0` instead of the shared single-space literal.

@@ -1,6 +1,6 @@
 # `C_bridge` — the city's two drawbridges
 
-**Created** 2026-08-06 14:15 +0200 · **Modified** 2026-12-25 19:42 +0100
+**Created** 2026-08-06 14:15 +0200 · **Modified** 2026-12-31 11:20 +0100
 
 The city's two lifting road bridges: the **West Marshall Bridge** (Central Island - Little Italy) and the **East
 Marshall Bridge** (Central Island - Downtown). Each is one `C_bridge` entity that drives both leaves of its deck: the
@@ -30,14 +30,8 @@ Only the class's own band; `+0x00..+0x70` is the `C_actor` base. The class also 
 
 ```c
 typedef struct C_bridge {                     // : C_actor; base +0x00..+0x70
-    /* +0x70 */ uint8_t  panels_a_alloc;      // [H] allocator byte of the first leaf's panels
-    /* +0x74 */ S_BridgeCol *panels_a_begin;  // [H] first panel of the first leaf
-    /* +0x78 */ S_BridgeCol *panels_a_end;    // [H] one past its last panel
-    /* +0x7c */ S_BridgeCol *panels_a_cap;    // [H] end of its storage
-    /* +0x80 */ uint8_t  panels_b_alloc;      // [H] allocator byte of the second leaf's panels
-    /* +0x84 */ S_BridgeCol *panels_b_begin;  // [H] first panel of the second leaf
-    /* +0x88 */ S_BridgeCol *panels_b_end;    // [H] one past its last panel
-    /* +0x8c */ S_BridgeCol *panels_b_cap;    // [H] end of its storage
+    /* +0x70 */ std::vector<S_BridgeCol> panels_a; // [H] the panels of the first leaf (§1a)
+    /* +0x80 */ std::vector<S_BridgeCol> panels_b; // [H] the panels of the second leaf (§1a)
     /* +0x90 */ I3D_frame *second_leaf;       // [H] the deck's other leaf
     /* +0x94 */ I3D_sound *machinery_sound;   // [H] the emitter for the deck's motion sounds
     /* +0x98 */ I3D_sound *siren_sound;       // [H] the emitter for the siren
@@ -48,14 +42,14 @@ typedef struct C_bridge {                     // : C_actor; base +0x00..+0x70
     /* +0x138 */ int32_t cycle_marker;        // [H] 1 during a raise cycle, 7 outside; its address goes into a pursuit path
     /* +0x13c */ uint8_t frozen;              // [H] holds or ends the cycle (§2a)
     /* +0x140 */ int32_t bridge_index;        // [H] 0 or 1, the slot in the shared bank
-    /* +0x144 */ int32_t state;               // [H] the six-state cycle (§2a)
+    /* +0x144 */ E_bridge_state state;        // [H] the six-state cycle (§2a)
     /* +0x148 */ float   angle;               // [H] current deck angle, radians
     /* +0x14c */ float   angle_applied;       // [H] last angle written to the frames
     /* +0x150 */ int32_t phase_timer_ms;      // [H] counts down within the current state
     /* +0x154 */ int32_t blink_timer_ms;      // [H] counts down to the next light toggle
     /* +0x158 */ uint8_t blink_on;            // [H] which light group shows
     /* +0x15c */ uint32_t hold_ms;            // [H] bridge_ai returns while non-zero; no non-zero writer (.text scan)
-    /* +0x160 */ int32_t idle_period_ms;      // [H] the wait after a cycle before state 0 may trigger
+    /* +0x160 */ int32_t idle_period_ms;      // [H] counted down after a cycle, never tested (§2a)
     /* +0x164 */ int32_t warn_ms;             // [H] duration of the warning state
     /* +0x168 */ int32_t raise_ms;            // [H] duration of the raise ramp
     /* +0x16c */ int32_t up_dwell_ms;         // [H] minimum time held up
@@ -84,11 +78,14 @@ displacements in `.text`), so the shipped values are the ctor's.
 ### 1a. `S_BridgeCol` — one deck collision panel, `0x84` bytes
 
 Two vectors, one per leaf, filled by `bridge_game_init` from `collision_find_hits_for_frame` and re-transformed by
-`bridge_update` every tick. That is how the road surface keeps colliding correctly while it tilts.
+`bridge_update` every tick. That is how the road surface keeps colliding correctly while it tilts. Only the two kinds of
+primitive with a matrix move, `VOLUME_KIND_ORIENTED_BOX` and `VOLUME_KIND_RECTANGLE`; for the other three `bridge_game_init`
+leaves the two matrices of the row without a value and `bridge_update` skips the row. `aligned_min` / `aligned_max` of an
+oriented box keep the values of the flat deck.
 
 ```c
 typedef struct S_BridgeCol {                  // 0x84 bytes, the vector's stride
-    /* +0x00 */ void    *record;              // [H] the static collision record of this panel
+    /* +0x00 */ U_volume_primitive *record;   // [H] the static collision primitive of this panel (`structs/collision_records.md` §1l)
     /* +0x04 */ S_matrix local_matrix;        // [H] the record relative to its leaf
     /* +0x44 */ S_matrix local_inverse;       // [H] the inverse of that matrix
 } S_BridgeCol;
@@ -132,32 +129,26 @@ matrix arguments are read from its disassembly at `0x00460294..0x004602d3`.
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x70 | panels_a_alloc | H | `bridge_ctor` | - | the allocator byte |
-| +0x74 | panels_a_begin | H | `bridge_ctor`, `bridge_dtor` | `bridge_dtor`, `bridge_game_init`, `bridge_update` | stride `0x84` |
-| +0x78 | panels_a_end | H | `bridge_ctor`, `bridge_dtor` | `bridge_game_init`, `bridge_update` | - |
-| +0x7c | panels_a_cap | H | `bridge_ctor`, `bridge_dtor` | - | `bridge_col_vector_insert_n` reaches it through `+0x70` |
-| +0x80 | panels_b_alloc | H | `bridge_ctor` | - | the allocator byte |
-| +0x84 | panels_b_begin | H | `bridge_ctor`, `bridge_dtor` | `bridge_dtor`, `bridge_game_init`, `bridge_update` | stride `0x84` |
-| +0x88 | panels_b_end | H | `bridge_ctor`, `bridge_dtor` | `bridge_game_init`, `bridge_update` | - |
-| +0x8c | panels_b_cap | H | `bridge_ctor`, `bridge_dtor` | - | as `panels_a_cap` |
+| +0x70 | panels_a | H | `bridge_ctor`, `bridge_dtor`, `bridge_game_init` | `bridge_dtor`, `bridge_game_init`, `bridge_update` | stride `0x84`; begin `+0x74`, end `+0x78`, cap `+0x7c`; `bridge_game_init` empties it and appends through `bridge_col_vector_insert_n` |
+| +0x80 | panels_b | H | `bridge_ctor`, `bridge_dtor`, `bridge_game_init` | `bridge_dtor`, `bridge_game_init`, `bridge_update` | the same with begin `+0x84`, end `+0x88`, cap `+0x8c` |
 | +0x90 | second_leaf | H | `bridge_ctor`, `bridge_init` | `bridge_ai`, `bridge_game_init`, `bridge_update` | `bridge_init` finds it by name |
 | +0x94 | machinery_sound | H | `bridge_ctor`, `bridge_game_done`, `bridge_game_init` | `bridge_ai`, `bridge_game_done`, `bridge_game_init` | placed at the midpoint of the two leaves; range 20..50 |
 | +0x98 | siren_sound | H | `bridge_game_done`, `bridge_game_init` | `bridge_ai`, `bridge_game_done`, `bridge_game_init` | placed at the same midpoint |
 | +0x9c | lights | H | `bridge_game_init` | `bridge_update` | §1 |
-| +0xb4 | dyn_coll | H | `bridge_game_init` | `bridge_ai`, `bridge_game_done`, `bridge_game_init`, `bridge_shut_down` | `operator_new(0x48)`, type `0x40`, flags `0x200000`, owner this, over the frame `watercity_nadparnik1` or `2`; inserted while the bridge cycles (§2a) |
+| +0xb4 | dyn_coll | H | `bridge_game_init` | `bridge_ai`, `bridge_game_done`, `bridge_game_init`, `bridge_shut_down` | `operator_new(0x48)`, type `DYN_COLL_BOX`, mask `0x200000`, owner this, over the frame `watercity_nadparnik1` or `2`; inserted while the bridge cycles (§2a) |
 | +0xb8 | dyn_coll_world | H | `bridge_game_init` | `bridge_game_init` | `dyn_coll+0x3c` points at it; `bridge_game_init` copies that frame's world matrix into it, 16 dwords by `rep movsd` |
 | +0xf8 | dyn_coll_inverse | H | `bridge_game_init` | `bridge_game_init` | `dyn_coll+0x40` points at it; `S_matrix::Inverse` |
 | +0x138 | cycle_marker | H | `bridge_ai`, `bridge_ctor`, `bridge_game_init` | `pursuit_event_recompile_path` (takes its address) | 7 from the ctor, `bridge_game_init` and the end of a cycle, 1 at its start; stored in the ctor, `bridge_game_init` and twice in `bridge_ai`; `pursuit_event_recompile_path` stores `&cycle_marker` into the path node of the bridge's crossing (the other crossings get `&C_game.signal_phase_a`), and no `Game.exe` instruction loads it directly |
 | +0x13c | frozen | H | `bridge_ctor`, `bridge_game_init`, `bridge_shut_down` | `bridge_ai` | §2a |
 | +0x140 | bridge_index | H | `bridge_init` | `bridge_ai`, `bridge_game_done`, `bridge_game_init`, `bridge_init`, `bridge_set_steamboat_figures`, `bridge_update` | 0 or 1, indexes the bank (§4) |
-| +0x144 | state | H | `bridge_ai`, `bridge_game_init` | `bridge_ai`, `bridge_save_game_save`, `bridge_update`, `human_find_blocking_drawbridge` | §2a; also read by `human_find_blocking_drawbridge` |
+| +0x144 | state | H | `bridge_ai`, `bridge_game_init` | `bridge_ai`, `bridge_save_game_save`, `bridge_update`, `human_find_blocking_drawbridge` | `E_bridge_state` (§2a) |
 | +0x148 | angle | H | `bridge_ai`, `bridge_game_init` | `bridge_ai`, `bridge_game_init` | radians |
 | +0x14c | angle_applied | H | `bridge_ai`, `bridge_game_init` | `bridge_ai` | -1.0 from `bridge_game_init`, so the first tick writes the frames |
 | +0x150 | phase_timer_ms | H | `bridge_ai`, `bridge_game_init`, `bridge_init` | `bridge_ai`, `bridge_save_game_save` | `bridge_game_init` sets it to `idle_period_ms` |
 | +0x154 | blink_timer_ms | H | `bridge_ai`, `bridge_game_init`, `bridge_init`, `bridge_update` | `bridge_update` | 1 from `bridge_game_init`, 600 entering state 1; re-armed by `bridge_update` until state 0, which turns the lights off |
 | +0x158 | blink_on | H | `bridge_game_init`, `bridge_update` | `bridge_update` | toggled by `bridge_update` |
 | +0x15c | hold_ms | H | `bridge_ai`, `bridge_game_init` | `bridge_ai`, `bridge_update` | `bridge_ai` returns while it is non-zero and `bridge_update` holds both boats on it; **no non-zero writer** (.text scan): `bridge_game_init` stores 0, `bridge_ai` only decrements, so both arms never run as shipped; the in-game half is Open item 1 |
-| +0x160 | idle_period_ms | H | `bridge_ctor`, `bridge_game_init` | `bridge_ai`, `bridge_game_init` | ctor 120000; `bridge_game_init` clamps a zero to 1 |
+| +0x160 | idle_period_ms | H | `bridge_ctor`, `bridge_game_init` | `bridge_ai`, `bridge_game_init` | ctor 120000; `bridge_game_init` clamps a zero to 1. `bridge_ai` counts it down in state 0 and tests only the request (`0x00460051`): a boat that asks right after a cycle starts the next one |
 | +0x164 | warn_ms | H | `bridge_ctor` | `bridge_ai` | ctor 4000; not clamped |
 | +0x168 | raise_ms | H | `bridge_ctor`, `bridge_game_init` | `bridge_ai`, `bridge_game_init` | ctor 30000; clamped |
 | +0x16c | up_dwell_ms | H | `bridge_ctor`, `bridge_game_init` | `bridge_ai`, `bridge_game_init` | ctor 10000; clamped |
@@ -173,9 +164,9 @@ matrix arguments are read from its disassembly at `0x00460294..0x004602d3`.
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x0 | record | H | `bridge_game_init` | `bridge_update` | from `collision_find_hits_for_frame`; its type byte picks the matrix offsets |
-| +0x4 | local_matrix | H | `bridge_game_init` | `bridge_update` | times the leaf's world matrix gives the record's world matrix: `record+0x38` for type `0x80`, `+0x20` for type `0x83` |
-| +0x44 | local_inverse | H | `bridge_game_init` | `bridge_update` | the leaf's inverse times it gives the record's inverse: `record+0x78` for type `0x80`, `+0x60` for type `0x83` |
+| +0x0 | record | H | `bridge_game_init` | `bridge_update`, `bridge_col_vector_insert_n`, `bridge_col_vector_copy` | from `collision_find_hits_for_frame`; its kind picks the member of the union; `bridge_game_init` sets the flag `0x10000` in it |
+| +0x4 | local_matrix | H | `bridge_game_init` | `bridge_update` | times the leaf's world matrix gives the record's world matrix: `world` of `VOLUME_KIND_ORIENTED_BOX` and `VOLUME_KIND_RECTANGLE` |
+| +0x44 | local_inverse | H | `bridge_game_init` | `bridge_update` | the leaf's inverse times it gives the record's inverse: `inv_world` of the same two kinds |
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
@@ -193,12 +184,14 @@ matrix arguments are read from its disassembly at `0x00460294..0x004602d3`.
 
 | Value | Meaning | Evidence |
 |---|---|---|
-| 0 | idle: on `g_bridge_raise_request_mask[idx]` non-zero and not `frozen`, arm `warn_ms`, blink 600 ms, play `sound_id_siren` on the siren emitter, `cycle_marker` 1, go to 1 | `bridge_ai` default arm |
-| 1 | warn: once the timer is below 0, with no car on the deck (`traffic_car_get_bridge_car_count` < 1) and not `frozen`, play `sound_id_clear`, go to 2; otherwise re-check in 1000 ms | `bridge_ai` case 1 |
-| 2 | wait: once the machinery emitter reports idle, or `frozen`, arm `raise_ms`, play `sound_id_raise`, `collision_dyn_insert(dyn_coll)`, go to 3 | case 2 |
-| 3 | raising: ramps `angle` 0 → `angle_max`; on expiry or `frozen`, arm `up_dwell_ms`, play `sound_id_raised`, go to 4 | case 3 |
-| 4 | up: publishes `g_bridge_is_up[idx]` = 1; on expiry or `frozen`, stays while `g_bridge_raise_request_mask[idx]` is non-zero, otherwise arm `lower_ms`, play `sound_id_lower`, go to 5 | case 4 |
-| 5 | lowering: ramps `angle` → 0; on expiry or `frozen`, arm `idle_period_ms`, play `sound_id_lowered`, silence the siren, `cycle_marker` 7, `collision_dyn_erase(dyn_coll)`, go to 0 | case 5 |
+| 0 `BRIDGE_STATE_IDLE` | idle: on `g_bridge_raise_request_mask[idx]` non-zero and not `frozen`, arm `warn_ms`, blink 600 ms, play `sound_id_siren` on the siren emitter, `cycle_marker` 1, go to 1 | `bridge_ai` default arm |
+| 1 `BRIDGE_STATE_WARNING` | warn: once the timer is below 0, with no car on the deck (`traffic_car_get_bridge_car_count` < 1) and not `frozen`, play `sound_id_clear`, go to 2; otherwise re-check in 1000 ms | `bridge_ai` case 1 |
+| 2 `BRIDGE_STATE_WAIT_SOUND` | wait: once the machinery emitter reports idle, or `frozen`, arm `raise_ms`, play `sound_id_raise`, `collision_dyn_insert(dyn_coll)`, go to 3 | case 2 |
+| 3 `BRIDGE_STATE_RAISING` | raising: ramps `angle` 0 → `angle_max`; on expiry or `frozen`, arm `up_dwell_ms`, play `sound_id_raised`, go to 4 | case 3 |
+| 4 `BRIDGE_STATE_UP` | up: publishes `g_bridge_is_up[idx]` = 1; on expiry or `frozen`, stays while `g_bridge_raise_request_mask[idx]` is non-zero, otherwise arm `lower_ms`, play `sound_id_lower`, go to 5 | case 4 |
+| 5 `BRIDGE_STATE_LOWERING` | lowering: ramps `angle` → 0; on expiry or `frozen`, arm `idle_period_ms`, play `sound_id_lowered`, silence the siren, `cycle_marker` 7, `collision_dyn_erase(dyn_coll)`, go to 0 | case 5 |
+
+The values are the enum `E_bridge_state`, four bytes, with `BRIDGE_STATE_COUNT` = 6; the names are this project's.
 
 **`frozen` does not end every state.** States 2..5 take their exit branch at once, and states 0 and 1 refuse to advance: a
 frozen state 0 stops counting and ignores requests, and a frozen state 1 re-arms 1000 ms for ever. So a frozen bridge runs
@@ -212,8 +205,8 @@ this one caller and is a `C_traffic_car` static.
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x00 | dir | H | `bridge_game_init` | `bridge_game_init` | - |
-| +0x00 | open_ctx | H | `entity_action_tick` | `entity_action_tick` | - |
+| +0x00 | dir | H | `bridge_game_init`, `dog_spawn_severed_head` | `bridge_game_init`, `dog_spawn_severed_head` | - |
+| +0x00 | open_ctx | H | `entity_action_tick`, `dog_spawn_severed_head` | `entity_action_tick`, `bridge_game_init` | - |
 
 ## 3. Method family
 
@@ -250,9 +243,9 @@ None: every function does more than one load or store.
 | 0x00462330 | `stub_rettrue_args4_00462330` | `SaveGameLoad__8C_bridgeFPPv` | 0x00129be0 | base-stub | slot 24; the same stub |
 | 0x00462340 | `bridge_load_data` | `LoadData__8C_bridgeFP7C_chunk` | 0x00129a90 | CONFIRMED | slot 20; loads `tables\parnik.def`, not bridge data (§5) |
 | 0x00462420 | `stub_ret0_args0_00462420` | `SaveGameGetSize__8C_bridgeFv` | 0x00129bb0 | base-stub | slot 22; a shared stub |
-| 0x00462430 | `bridge_save_game_save` | `SaveGameSave__8C_bridgeFPPv` | 0x00129bc0 | CONFIRMED | slot 23; stores `state` and `phase_timer_ms` |
-| 0x00462450 | `bridge_shut_down` | `ShutDown__8C_bridgeFb` | 0x00129bf0 | CONFIRMED | not a slot; stores `frozen` and erases the collision record; one callsite, `program_process_command` |
-| 0x00462480 | `bridge_collision` | `Collision__8C_bridgeFP7C_actorRC8S_vectorRC8S_vectorRC8S_vectorfP9I3D_frame` | 0x00129c20 | CONFIRMED | slot 30; for a kind-2 actor clears its `+0x644` and calls its slot 31 (`Hit`) with hit type 6 |
+| 0x00462430 | `bridge_save_game_save` | `SaveGameSave__8C_bridgeFPPv` | 0x00129bc0 | CONFIRMED | slot 23; stores `state` and `phase_timer_ms`; never reached, because the size slot 22 returns 0 and `loadsave_savegame_save` skips such an actor |
+| 0x00462450 | `bridge_shut_down` | `ShutDown__8C_bridgeFb` | 0x00129bf0 | CONFIRMED | not a slot; stores `frozen` and, for either value, erases the collision record; one callsite, `program_process_command` |
+| 0x00462480 | `bridge_collision` | `Collision__8C_bridgeFP7C_actorRC8S_vectorRC8S_vectorRC8S_vectorfP9I3D_frame` | 0x00129c20 | CONFIRMED | slot 30; kills the player on foot who touches `dyn_coll`: `cur_health` 0, then his slot 31 (`hit`) with `HIT_FALL`; every other actor is ignored |
 | 0x004624e0 | `bridge_set_steamboat_figures` | - | - | STRUCTURAL | the PARNIK cheat's figures (§5a); PC-only, the PS2 has no cheat system |
 | 0x00462730 | `bridge_col_vector_insert_n` | - | - | STRUCTURAL | `_Insert_n` of the `S_BridgeCol` vector (§6c); 2 callsites, both in `bridge_game_init` |
 | 0x00462a60 | `bridge_col_vector_copy` | - | - | STRUCTURAL | `std::copy` of the same (§6c); 2 callsites, both in `bridge_game_init` |
@@ -302,7 +295,7 @@ three ints because that is the room up to `g_bridge_passage_claim`.
 | `+0x14` | `g_steamboat_slot_speed_scale` | float, 5.0 at full speed; a held boat loses the elapsed time from it each tick, down to 0 |
 | `+0x18` | `g_steamboat_slot_figure_a` | `Tommy.i3d` / `Leonardo`, §5a |
 | `+0x1c` | `g_steamboat_slot_figure_b` | `czena06.i3d` / `Kate`, §5a |
-| `+0x20` | `g_steamboat_slot_sound` | the boat's sound object: `bridge_game_init` creates it (`sound_table_construct_sound(..., 0x146)`, range 20..50); `bridge_update` drives it |
+| `+0x20` | `g_steamboat_slot_sound` | the boat's sound object: `bridge_game_init` makes the silent sound frame (positional, range 20..50, `0x00462144`); `bridge_update` gives it sound `0x146` (`sound_table_construct_sound`, `0x00460ba6`) and plays it once each time the boat is the first to ask for a bridge; `bridge_game_done` does not release it |
 
 The two boats keep to their own routes: slot 0 starts on route 0 and slot 1 on route 2, and when a boat passes segment 5 it
 draws a new route with `rand_range`, adding 2 for slot 1.
@@ -324,9 +317,18 @@ the boat holds, then, per route:
 | 2 | index 1 (East Marshall) | 4.4 .. 5.2 | `[1]` 4.2 .. 5.4 | 0.5 .. 1.5 |
 | 3 | index 1 (East Marshall) | 0.3 .. 1.3 | `[1]` 0.3 .. 2.0 | 4.0 .. 5.5 |
 
-A claim is taken only when it is free; a boat inside the first part of a window whose claim another boat holds, or whose
-drawbridge has not published `g_bridge_is_up` yet near the crossing (0.92 .. 1.0, 4.79 .. 5.0, 4.85 .. 5.0, 0.75 .. 1.0 for
-routes 0..3), is held back. So `g_bridge_passage_claim[i]` keeps the channel under drawbridge `i` to one boat, and
+A claim is taken only when it is free. A boat is held back (its speed falls by 1 per second, down to 0) in these parts of its
+route, all of them open intervals:
+
+| Route | Drawbridge not up (`g_bridge_is_up` 0) | `g_bridge_passage_claim` taken | Terranova claim taken |
+|---|---|---|---|
+| 0 | 0.92 .. 1.0 | 0.6 .. 1.2 | 4.0 .. 4.5 |
+| 1 | 4.79 .. 5.0 | 4.0 .. 5.0 | - |
+| 2 | 4.85 .. 5.0 | 4.2 .. 5.2 | 0.5 .. 1.0 |
+| 3 | 0.75 .. 1.0 | 0.3 .. 1.2 | 4.0 .. 5.0 |
+
+Each hold window is shorter than its claim window, so a boat that is far enough inside does not stop. Boat 0 sails only
+routes 0 and 1 and boat 1 only 2 and 3, so the other boat never holds `g_bridge_passage_claim[i]`. The rule is that `g_bridge_passage_claim[i]` keeps the channel under drawbridge `i` to one boat, and
 `g_steamboat_shared_section_claim[0]` does the same for a third channel shared by routes 0, 2 and 3. Mapped through the node
 positions of `tables\parnik.def`, that third window lies north of both drawbridges (x about -1200, z about 450 .. 1000), which
 is the channel under **Terranova Bridge** (user identification). Route 1 passes the same channel between its nodes 1 and 2 and
@@ -340,8 +342,9 @@ takes no claim.
 
 ## 5. The steamboat rides in this class's translation unit
 
-`bridge_load_data` does not load bridge data. It loads **`tables\parnik.def`**, a `4 routes x 7 nodes x 0x18 bytes` table at
-`0x00655810`, each node a position vec3 followed by a direction vec3, defaulting to `{(0,0,0), (1,0,0)}` when the file is
+`bridge_load_data` does not load bridge data. It loads **`tables\parnik.def`**: two dwords that are read and not used
+(4 and 7 in the shipped file of 680 bytes), then a `4 routes x 7 nodes x 0x18 bytes` table at `0x00655810`, each node a
+position vec3 followed by a direction vec3, defaulting to `{(0,0,0), (1,0,0)}` when the file is
 absent. `bridge_game_init` on the index-1 bridge opens the same file and derives `g_steamboat_segment_time` from it.
 
 The node element type is `G_ParnikUzel` (*parnik uzel* = steamboat node), a record type declared in the same source file as
@@ -367,10 +370,11 @@ call bridge_set_steamboat_figures
 A kind gate is the caller stating the receiver class outright, stronger evidence than an ECX fingerprint. The body agrees: it
 opens with `if (bridge_index != 0)`, so only the index-1 bridge acts.
 
-**What it does.** For each of the 2 records in the bank, with `enable != 0` it loads `Tommy.i3d` textured **`Leonardo`** into
-`record+0x18` and `czena06.i3d` textured **`Kate`** into `record+0x1c`, parents both to the steamboat frame at `record+0x10`, and
+**What it does.** For each of the 2 records in the bank, with `enable != 0` it loads `Tommy.i3d`, named **`Leonardo`**, into
+`record+0x18` and `czena06.i3d`, named **`Kate`**, into `record+0x1c`, parents both to the steamboat frame at `record+0x10`, and
 places them at local `(0, 4.7, 37.0)` and `(0, 4.7, 37.4)`: the bow, one just behind the other. With `enable == 0` it releases
-both and zeroes the slots. The retextured Leonardo (DiCaprio) and Kate (Winslet) in the bow pose parody the Titanic "I'm flying"
+both and zeroes the slots. The code sets the names of the two frames (`set_name`) and calls nothing that changes a texture; what
+gives the figures their textures is not located. The retextured Leonardo (DiCaprio) and Kate (Winslet) in the bow pose parody the Titanic "I'm flying"
 scene; user-confirmed in game.
 
 ## 6. PC vs PS2
@@ -452,3 +456,4 @@ emptied-replication reading does not apply here.
 | Item | State |
 |---|---|
 | 1. in game: `hold_ms`, `reverse_direction` | no non-zero writer in `.text`, so their dependent arms never run as shipped; not tested in game |
+| 2. the textures of the cheat's two figures (§5a) | whether the engine takes a texture by the frame's name was not checked |

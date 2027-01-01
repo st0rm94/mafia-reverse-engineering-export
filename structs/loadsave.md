@@ -1,6 +1,6 @@
 # `G_LoadSaveClass` and the `g_loadsave` translation unit
 
-**Created** 2026-08-23 16:22 +0200 · **Modified** 2026-12-25 17:48 +0100
+**Created** 2026-08-23 16:22 +0200 · **Modified** 2026-12-29 22:23 +0100
 
 The profile, savegame, replay, objective, Free Ride, settings and credits singleton, with the encrypted stream class and the car
 permission record of the same unit. `G_CarDatabase`, the unit's second singleton, has its own document, `structs/car_database.md`, and the
@@ -330,9 +330,9 @@ Cells come from a census of `loadsave_*` and `garage_*` over the singleton's rec
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x0 | sigil | H | `loadsave_profile_save`, `loadsave_profile_create` | `loadsave_profile_load` | - |
+| +0x0 | sigil | H | `loadsave_profile_save`, `loadsave_profile_create`, `profile_head_uninit_copy_range`, `profile_head_uninit_fill_n` | `loadsave_profile_load`, `profile_head_uninit_copy_range`, `profile_head_uninit_fill_n` | - |
 | +0x4 | version | H | `loadsave_profile_save` | `loadsave_profile_load` | - |
-| +0x8 | number | H | `loadsave_profile_enum_files`, `loadsave_profile_load`, `loadsave_profile_select`, `loadsave_profile_create` | `loadsave_profile_load`, `loadsave_profile_save`, `loadsave_replay_load`, `loadsave_replay_save`, `loadsave_savegame_load`, `loadsave_savegame_load_header`, `loadsave_savegame_save` | the file names |
+| +0x8 | number | H | `loadsave_profile_enum_files`, `loadsave_profile_load`, `loadsave_profile_select`, `loadsave_profile_create` | `loadsave_profile_load`, `loadsave_profile_save`, `loadsave_replay_load`, `loadsave_replay_save`, `loadsave_savegame_load`, `loadsave_savegame_load_header`, `loadsave_savegame_save`, `racing_load_champs_profile`, `racing_save_champs_profile` | the file names |
 | +0xc | unread_0c | U | `loadsave_profile_save` | - | `loadsave_profile_create` writes a zeroed head; the load reads back `+0x44`, `+0x48` and `+0x50` only |
 | +0x10 | name | H | `loadsave_profile_create`, `loadsave_profile_select` | `loadsave_profile_create` | `net_session_settings_init_defaults` copies it |
 | +0x44 | freeride_mode | H | `loadsave_profile_save` | `loadsave_profile_load` | - |
@@ -369,7 +369,7 @@ Cells come from a census of `loadsave_*` and `garage_*` over the singleton's rec
 | +0x4 | key1 | H | `stream_ctor`, `stream_decrypt_dwords`, `stream_encrypt_dwords`, `stream_open_read`, `stream_open_write` | `stream_decrypt_dwords`, `stream_encrypt_dwords` | - |
 | +0x8 | key2 | H | `stream_ctor`, `stream_decrypt_dwords`, `stream_encrypt_dwords`, `stream_open_read`, `stream_open_write` | `stream_decrypt_dwords`, `stream_encrypt_dwords` | - |
 | +0xc | magic | H | `stream_set_params` | `stream_open_write` | - |
-| +0x10 | file_header | H | `stream_open_write` | `stream_open_write` | `stream_open_write` zeroes and writes it |
+| +0x10 | file_header | H | `stream_open_read`, `stream_open_write` | `stream_open_write` | `stream_open_read` fills it from the file and compares nothing with it; `stream_open_write` zeroes it and writes it to the file |
 | +0x28 | file | H | `stream_close`, `stream_ctor`, `stream_open_read`, `stream_open_write` | `stream_close`, `stream_end_block`, `stream_read_record`, `stream_read_block`, `stream_write_record` | - |
 | +0x2c | unread_2c | U | `stream_ctor` | - | - |
 | +0x2d | error_flag | M | `stream_ctor` | `stream_close` | no non-zero writer, so `stream_close` and its thunk return false (§10k) |
@@ -546,16 +546,16 @@ CRT rows and the helpers the unit hosts; `G_CarDatabase` and `G_GarageClass` row
 
 | PC VA | PC name | PS2 twin | PS2 VA | Status | Role |
 |---|---|---|---|---|---|
-| 0x0055d040 | `stream_dtor` | - | - | - | Jump to `stream_close` |
+| 0x0055d040 | `stream_dtor` | `__dt__8G_StreamFv` | 0x002bb8a0 | STRUCTURAL | The destructor: one jump to `stream_close` |
 | 0x0055d050 | `stream_set_params` | `SetParams__8G_StreamFUibb` | 0x002bb900 | CONFIRMED | Sets the file magic and the encryption flags before opening |
-| 0x0055d070 | `stream_open_read` | `OpenRead__8G_StreamFPc` | 0x002bb920 | CONFIRMED | Opens a stream for reading and consumes its header |
+| 0x0055d070 | `stream_open_read` | `OpenRead__8G_StreamFPc` | 0x002bb920 | CONFIRMED | Opens a stream for reading and reads its header without checking it |
 | 0x0055d0c0 | `stream_open_write` | `OpenWrite__8G_StreamFPc` | 0x002bb9e0 | CONFIRMED | Opens a stream for writing and stamps its header |
 | 0x0055d130 | `stream_close` | `Close__8G_StreamFv` | 0x002bbb20 | CONFIRMED | Closes the stream and reports whether anything went wrong |
 | 0x0055d160 | `stream_begin_block` | `WantWrite__8G_StreamFUi` | 0x002bbba0 | CONFIRMED | Allocates a pending output block and hands the caller its buffer |
 | 0x0055d190 | `stream_end_block` | `Write__8G_StreamFv` | 0x002bbc70 | CONFIRMED | Encrypts and flushes the pending output block |
 | 0x0055d1d0 | `stream_read_block` | `Read__8G_StreamFUi` | 0x002bbcc0 | CONFIRMED | Reads and decrypts a block, returning a freshly allocated buffer |
-| 0x0055d220 | `stream_encrypt_dwords` | `Crypt__8G_StreamFPvUi` | 0x002bbda0 | STRUCTURAL | Encrypts a dword-aligned buffer with the running-key cipher |
-| 0x0055d270 | `stream_decrypt_dwords` | `Decrypt__8G_StreamFPvUi` | 0x002bbdb0 | STRUCTURAL | Decrypts a dword-aligned buffer |
+| 0x0055d220 | `stream_encrypt_dwords` | `Crypt__8G_StreamFPvUi` | 0x002bbda0 | STRUCTURAL | Encrypts the whole dwords of a buffer with the running-key cipher |
+| 0x0055d270 | `stream_decrypt_dwords` | `Decrypt__8G_StreamFPvUi` | 0x002bbdb0 | STRUCTURAL | Decrypts the whole dwords of a buffer |
 | 0x0055d2b0 | `stream_write_record` | `WriteAdr__8G_StreamFPvUi` | 0x002bbdc0 | CONFIRMED | Writes a caller-owned buffer without modifying it |
 | 0x0055d340 | `stream_read_record` | `ReadAdr__8G_StreamFPvUi` | 0x002bc040 | CONFIRMED | Reads into a caller-owned buffer |
 
@@ -681,8 +681,9 @@ loadsave_freeride_apply_script_params()          // only when mode > 2
 ```
 
 `g_traffic_car_elems_coef` is the traffic element-count coefficient, `g_traffic_car_police_coef`
-weights the police spawn entries in `traffic_car_game_init`, and `g_traffic_ratio_police` has no
-reader on the PC (§10j).
+weights the police spawn entries in `traffic_car_game_init`, and `g_traffic_ratio_police` scales the
+slots of the foot police in `pedestrian_manager_game_init`. All four are floats; `game_done_intern` sets
+them to 1.0.
 
 The last line is a real gameplay fact: **in Free Ride you may steal every car you have
 unlocked for racing.**

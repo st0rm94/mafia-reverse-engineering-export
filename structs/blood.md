@@ -1,6 +1,6 @@
 # `C_blood` / `C_blood_manager` — the blood-drop and decal system
 
-**Created** 2026-08-30 15:50 +0200 · **Modified** 2026-12-25 17:48 +0100
+**Created** 2026-08-30 15:50 +0200 · **Modified** 2026-12-29 11:24 +0100
 
 A `C_blood` is an invisible falling drop; its only visible output is the decal it places where it lands. This doc also owns the
 **decal pool** the drops write into (§7), which serves bullet marks, grenade scorches and bloody prints as well.
@@ -211,19 +211,18 @@ game places: blood, bullet marks, grenade scorches and bloody prints.
 
 ### 7b. The placers
 
-`game_create_track_effect` (scalar size) and `game_create_track_effect_with_up` (four vectors)
-take the same eight stack arguments after their vectors; each slot was traced through the
-disassembly. For the scalar form:
+`game_create_track_effect` (a roll angle) and `game_create_track_effect_with_up` (an up vector in its place)
+take the same other arguments; each slot was traced through the disassembly. For the first form:
 
 | # | type | meaning |
 |---|---|---|
 | 1 | `S_vector *` | position |
-| 2 | `S_vector *` | surface normal |
-| 3 | float | rotation angle |
+| 2 | `S_vector *` | direction of projection, into the surface: the callers pass the negated surface normal or straight down |
+| 3 | float | roll about the direction, in radians |
 | 4 | `S_vector *` | size |
-| 5 | float | 0.3 blood, 0.002 shots, 0.2 grenade (§10) |
-| 6 | int | texture index 0..9; refused when out of range or not loaded |
-| 7 | bool | fit the orientation to the surface (`vec3_make_basis_from_direction` + four `vec3_dot_difference` probes) |
+| 5 | float | the largest random change of the size's x and y: 0.3 blood, 0.002 shots, 0.2 grenade |
+| 6 | `E_decal_texture` | texture 0..9 (§7d); refused when out of range or not loaded |
+| 7 | bool | fit to the surface: four line tests across the direction; each hit bends the direction, and a point less than 0.707 from the plane hit is pushed away. Changes arguments 1 and 2 in place |
 | 8 | float | alpha |
 | 9 | bool | register the collision sphere of §7a |
 | 10 | bool | grow in (§7c) instead of appearing at full size |
@@ -247,6 +246,10 @@ is locked instead. Only grow-in decals reach this path, i.e. the texture-7 stain
 effect: §10).
 
 ### 7d. The ten textures and who places them
+
+`E_decal_texture` (names of this project): `DECAL_NONE` -1, `DECAL_BLOOD` 0, `DECAL_GRENADE_STAIN` 1, `DECAL_HIT_CONCRETE` 2,
+`DECAL_HIT_WOOD` 3, `DECAL_HIT_METAL` 4, `DECAL_HIT_GLASS` 5, `DECAL_BLOODY_FOOTPRINT` 6, `DECAL_BLOOD_GROWING` 7,
+`DECAL_DOG_PAW` 8, `DECAL_SCRAPE` 9.
 
 | index | asset | what it is | placed by |
 |---|---|---|---|
@@ -323,5 +326,4 @@ owners.
 | item | state |
 |---|---|
 | bloody footprints (index 6) and dog paw prints (index 8) in game | the producers are traced (§7e); whether they appear in game at effects quality 2 after walking through a blood stain is not checked |
-| placer argument 5 (§7b) | 0.3 for blood, 0.002 for shots, 0.2 for a grenade; its consumer is not traced |
 | the misdirected `SetProjectorLock(3)` of §7c | what the lock changes on screen is not measured |

@@ -1,6 +1,6 @@
 # `C_drop_in_weapon` — the dropped item you can walk up to and pick up (kind `0x25`)
 
-**Created** 2026-08-13 17:18 +0200 · **Modified** 2026-12-25 19:42 +0100
+**Created** 2026-08-13 17:18 +0200 · **Modified** 2026-12-31 13:36 +0100
 
 An item lying in the world that the player can walk up to and take. The class lets the shared
 physics base tumble the object until it comes to rest, and publishes one record in the
@@ -96,9 +96,9 @@ The class has no accessor.
 | 0x00477710 | `stub_rettrue_args4_00477710` | `LoadData__16C_drop_in_weaponFP7C_chunk` | 0x00161930 | base-stub | slot 20; the same PC symbol |
 | 0x00482690 | `stub_retfalse_args24_00482690` | `Collision__16C_drop_in_weaponFP7C_actorRC8S_vectorRC8S_vectorRC8S_vectorfP9I3D_frame` | 0x00161900 | base-stub | slot 30; `return 0` on both builds; 16 vtables |
 | 0x0048a170 | `drop_in_weapon_update` | `Update__16C_drop_in_weaponFUi` | 0x00161440 | CONFIRMED | slot 14; `physical_object_update`, then copies the frame position, Y + 0.4, into the record (§5) |
-| 0x0048a1d0 | `drop_in_weapon_on_act_state_changed` | `ChangeState__16C_drop_in_weaponFv` | 0x001614c0 | CONFIRMED | slot 27; act state 1 hands the item to a heap record or the box placement, 2 unregisters (§5) |
+| 0x0048a1d0 | `drop_in_weapon_on_act_state_changed` | `ChangeState__16C_drop_in_weaponFv` | 0x001614c0 | CONFIRMED | slot 27; act state 1, the body has come to rest, hands the item to a heap record or the box placement; 2, switched off, unregisters (§5) |
 | 0x0048a360 | `drop_in_weapon_game_init` | `GameInit__16C_drop_in_weaponFv` | 0x00161730 | CONFIRMED | slot 25; `physical_object_game_init`, flag word `0x80000`, and for a non-zero `item_id` builds and registers the in-place record |
-| 0x0048a440 | `drop_in_weapon_game_done` | `GameDone__16C_drop_in_weaponFv` | 0x00161820 | CONFIRMED | slot 26; snapshots the frame pose into the `C_actor` base, `physical_object_game_done`, and releases the frame of an item that is still active |
+| 0x0048a440 | `drop_in_weapon_game_done` | `GameDone__16C_drop_in_weaponFv` | 0x00161820 | CONFIRMED | slot 26; stores the frame's position, rotation and parent in the `C_actor` placement, so that the base method leaves the frame where it is, `physical_object_game_done`, and releases the frame of an item that is still active |
 | 0x0048a4f0 | `stub_retfalse_args32_0048a4f0` | `Hit__16C_drop_in_weaponF10E_hit_typeRC8S_vectorRC8S_vectorRC8S_vectorfP7C_actorUiP9I3D_frame` | 0x00161910 | base-stub | slot 31; `return 0` on both builds; 13 vtables share the PC symbol, which sits in this unit |
 | 0x004cde70 | `thunk_physical_object_ai_tick` | `AI__16C_drop_in_weaponFUi` | 0x00161430 | base-stub | slot 13; both builds forward to the `C_PhThing` AI; 2 vtables |
 | 0x004cde90 | `thunk_physical_object_net_apply_remote_state` | `NetDirect__16C_drop_in_weaponFUi` | 0x001614b0 | base-stub | slot 15; the PS2 body is empty, the PC slot forwards to the `C_PhThing` dead reckoning; 3 vtables |
@@ -145,7 +145,7 @@ handed to `using_object_add_object`, and only for a non-zero `item_id`. Field na
 | +0x00 | pos | the frame position, Y + 0.4; `drop_in_weapon_update` repeats the copy every frame | the frame position, Y + 0.4, once |
 | +0x0c | radius_sq | `0.5f` | `0.5f` |
 | +0x10 | transform | 0 (world space) | 0 |
-| +0x14 | flags | 0 | 3: the registry deletes the record and releases the frame |
+| +0x14 | flags | 0 | both `E_using_object_flags`: the registry deletes the record and releases the frame |
 | +0x18 | frame | the item's frame | the item's frame |
 | +0x1c | owner | this `C_drop_in_weapon` | 0: the actor is removed in the same call |
 | +0x20 | frame_filter | 0 (the ctor) | 0 |

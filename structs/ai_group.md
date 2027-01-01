@@ -1,6 +1,6 @@
 # `ai_group` / `ai_groups` — NPC groups and the group registry
 
-**Created** 2026-07-30 16:45 +0200 · **Modified** 2026-12-25 13:56 +0100
+**Created** 2026-07-30 16:45 +0200 · **Modified** 2026-12-27 11:01 +0100
 
 **`ai_group`** is one group of NPCs: it holds a vector of `ai_group_member` records and acts as a small **event bus**, where members cast events into the group, other members receive them, and a per-member `role` decides which direction each
 member may use. **`ai_groups`** is the **registry** that owns every group, hands out ids, ticks them and serialises them into the savegame.
@@ -334,7 +334,7 @@ see it.
 ## 6. The translation unit
 
 `[0x0043b000, 0x00443510)`, guard to guard, 84 starts, all named. The band holds, in VA order: the CRT pair, the four `program_base_thunk_entity_*` thunks of `C_entity`'s `C_program` base (`structs/entity.md`), `ai_group` and `ai_groups` to `0x0043cdf0`, `ai_follow_manager` to
-`0x0043e610`, the `ai_fight_*` methods to `0x00441070`, then the compiler-emitted container helpers of all three. Each helper is listed in the doc of every class whose methods call it: `vec_count_stride_0x14` and `std_vector20_insert` only in `structs/ai_fight_manager.md`, and `stub_retfalse_args4_0043e0a0`, the folded `mustEnter`,
+`0x0043e610`, the `ai_fight_*` methods to `0x00441070`, then the compiler-emitted container helpers of all three. Each helper is listed in the doc of every class whose methods call it: `vec_count_stride_0x14` and `std_vector20_insert` only in `structs/ai_fight_manager.md`, and `ai_follow_manager_must_enter`
 in `structs/ai_follow_manager.md`. No helper of the unit is left uncalled by all three.
 
 Outside the unit: `ai_groups_extend_control_lock` and `ai_group_add_car` sit in the `C_entity` unit (`structs/entity.md` §8), `ai_groups_add_tracked_actor` in the `C_program` unit (`structs/program.md`), and the destructors `ai_groups_dtor`, `ai_group_vector_destroy`, `ai_follow_manager_dtor` and `ai_fight_manager_dtor` in the `ai_manager` unit (`structs/ai_manager.md`).

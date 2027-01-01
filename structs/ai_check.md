@@ -1,6 +1,6 @@
 # `ai_check_builder` / `ai_check_desc` — the 8-direction space test and the descriptor unpackers
 
-**Created** 2026-07-30 13:41 +0200 · **Modified** 2026-11-25 18:19 +0100
+**Created** 2026-07-30 13:41 +0200 · **Modified** 2026-12-27 11:01 +0100
 
 Two small classes that serve the navigation searches, in the translation units immediately below the `ai_wayfind` /
 `ai_path` cluster. **`ai_check_builder`** asks how much open space there is around a point by probing 8 compass directions with
@@ -17,7 +17,7 @@ method for integers and one for scaled floats.
                                       ai_check_builder  (probe 8 directions)
                                              |
                                              v
-                          g_dir8_table_normalized / g_dir8_table   (§6)
+                          g_dir8_unit_xz_006550d8 / g_dir8_square_xz_00655138   (§6)
 ```
 
 | | |
@@ -43,7 +43,7 @@ typedef struct ai_check_builder {    // 4 bytes, no field; the member at ai_mana
 ```
 
 No field. Its object is the empty member at `ai_manager+0x00` (`0x00655218`, `structs/ai_manager.md`): the six outside callsites
-load `mov ecx, 0x655218`, and no method reads `this` except to pass it on to `vec3_rotate_by_angle_in_place`.
+load `mov ecx, 0x655218`, and no method reads `this` except to pass it on to `ai_check_builder_rotate_vect`.
 
 ### 1b. `ai_check_desc`
 
@@ -112,7 +112,7 @@ No row.
 | PC VA | PC name | PS2 twin | PS2 VA | Status | Role |
 |---|---|---|---|---|---|
 | 0x004022c0 | `ai_check_builder_test_space_8dir` | `TestSpace8RExt__16ai_check_builderFR8S_vectorfPf` | 0x00356a80 | CONFIRMED | The 8-direction space test (§4a); called by `ai_space_coverage_compute` |
-| 0x004025c0 | `vec3_rotate_by_angle_in_place` | - | - | - | Rotates a vector in place by an angle in radians; called by the space test and 3× by `entity_action_tick`. It keeps a name that says what it is (§4c) |
+| 0x004025c0 | `ai_check_builder_rotate_vect` | `RotateVect__16ai_check_builderFR8S_vectorf` | 0x00356f80 | CONFIRMED | Rotates a vector in place about Y by an angle in radians (§4c); called by the space test and 3× by `entity_action_tick` |
 | 0x00402620 | `ai_check_builder_get_dir8_index` | `GetOrientation__16ai_check_builderFR8S_vector` | 0x00357000 | CONFIRMED | Quantises a direction to one of the 8 slots (§4b); called by `ai_space_coverage_tick`, `ai_space_coverage_prefer_dir` |
 
 #### `ai_check_desc`
@@ -136,10 +136,10 @@ No row.
 
 `ai_check_builder_test_space_8dir(pos, radius, out_threshold)` returns a bitmask:
 
-1. for each of the **8 unit vectors** in `g_dir8_table_normalized` (45° apart, y = 0):
+1. for each of the **8 unit vectors** in `g_dir8_unit_xz_006550d8` (45° apart, y = 0):
 2. scale it by `radius` and test a line from `pos` along it through `collision_test_line_vertical_thunk`, taking the distance to the
    hit, or `radius` itself when the probe is clear, so "no obstacle" and "obstacle exactly at the radius" give the same value;
-3. rotate the ray by **`0.25`** and probe again; rotate by **`-0.5`** and probe a third time. `vec3_rotate_by_angle_in_place` feeds its
+3. rotate the ray by **`0.25`** and probe again; rotate by **`-0.5`** and probe a third time. `ai_check_builder_rotate_vect` feeds its
    argument to `fsin` / `fcos` (radians), so the three probes lie at the direction, **+0.25 rad** and **-0.25 rad**, a ±14.3° fan;
 4. store `(probe1 + probe2 + probe3) * 0.3334`, the mean of the three, as that direction's clearance in a local array of 8.
 
@@ -155,7 +155,7 @@ if out_threshold != NULL: *out_threshold = threshold
 * Bit *i* means *direction i has above-average clearance*. The consumer is `ai_space_coverage_compute`, which stores the mask at
   `coverage+0x50` and the threshold at `+0x54`; `ai_space_coverage_tick` tests the mask bit by bit.
 
-The loop's cursor starts at `g_dir8_table_normalized[0].z` and reads each entry as `[-2]`, `[-1]`, `[0]`.
+The loop's cursor starts at `g_dir8_unit_xz_006550d8[0].z` and reads each entry as `[-2]`, `[-1]`, `[0]`.
 
 ### 4b. The direction-to-index helper
 
@@ -163,10 +163,11 @@ The loop's cursor starts at `g_dir8_table_normalized[0].z` and reads each entry 
 entry 0, the reference direction `(0, 0, 1)`, and rounds to the nearest 45°. It returns a table index. The decomp does not show the
 rounding: it runs on the x87 stack and only the trailing `__ftol` renders (the formula is in §8).
 
-### 4c. The third method keeps its own name
+### 4c. `ai_check_builder_rotate_vect`
 
-`vec3_rotate_by_angle_in_place` (`0x004025c0`) is `ai_check_builder`'s third method and carries no class prefix: it is a pure vector
-rotation. The class membership is recorded in its docblock and its twin cell.
+`ai_check_builder_rotate_vect(vec, angle)` (`0x004025c0`) turns the vector about the Y axis and writes it back: the new x is `x * cos - z * sin`, the new z
+is `x * sin + z * cos`, y stays, so a positive angle turns +Z towards -X. It is the third method of `ai_check_builder`: all five calls load the check
+builder in ECX, and the body does not read it.
 
 ## 5. The packed descriptor
 
@@ -218,9 +219,9 @@ Each is 8 × `S_vector` = 24 floats, filled at start-up by its own static initia
 
 | Global | VA | Role | Writer(s) | Reader(s) |
 |---|---|---|---|---|
-| `g_dir8_table_normalized` | `0x006550d8` | unit vectors 45° apart, y = 0; diagonals `0x3f3504f3` = 0.70710677 | `dir8_table_normalized_static_init` | `ai_check_builder_get_dir8_index`, `ai_check_builder_test_space_8dir` |
-| `g_dir8_table` | `0x00655138` | the same 8 directions with ±1.0 diagonals, length √2, not normalised | `dir8_table_static_init` | - |
-| `g_dir8_table_normalized_006551a8` | `0x006551a8` | a byte-identical second copy of the normalised table | `dir8_table_normalized_006551a8_static_init` | `ai_space_coverage_get_look_dir` |
+| `g_dir8_unit_xz_006550d8` | `0x006550d8` | unit vectors 45° apart, y = 0; diagonals `0x3f3504f3` = 0.70710677 | `dir8_unit_xz_006550d8_static_init` | `ai_check_builder_get_dir8_index`, `ai_check_builder_test_space_8dir` |
+| `g_dir8_square_xz_00655138` | `0x00655138` | the same 8 directions with ±1.0 diagonals, length √2, not normalised | `dir8_square_xz_00655138_static_init` | - |
+| `g_dir8_unit_xz_006551a8` | `0x006551a8` | a byte-identical second copy of the normalised table | `dir8_unit_xz_006551a8_static_init` | `ai_space_coverage_get_look_dir` |
 
 MSVC emits the table once per translation unit and the linker keeps both copies. Entry order in all three: `(0,0,1)`, `(d,0,d)`, `(1,0,0)`,
 `(d,0,-d)`, `(0,0,-1)`, `(-d,0,-d)`, `(-1,0,0)`, `(-d,0,d)`, starting at +Z and turning clockwise, which is what makes
@@ -229,13 +230,13 @@ MSVC emits the table once per translation unit and the linker keeps both copies.
 **Initialisers.** All three tables live in writable data and are zero on disk, so the initialiser bodies are the only static evidence of their
 contents. The first two are real function starts reached by a `jmp` from the static-init chain, with no dataref, the same shape as
 `vec_up_00655198_static_init`, which fills the `(0,1,0)` up-vector `0x220` bytes further on (`structs/ai_wayfind.md` §4a); the up-vectors are
-not part of any table. `dir8_table_normalized_006551a8_static_init` has no `E8` caller and no dataref, and one `E9` jump from
-`thunk_dir8_table_normalized_006551a8_static_init` (`0x00425590`), whose address sits in the `_initterm` table in `.data` 20 bytes from the entry
-of `dir8_table_normalized_static_init`'s thunk. Its VA inside the `C_game` code region is a linker artifact, not ownership.
+not part of any table. `dir8_unit_xz_006551a8_static_init` has no `E8` caller and no dataref, and one `E9` jump from
+`thunk_dir8_unit_xz_006551a8_static_init` (`0x00425590`), whose address sits in the `_initterm` table in `.data` 20 bytes from the entry
+of `dir8_unit_xz_006550d8_static_init`'s thunk. Its VA inside the `C_game` code region is a linker artifact, not ownership.
 
 ### 6a. The tables are typed
 
-Each table is one `S_vector[8]` symbol. **Nothing reads `g_dir8_table`:** every dword in every section of the image was checked for a value inside
+Each table is one `S_vector[8]` symbol. **Nothing reads `g_dir8_square_xz_00655138`:** every dword in every section of the image was checked for a value inside
 `0x00655138..0x00655197`, and the only ones are the 24 stores of its own initialiser; the same scan finds every reader of the two normalised copies.
 
 ## 7. The rest of the VA range
@@ -257,12 +258,12 @@ Two other exit arms of the same function, `0x0040331d` and `0x0040342e`, have th
 
 ## 8. PC vs PS2
 
-- **Size ratios:** `TestSpace8RExt` 1280 / 768 = 1.67, with the same two `RotateVect` calls on both builds. `RotateVect` 116 / 96 = 1.21. `GetOrientation` 300 / 160 = 1.875:
+- **Size ratios:** `TestSpace8RExt` 1280 / 768 = 1.67, with the same two `RotateVect` calls on both builds. `RotateVect` 116 / 96 = 1.21, with the same matrix, product and copy. `GetOrientation` 300 / 160 = 1.875:
   it computes `(theta + pi/8) / (pi/4)` explicitly, and the PC's x87 block that does the same is dropped from the render (§4b). `UNPACKDATA` 72 / 64 = 1.125.
   `UNPACKRANGES` 212 / 112 = 1.89: MIPS integer-to-float sequences that x86 does in one instruction each.
 - **The line test differs.** The PC space test calls `collision_test_line_vertical_thunk` 3× (a byte scan finds the three `E8` calls), whose twin is
   `TestLineV__11g_collision`; `TestSpace8RExt__16ai_check_builder` calls `TestLineH__11g_collision` at the same three points, with the same argument shape (Open item 1).
-- **Table symbols.** `g_dir8_table_normalized` is PS2 **`Dir8TableN`** (103 refs); `g_dir8_table` is PS2 **`Dir8Table`** (99 refs). The tables are byte-identical
+- **Table symbols.** `g_dir8_unit_xz_006550d8` is PS2 **`Dir8TableN`** (103 refs); `g_dir8_square_xz_00655138` is PS2 **`Dir8Table`** (99 refs). The tables are byte-identical
   in content and order across builds, which is what let the PS2 data symbols name the PC globals. On the PS2, `GetLook__17ai_space_coverage` and
   `TestSpace8RExt__16ai_check_builder` both read the single `Dir8TableN`; on the PC the two readers use the two copies. The PS2 `Dir8Table` references have no PC
   counterpart (§6a).

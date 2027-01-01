@@ -1,6 +1,6 @@
 # `IJoy_base`, `INet_driver` — the `ijoy.dll` and `inet.dll` interfaces
 
-**Created** 2026-12-01 15:23 +0100 · **Modified** 2026-12-22 03:15 +0100
+**Created** 2026-12-01 15:23 +0100 · **Modified** 2026-12-27 20:18 +0100
 
 The two single-factory DLLs of `Game.exe` (`basic/artifacts/dll.md` §3): `_CreateJoyBase@20` fills
 `g_joy_base` with the input base object, and `_CreateINetBase@4` fills `C_net_session+0x10c` with
@@ -124,7 +124,7 @@ typedef struct IJoy_device_vtbl {           // 35 slots, `ijoy.dll` table `0x100
     /* +0x4c */ IJoy_device_vt_slot_19 *slot_19; // [U] 1 stack argument after this (`ret 0x8`)
     /* +0x50 */ IJoy_device_vt_slot_20 *slot_20; // [H] __thiscall (S_joy_block *): copies the state at +0x130
     /* +0x54 */ IJoy_device_vt_slot_21 *slot_21; // [M] __thiscall (S_joy_block *), reads the state at +0x130
-    /* +0x58 */ IJoy_device_vt_slot_22 *slot_22; // [M] __thiscall (int); C_input passes 1 before slot 20
+    /* +0x58 */ IJoy_device_vt_slot_22 *poll; // [H] __thiscall (uint flags); every caller passes 1
     /* +0x5c */ IJoy_device_vt_slot_23 *slot_23; // [U] 0 stack arguments after this (`ret 0x4`)
     /* +0x60 */ IJoy_device_vt_slot_24 *slot_24; // [U] 1 stack argument after this (`ret 0x8`)
     /* +0x64 */ IJoy_device_vt_slot_25 *slot_25; // [U] 0 stack arguments after this (`ret 0x4`)
@@ -282,7 +282,7 @@ typedef struct ILSIInputEffect_vtbl {    // 24 slots, `ijoy.dll` table `0x1000d2
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x00 | vtable | H | the device object `ijoy.dll` builds | `input_init_devices`, `joy_devices_init`, the force-feedback code, `engine_game_loop`, `force_feedback_manager_create_effect`, `force_feedback_manager_game_init`, `gui_menu_execute_modal`, `joy_devices_done`, `race_game_loop`, `race_game_loop_net`, `input_release_all`, `input_capture_binding`, `input_poll_joysticks`, `input_update` | slots `+0x58` (shutdown), `+0x68` (capabilities), `+0x88` (create effect) per `basic/artifacts/dll.md` §3 |
+| +0x00 | vtable | H | the device object `ijoy.dll` builds | `input_init_devices`, `joy_devices_init`, the force-feedback code, `engine_game_loop`, `force_feedback_manager_create_effect`, `force_feedback_manager_game_init`, `gui_menu_execute_modal`, `joy_devices_done`, `race_game_loop`, `race_game_loop_net`, `input_release_all`, `input_capture_binding`, `input_poll_joysticks`, `input_update` | slots `+0x58` (poll), `+0x68` (capabilities), `+0x88` (create effect) per `basic/artifacts/dll.md` §3 |
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
@@ -308,7 +308,7 @@ typedef struct ILSIInputEffect_vtbl {    // 24 slots, `ijoy.dll` table `0x1000d2
 | +0x4c | slot_19 | U | the table at `0x1000d134` | not attributed per slot | PC `ret 0x8` |
 | +0x50 | slot_20 | H | the table at `0x1000d134` | `input_update`, `input_poll_joysticks`, `input_capture_binding` | `this` in ECX, one stack argument (`ret 0x4`): `rep movsd` of `0x11` dwords from device `+0x130` into it |
 | +0x54 | slot_21 | M | the table at `0x1000d134` | `input_update` | `this` in ECX, one stack argument (`ret 0x4`): `input_update` passes the `prev` state |
-| +0x58 | slot_22 | M | the table at `0x1000d134` | `input_update`, `input_poll_joysticks`, `input_capture_binding` | `this` in ECX, one stack argument (`ret 0x4`) |
+| +0x58 | poll | H | the table at `0x1000d134` | `input_update`, `input_poll_joysticks`, `input_capture_binding`, `engine_game_loop`, `race_game_loop`, `race_game_loop_net`, `gui_menu_execute_modal` | `this` in ECX, one stack argument (`ret 0x4`), of which only bit 0 is seen; the DLL body `0x10002c90` polls the DirectInput device and reads its state |
 | +0x5c | slot_23 | U | the table at `0x1000d134` | not attributed per slot | PC `ret 0x4` |
 | +0x60 | slot_24 | U | the table at `0x1000d134` | not attributed per slot | PC `ret 0x8` |
 | +0x64 | slot_25 | U | the table at `0x1000d134` | not attributed per slot | PC `ret 0x4` |

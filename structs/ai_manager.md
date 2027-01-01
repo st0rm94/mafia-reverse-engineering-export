@@ -1,6 +1,6 @@
 # `ai_manager` — the AI root object
 
-**Created** 2026-08-03 16:30 +0200 · **Modified** 2026-12-25 13:56 +0100
+**Created** 2026-08-03 16:30 +0200 · **Modified** 2026-12-31 13:36 +0100
 
 `ai_manager` is **the single object that owns every AI subsystem.** It is not a manager in the behavioural
 sense: it has no tick logic of its own on PC and makes no decisions. It is a container, one file-scope C++
@@ -60,13 +60,13 @@ member's absolute address.
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x0 | check_builder | H | - | `ai_check_builder_get_dir8_index`, `ai_check_builder_test_space_8dir`, `vec3_rotate_by_angle_in_place` | no fields; the address is only loaded as `this` (§4) |
-| +0x4 | clusters | H | `check_seg_clusters_*` | `check_seg_clusters_*`, `ai_wayfind_plan_route_via_corner`, `ai_loc_update`, `ai_path_find_segment_for_node`, `entity_save_action_man`, `entity_load_action_man` | `structs/check_seg.md`; `ai_manager_ctor` does not touch it |
-| +0xc | wayfind | H | `ai_wayfind_*`, `ai_manager_ctor` (the route vector at `+0x58`) | `ai_wayfind_*`, `ai_manager_dtor` | `structs/ai_wayfind.md`; `mov ecx, 0x655224` in `entity_action_tick` 92x, `entity_process_command` 8x, `entity_script_tick` 5x, `dog_replan_path`, `dog_set_destination_and_plan`, `ai_fight_modes_tick`, `ai_loc_update` |
-| +0x90 | board | H | `police_board_*`, `ai_manager_ctor`, `program_process_command` | `police_board_*`, `ai_manager_dtor`, `player_collision`, `player_hit`, `program_process_command` | `structs/police-board.md`; the vector heads at `+0x90` and `+0xa0` |
-| +0xc4 | groups | H | `ai_groups_*`, `ai_manager_ctor` | `ai_groups_*`, `ai_manager_dtor`, `program_process_command` | `structs/ai_group.md`; the vector heads at `+0xcc` and `+0xdc` |
-| +0xec | follow | H | `ai_follow_manager_*`, `ai_manager_ctor` | `ai_follow_manager_*`, `ai_manager_dtor`, `player_do_action_button_in_car` | `structs/ai_follow_manager.md` |
-| +0x100 | fight | H | `ai_fight_manager_*`, `ai_manager_ctor` | `ai_fight_manager_*`, `ai_manager_dtor`, `program_process_command` | `structs/ai_fight_manager.md`; one vector ending at `+0x110` |
+| +0x0 | check_builder | H | - | `ai_check_builder_get_dir8_index`, `ai_check_builder_test_space_8dir`, `ai_check_builder_rotate_vect`, `entity_action_tick` | no fields; the address is only loaded as `this` (§4) |
+| +0x4 | clusters | H | `check_seg_clusters_*` | `check_seg_clusters_*`, `ai_wayfind_plan_route_via_corner`, `ai_loc_update`, `ai_path_find_segment_for_node`, `entity_save_action_man`, `entity_load_action_man`, `game_done`, `game_init` | `structs/check_seg.md`; `ai_manager_ctor` does not touch it |
+| +0xc | wayfind | H | `ai_wayfind_*`, `ai_manager_ctor` (the route vector at `+0x58`), `dog_replan_path`, `dog_set_destination_and_plan` | `ai_wayfind_*`, `ai_manager_dtor`, `dog_replan_path`, `dog_set_destination_and_plan` | `structs/ai_wayfind.md`; `mov ecx, 0x655224` in `entity_action_tick` 92x, `entity_process_command` 8x, `entity_script_tick` 5x, `dog_replan_path`, `dog_set_destination_and_plan`, `ai_fight_modes_tick`, `ai_loc_update` |
+| +0x90 | board | H | `police_board_*`, `ai_manager_ctor`, `program_process_command` | `police_board_*`, `ai_manager_dtor`, `player_collision`, `player_hit`, `program_process_command`, `game_done`, `game_init`, `game_tick` | `structs/police-board.md`; the vector heads at `+0x90` and `+0xa0` |
+| +0xc4 | groups | H | `ai_groups_*`, `ai_manager_ctor` | `ai_groups_*`, `ai_manager_dtor`, `program_process_command`, `game_done`, `game_init`, `game_tick`, `game_invalidate_actor` | `structs/ai_group.md`; the vector heads at `+0xcc` and `+0xdc` |
+| +0xec | follow | H | `ai_follow_manager_*`, `ai_manager_ctor` | `ai_follow_manager_*`, `ai_manager_dtor`, `player_do_action_button_in_car`, `game_done`, `game_init`, `game_tick`, `game_invalidate_actor` | `structs/ai_follow_manager.md` |
+| +0x100 | fight | H | `ai_fight_manager_*`, `ai_manager_ctor` | `ai_fight_manager_*`, `ai_manager_dtor`, `program_process_command`, `game_done`, `game_init`, `game_tick`, `game_invalidate_actor` | `structs/ai_fight_manager.md`; one vector ending at `+0x110` |
 | +0x110 | unread_vector_110 | U | `ai_manager_ctor` | `ai_manager_dtor` | no function outside the ctor and dtor touches `0x00655328..0x00655347` (`.text` scan); Open item 1 |
 | +0x120 | unread_vector_120 | U | `ai_manager_ctor`, `ai_manager_dtor` | `ai_manager_dtor` | the same; freed through `stub_noop_args8_00575c00`, so its elements have no destructor |
 
@@ -117,7 +117,7 @@ None: the class has no behaviour on PC (§5).
 
 The receiver is `0x00655218`. A scan of `.text` for that immediate finds, outside `ai_manager_static_ctor`
 and `ai_manager_static_dtor`, only the `this` of the stateless `ai_check_builder` member at `+0x00`:
-`vec3_rotate_by_angle_in_place` 3x from `entity_action_tick`, `ai_check_builder_test_space_8dir` from
+`ai_check_builder_rotate_vect` 3x from `entity_action_tick`, `ai_check_builder_test_space_8dir` from
 `ai_space_coverage_compute`, and `ai_check_builder_get_dir8_index` from `ai_space_coverage_tick` and
 `ai_space_coverage_prefer_dir`. No method reads it. Every other member is referenced by its own absolute
 address, never through the root.

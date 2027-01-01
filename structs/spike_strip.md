@@ -1,6 +1,6 @@
 # `C_spike_strip` — the police spike strip (entity kind `0x1f`)
 
-**Created** 2026-08-14 09:10 +0200 · **Modified** 2026-12-25 17:48 +0100
+**Created** 2026-08-14 09:10 +0200 · **Modified** 2026-12-31 15:19 +0100
 
 A static, deployable obstacle the police lay across a road. In gameplay a roadblock is a **composite**
 of patrol cars (`police_manager` vec2), spike strips (vec3) and foot cops with Thompsons and shotguns
@@ -47,7 +47,7 @@ four floats are x and z: the test takes the `[0]` and `[2]` components of its tw
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
 | +0x70 | owns_frame | H | `police_manager_apply_state`, `spike_strip_game_init` | `spike_strip_game_done` | `spike_strip_game_init` stores 0, so a scene-placed strip keeps 0. `police_manager_apply_state` builds each pool strip (`operator_new(0x10c)`, `spike_strip_ctor`, Init and GameInit through the vtable), stores `+0x65` = 1 and this byte = 1, then deactivates it. `spike_strip_game_done` unlinks the frame and destroys it through its vtable slot 0 only when the byte is set, so the police-built strips own their frame |
-| +0x74 | coll | H | `spike_strip_activate`, `spike_strip_game_init` | `collision_dyn_erase`, `collision_dyn_insert`, `spike_strip_activate`, `spike_strip_ctor`, `spike_strip_game_init` | type `0x40` at `+0x74`, frame at `+0x78`, flags `0x1000` at `+0x7c`, centre `+0x84`, radius `+0x90`, owner `+0xb8`; passed to `collision_dyn_insert` / `collision_dyn_erase` |
+| +0x74 | coll | H | `spike_strip_activate`, `spike_strip_game_init` | `collision_dyn_erase`, `collision_dyn_insert`, `spike_strip_activate`, `spike_strip_ctor`, `spike_strip_game_init`, `spike_strip_game_done`, `spike_strip_deactivate` | type `0x40` at `+0x74`, frame at `+0x78`, flags `0x1000` at `+0x7c`, centre `+0x84`, radius `+0x90`, owner `+0xb8`; passed to `collision_dyn_insert` / `collision_dyn_erase` |
 | +0xbc | inverse_world | H | `spike_strip_activate`, `spike_strip_game_init` (by address, `S_matrix::Inverse` in place; `spike_strip_game_init` first copies the frame's world matrix in with `rep movsd`) | `spike_strip_activate`, `spike_strip_game_init` | the frame's world matrix inverted; `coll` points at it from `+0xb4` |
 | +0xfc | end_a_x | H | `spike_strip_activate`, `spike_strip_game_init` | `spike_strip_test_segment_crossing` | - |
 | +0x100 | end_a_z | H | `spike_strip_activate` | `spike_strip_test_segment_crossing` | `spike_strip_game_init` leaves it untouched |

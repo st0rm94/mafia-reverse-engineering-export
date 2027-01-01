@@ -1,6 +1,6 @@
 # Cheat-code system — *Mafia: The City of Lost Heaven* (Game.exe, v1.0)
 
-**Created** 2026-06-12 19:40 +0200 · **Modified** 2026-12-25 19:27 +0100
+**Created** 2026-06-12 19:40 +0200 · **Modified** 2026-12-28 17:43 +0100
 
 The typed cheat-code subsystem. Entry point is `game_cheat_check` (VA `0x005e3a90`). All
 offsets/VAs are v1.0 (PE image base `0x00400000`).
@@ -9,29 +9,33 @@ offsets/VAs are v1.0 (PE image base `0x00400000`).
 
 ## 1. How the cheat checker works
 
-`game_cheat_check(this, typed_char)` is called once per frame from `engine_game_loop` (and from
-`race_game_loop`), right after `input_update`, when the second `g_engine` vtable `+0x98` state
-check (`state_recheck`) is true. `this` is the `C_game` singleton — both callers load ECX from
-`*(g_act_mission + 0x24)` — and `typed_char` is the character the engine returns from its
-vtable slot `+0xbc`. The buffer, the flag word and the one-shot gate below are `C_game`
-fields (`structs/game.md` §2).
+`engine_game_loop` and `race_game_loop` call `game_cheat_check(this, typed_character)` right after
+`input_update`, but only in a frame in which the engine's `read_key` (slot `+0x98`) returned a key:
+once per typed character. `this` is the `C_game` singleton — both callers load ECX from
+`g_act_mission->game` — and `typed_character` is what the slot `translate_key` (`+0xbc`) makes of
+the key. `cheat_buffer`, `cheat_flags` and `heal_cheat_ready` below are `C_game` fields
+(`structs/game.md` §2).
 
 Per call:
 
-1. **Accumulate** — the typed char is upper-cased (`a..z → A..Z`) and appended to
-   a rolling text buffer at `this+0x2ef4`. The buffer is cleared once it grows
-   past 30 chars.
+1. **Accumulate** — the typed character is upper-cased (`a..z → A..Z`) and appended to
+   `cheat_buffer`. A buffer of more than 30 characters is cleared first; the longest code
+   has 11, so the buffer never gets there.
 2. **Obfuscated storage** — each char is stored **bitwise-complemented (`~c`)**,
    NUL-terminated by a plain `0x00`. The cheat-code table is stored the same way,
    so the codes never appear as plaintext in the binary (anti-extraction trick).
-3. **Match** — the buffer tail is compared against each table entry. The code
-   table is walked **backwards** in `0x24`-byte (36-byte) strides from
-   `s_hole3_i3d_00650a08` down to `&g_game_cheat_code_table` (BOXER) — **8 entries** (§3).
-4. **Dispatch** — on a full-length match the entry's **cheat id** is read from the
-   parallel id-table (`id = *(int*)(slot*0x24 + 0x650908)`). `id == -1` = inactive
-   slot. For `id >= 0`: `hud_fade_set(0,500,0)` (acknowledgement black flash) fires,
-   the buffer is cleared, and the effect is selected by `switch(id)`. Returns
-   `true` if a cheat fired, else `false`.
+3. **Compare** — the buffer is compared from its **first** character with each code, over the
+   shorter of the two lengths (`0x005e3b06` .. `0x005e3b30`). The table is walked **backwards**,
+   from the row behind its end down to `BOXER` — **8 entries** (§3). When no code starts like the
+   buffer, the buffer is cleared and the function returns `false`: a wrong character throws away
+   everything typed, itself included, so `BBOXER` does not run `BOXER`.
+4. **Dispatch** — when the buffer is a whole code, the row's `id` (`E_cheat_id`) selects the
+   effect. `CHEAT_OFF` (-1) = inactive row, no shipped row has it. For any other id
+   `hud_fade_set(0,500,0)` (acknowledgement black flash) fires, the buffer is cleared, the
+   `switch` runs and the function returns `true`.
+5. **Partly typed** — when a code only starts like the buffer, the function returns `true` from the
+   second character on (`0x005e3b7c`), `false` for the first. On `true` the callers clear the key
+   and all action values of the frame, so typing a code does not steer the player.
 
 ### De-obfuscation recipe (Python)
 ```python
@@ -55,25 +59,25 @@ with no spaces. Order below is the in-memory table order (slot 0 = BOXER … slo
 | Code (keys to type) | id | `switch` case | Effect | Source of truth |
 |---|---|---|---|---|
 | **`BOXER`** | `4` | `case 0x4` | **Big guns** — doubles the scale of the player's `r_hand`/`l_hand` frames, so the hands and the weapon parented to them render oversized. Toggles flag bit `0x10`. | in-game + decomp |
-| **`PARNIK`** | `0xb` (11) | `case 0xb` | **Titanic easter egg** — spawns the player model (`Tommy.i3d`, retextured **`Leonardo`**) plus an old-lady model (`czena06.i3d`, retextured **`Kate`**) in the bow pose on the moving city ships, parodying the *Titanic* "I'm flying" scene. Toggles flag bit `0x80`. | in-game + decomp ¹ |
-| **`JIZDA`** | `0xc` (12) | `case 0xc` | **Removes the convertible roof** — on a roadster-type car, hides every model frame tagged `[DEFORM_ROOF…]`. | in-game + decomp |
-| **`KREFJEZIVOT`** | `0xd` (13) | `case 0xd` | **Heal** — sets player health to 100 and copies 5 entity dwords `+0x604..+0x614` → `+0x644..+0x654`. Gated by the `this+0x3664` one-shot flag. | decomp ² |
-| **`MUNICAK`** | `0xe` (14) | `case 0xe` | **Infinite ammo** — toggles flag bit `0x100` in `this+0x2f14` ³. | in-game + decomp ⁴ |
+| **`PARNIK`** | `0xb` (11) | `case 0xb` | **Titanic easter egg** — spawns the player model (`Tommy.i3d`, retextured **`Leonardo`**) plus an old-lady model (`czena06.i3d`, retextured **`Kate`**) in the bow pose on the moving city ships, through every bridge in `active_actors`, parodying the *Titanic* "I'm flying" scene. Toggles flag bit `0x80`. | in-game + decomp ¹ |
+| **`JIZDA`** | `0xc` (12) | `case 0xc` | **Removes the convertible roof** — on a roadster-type car, hides every model frame tagged `[DEFORM_ROOF…]`. The player must sit in the car; a second use does not bring the roof back. | in-game + decomp |
+| **`KREFJEZIVOT`** | `0xd` (13) | `case 0xd` | **Heal** — energy and the four limb energies of the player go to their maximum (`prop_max` 1 .. 5 → `prop_cur` 1 .. 5), the HUD health to 100. Once per `game_init` (`heal_cheat_ready`). | decomp ² |
+| **`MUNICAK`** | `0xe` (14) | `case 0xe` | **Infinite ammo** — toggles flag bit `0x100` of `cheat_flags` ³. | in-game + decomp ⁴ |
 | **`CORNUFSE`** | `7` | - | **No effect in v1.0.** In **v1.2** it lets the player steal any car without learning the steal mini-progression first. | in-game (v1.2) |
 | **`POLIFUCK`** | `8` | - | **No effect in v1.0.** | decomp |
 | **`ROZMAZ`** | `0xf` (15) | - | **No effect in v1.0.** CZ *rozmaz* = blur/smear. | decomp |
 
 ¹ Model and texture names byte-verified. ² CZ "krev je život" = *blood is life*.
 ³ While set, the **reserve** ammo pool (the `y` in the HUD's `x/y` readout = rounds outside the
-current magazine) is **not decremented on reload**. Only effective when `y != 0`.
+current magazine) is **not decremented on reload**. Only effective when `y != 0`. `human_ai`
+tests the bit for every human, so enemies keep their reserve too (static reading).
 ⁴ CZ *munice* = ammo.
 
 ### The id ↔ case mapping
 - The `switch` in `game_cheat_check` implements cases **4, 0xb, 0xc, 0xd, 0xe** — all 5
   map to a real v1.0 code (BOXER, PARNIK, JIZDA, KREFJEZIVOT, MUNICAK).
 - Ids **7, 8, 0xf** (CORNUFSE / POLIFUCK / ROZMAZ) have **no case** → they match
-  and `return true` (triggering the generic post-cheat refresh in the caller) but
-  carry no in-function effect in v1.0. Consistent with CORNUFSE being a v1.2
+  and `return true` after the fade, but carry no in-function effect in v1.0. Consistent with CORNUFSE being a v1.2
   feature.
 
 ---
@@ -91,14 +95,14 @@ The table has 8 entries at a 36-byte (`0x24`) stride; the code strings occupy
 
 Each entry is exactly these two fields: a `0x20`-byte string buffer and the id at `+0x20`.
 Every byte past a code's terminator is zero in all eight entries, and `game_cheat_check` reads
-nothing else. The typed buffer at `C_game+0x2ef4` is reset once it exceeds 30 characters.
+nothing else. The record is `S_cheat_code` (`structs/game.md` §1ac).
 
 - Loop start anchor: `s_hole3_i3d_00650a08` (the `hole1/2/3.i3d` strings above the
   table are unrelated neighbours; the walk pre-decrements `0x24` so the first
   string compared is slot 7 / `ROZMAZ` at `0x6509e4`).
 - The walk ends at slot 0 (`BOXER`, `&g_game_cheat_code_table`): that entry is **compared
   first, then** — if it didn't match — its address doubles as the loop's stop
-  condition (`pcVar3 == &g_game_cheat_code_table → return false`). It is **not** a dead
+  condition (`0x005e3b34`, then `return false`). It is **not** a dead
   sentinel; it is the BOXER cheat, so there are 8 cheats, not 7.
 - Shared empty-string used to clear the buffer: `g_empty_string`.
 
@@ -124,10 +128,9 @@ nothing else. The typed buffer at `C_game+0x2ef4` is reset once it exceeds 30 ch
 
 ### 4.2 `car_set_roof_visible` (`0x00472de0`) — JIZDA / case 0xc
 
-- `__fastcall(I3D_model *this, char hide)` → returns `1` if matching frames found.
-- `game_cheat_check` calls it only when the player (`this+0xe4`) sits in a vehicle
-  (`player+0x98`) of kind 4.
-- Enumerates the vehicle model's frames (`this` vtable `+0x34`, filter `"*"`),
+- `__fastcall(I3D_frame *frame, bool hide)` → returns `true` if matching frames were found.
+- `game_cheat_check` calls it with `true`, only when the player's `vehicle_link` is a car.
+- Enumerates the frames of the car's model (vtable `+0x34`, filter `"*"`),
   using the predicate `i3d_frame_match_deform_roof` to collect frames whose bracket-tag is
   `DEFORM_ROOF`, then sets each collected frame's visibility to `hide == 0` — puts on / takes
   off the convertible roof.
@@ -160,7 +163,7 @@ nothing else. The typed buffer at `C_game+0x2ef4` is reset once it exceeds 30 ch
 ## 5. Cross-references
 - `game_cheat_check` docblock: in the decompiled source (anchor: the
   function `game_cheat_check`, VA `0x005e3a90`).
-- Main-loop call site: `basic/artifacts/game-loop.md` (`state_recheck` / `typed_char`).
+- Main-loop call site: `basic/artifacts/game-loop.md` §3b.
 - `structs/bridge.md` — the `C_bridge` receiver of the PARNIK handler.
 
 ## 6. Open items

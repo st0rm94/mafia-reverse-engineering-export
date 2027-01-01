@@ -1,6 +1,6 @@
 # `C_car_ex` — the extended car: model-driven body parts and a ride-on collision body
 
-**Created** 2026-08-12 15:55 +0200 · **Modified** 2026-12-25 19:42 +0100
+**Created** 2026-08-12 15:55 +0200 · **Modified** 2027-01-01 12:16 +0100
 
 A `C_car` subclass whose **model** carries extra `~`-tagged dummy frames. `car_extended_game_init`
 walks the frame tree once (`car_extended_scan_frame_tags`) and turns those tags into runtime state;
@@ -182,7 +182,7 @@ The class has no accessor of its own: `car_extended_can_board` reads two fields 
 | 0x004758e0 | `car_extended_game_done` | `GameDone__8C_car_exFv` | 0x00146300 | CONFIRMED | slot 26; restores every part to its rest pose; each `~DCC` box leaves `taken_out_list` (`collision_dyn_put_back_from_list`), is erased from the grid (`collision_dyn_erase`) and freed; frees `taken_out_list`, then `car_game_done` ¹ |
 | 0x00475bc0 | `car_extended_load_data_chunk` | `LoadData__8C_car_exFP7C_chunk` | 0x00146650 | CONFIRMED | slot 20; a one-line bool forwarder to `car_load_data_chunk`: the class serialises nothing of its own |
 | 0x00475be0 | `car_extended_save_data_chunk` | `SaveData__8C_car_exFP7C_chunk` | 0x00146670 | CONFIRMED | slot 19; a one-line bool forwarder to `car_save_data_chunk` |
-| 0x00475c00 | `thunk_car_copy_carinit_from_actor` | `DuplicateFrom__8C_car_exFP7C_actor` | 0x00146690 | CONFIRMED | slot 21; a 5-byte `jmp` to `car_copy_carinit_from_actor`, as the 8-byte PS2 body is a tail-jump to the base ² |
+| 0x00475c00 | `car_extended_duplicate_from` | `DuplicateFrom__8C_car_exFP7C_actor` | 0x00146690 | CONFIRMED | slot 21; a 5-byte `jmp` to `car_copy_carinit_from_actor`, as the 8-byte PS2 body is a tail-jump to the base ² |
 | 0x00475c10 | `car_extended_add_carried_person` | `DCAddPerson__8C_car_exFP7C_human` | 0x001466a0 | CONFIRMED | null guard, a backward duplicate scan, then the push-back; `DC` = dynamic collision: riders on the body, not in a seat |
 | 0x00475dd0 | `car_extended_remove_carried_person` | `DCDelPerson__8C_car_exFP7C_human` | 0x00146730 | CONFIRMED | a backward scan, then swap-with-last and shrink; the same algorithm on both builds |
 | 0x00475e40 | `car_extended_update` | `Update__8C_car_exFUi` | 0x00146790 | CONFIRMED | slot 14; five blocks ³ |
@@ -200,10 +200,10 @@ through its vtable; a tilt eject at 0.785 rad; then the shake / exhaust animatio
 | 0x00474f60 | `car_extended_scan_frame_tags` | `cbEnumProp__Q28C_car_ex22S_hlp$2074C_car_ex_cppFP9I3D_frameP8C_car_ex` | 0x00144630 | CONFIRMED | the recursive frame enumeration callback `(frame, car)`: parses the `~E` / `~C` / `~DCS` / `~DCC` tags (§4); a static of a file-local helper struct on the PS2 |
 | 0x00476bb0 | `car_extended_shake_part_vector_erase` | - | - | - | one callsite (`car_extended_game_done`), the shake range `[begin, end)`, element 0x38; the PS2 clears the vector inline in `GameDone` |
 | 0x00476c00 | `car_extended_shake_part_vector_insert_n` | `push_back__Q23gif28vector<Q28C_car_ex6S_clap,8>FRCQ28C_car_ex6S_clap` | 0x00145d30 | STRUCTURAL | one callsite, receiver `+0x21f4`, element 0x38; an N->1 fold of the PS2's `push_back` (748 B) and `reserve` (308 B) of the shake vector |
-| 0x00476f20 | `car_extended_exhaust_part_vector_copy` | - | - | - | one callsite (`car_extended_game_done`), element 0x18; a forward copy, not the generic `stl_copy_back_stride_0x18` ¹ |
+| 0x00476f20 | `car_extended_exhaust_part_vector_copy` | - | - | - | one callsite (`car_extended_game_done`), element 0x18; a forward copy, not the generic fill `stl_fill_n_stride_0x18` ¹ |
 
-¹ `stl_copy_back_stride_0x18` (`0x00474c10`, the tail of the previous unit) has the same element
-size and copies in the opposite direction.
+¹ `stl_fill_n_stride_0x18` (`0x00474c10`, the tail of the previous unit) has the same element
+size, but writes a number of copies of one record.
 
 ## 4. The `~` frame-tag grammar
 
@@ -311,7 +311,7 @@ transformed-box type of `structs/collision.md` §5c.
 | 18 | 0x00474e50 | `car_extended_init` | `Init__8C_car_exFP9I3D_frame` |
 | 19 | 0x00475be0 | `car_extended_save_data_chunk` | `SaveData__8C_car_exFP7C_chunk` |
 | 20 | 0x00475bc0 | `car_extended_load_data_chunk` | `LoadData__8C_car_exFP7C_chunk` |
-| 21 | 0x00475c00 | `thunk_car_copy_carinit_from_actor` | `DuplicateFrom__8C_car_exFP7C_actor` |
+| 21 | 0x00475c00 | `car_extended_duplicate_from` | `DuplicateFrom__8C_car_exFP7C_actor` |
 | 25 | 0x00474e70 | `car_extended_game_init` | `GameInit__8C_car_exFv` |
 | 26 | 0x004758e0 | `car_extended_game_done` | `GameDone__8C_car_exFv` |
 

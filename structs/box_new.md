@@ -1,6 +1,6 @@
 # `C_box_new` — the physics-base box that replaced `C_box`
 
-**Created** 2026-08-05 17:00 +0200 · **Modified** 2026-12-25 19:42 +0100
+**Created** 2026-08-05 17:00 +0200 · **Modified** 2027-01-01 12:16 +0100
 
 A thin `C_PhThing` subclass: it holds a **six-field descriptor**, decides at mission start whether
 the body behaves as a *box* or as a *wheel*, hands that descriptor to the shared physics base, and
@@ -88,7 +88,7 @@ The class has no accessor of its own.
 |---|---|---|---|---|---|
 | 0x0045f1b0 | `box_new_init` | `Init__9C_box_newFP9I3D_frame` | 0x00124cf0 | CONFIRMED | slot 18; `physical_object_init`, then the six defaults and the volume-derived mass (§2) |
 | 0x0045f2c0 | `box_new_game_init` | `GameInit__9C_box_newFv` | 0x00124e70 | CONFIRMED | slot 25; builds `S_THING_BOX` or `S_THING_WHEEL` on the stack, calls `physical_object_init_box` / `physical_object_init_wheel`, then `physical_object_game_init`, then clears `touched` (§4) |
-| 0x0045f390 | `thunk_physical_object_game_done` | `GameDone__9C_box_newFv` | 0x00124f40 | CONFIRMED | slot 26; a 5-byte `jmp` to `physical_object_game_done`, as the 8-byte PS2 body is a tail-jump to `GameDone__9C_PhThingFv` ¹ |
+| 0x0045f390 | `box_new_game_done` | `GameDone__9C_box_newFv` | 0x00124f40 | CONFIRMED | slot 26; a 5-byte `jmp` to `physical_object_game_done`, as the 8-byte PS2 body is a tail-jump to `GameDone__9C_PhThingFv` ¹ |
 | 0x0045f3a0 | `box_new_load_data` | `LoadData__9C_box_newFP7C_chunk` | 0x00124f50 | CONFIRMED | slot 20; reads the definition record (§4) |
 | 0x0045f720 | `box_new_save_data` | `SaveData__9C_box_newFP7C_chunk` | 0x00125a60 | CONFIRMED | slot 19; writes version byte 2, the six fields, then C_PhThing `+0x308`, `+0x338`, `+0x30c` |
 | 0x0045f890 | `box_new_duplicate_from` | `DuplicateFrom__9C_box_newFP7C_actor` | 0x00125c30 | CONFIRMED | slot 21; the base call, then the six fields in order ² |
@@ -173,7 +173,7 @@ as `__ct__9C_box_newFv` chains to `__ct__9C_PhThingFv`.
 | `box_new_duplicate_from` | the same six fields, **96 bytes on both builds** |
 | `box_new_on_collision` / `box_new_hit` | `*(this+0x3c8) = 1`, then the base handler; the PS2 is `*(this+0x658) = 1`, then the same. A search of the PS2 decomp for `+ 0x658)` finds these two writers and the `GameInit` clear and no reader |
 | `box_new_ctor` / `box_new_dtor` | base call + vtable + kind, statement for statement |
-| `thunk_physical_object_game_done` | an 8-byte PS2 tail-jump against a 5-byte PC `jmp`, both to the `C_PhThing` `GameDone` |
+| `box_new_game_done` | an 8-byte PS2 tail-jump against a 5-byte PC `jmp`, both to the `C_PhThing` `GameDone` |
 
 ### 5c. The field-band mapping this class pins
 

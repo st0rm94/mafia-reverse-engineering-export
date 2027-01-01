@@ -1,6 +1,6 @@
 # `C_crash_obj` — the breakable scene prop
 
-**Created** 2026-08-13 00:24 +0200 · **Modified** 2026-12-25 19:42 +0100
+**Created** 2026-08-13 00:24 +0200 · **Modified** 2027-01-01 12:16 +0100
 
 A static scene model that comes apart when something hits it: crates, fences, market stalls,
 plaster, glass. Each broken piece is a `C_crash_obj`, a `C_PhThing` that falls and rolls on the
@@ -111,7 +111,7 @@ scalar-deleting destructor has no PS2 twin.
 | 0x00477710 | `stub_rettrue_args4_00477710` | `SaveData__11C_crash_objFP7C_chunk` | 0x0014a850 | base-stub | slot 19; returns true, as the PS2 body does |
 | 0x00477710 | `stub_rettrue_args4_00477710` | `LoadData__11C_crash_objFP7C_chunk` | 0x0014a860 | base-stub | slot 20; the same function as the row above |
 | 0x00478760 | `crash_obj_ai` | `AI__11C_crash_objFUi` | 0x00149b20 | CONFIRMED | slot 13; the break-up ladder (§6) |
-| 0x00478c10 | `thunk_actor_save_game_get_size` | `SaveGameGetSize__11C_crash_objFv` | 0x00149ef0 | STRUCTURAL | slot 22; a 5-byte `jmp` to `actor_save_game_get_size`; the 8-byte PS2 body is a tail-jump to the `C_actor` method, which Ghidra renders as that body ¹ |
+| 0x00478c10 | `crash_obj_save_game_get_size` | `SaveGameGetSize__11C_crash_objFv` | 0x00149ef0 | STRUCTURAL | slot 22; a 5-byte `jmp` to `actor_save_game_get_size`; the 8-byte PS2 body is a tail-jump to the `C_actor` method, which Ghidra renders as that body ¹ |
 | 0x00478c20 | `crash_obj_save_game_save` | `SaveGameSave__11C_crash_objFPPv` | 0x00149f00 | CONFIRMED | slot 23 |
 | 0x00478c40 | `crash_obj_save_game_load` | `SaveGameLoad__11C_crash_objFPPv` | 0x00149f20 | CONFIRMED | slot 24 |
 | 0x00478c60 | `crash_obj_init` | `Init__11C_crash_objFP9I3D_frame` | 0x00149f40 | CONFIRMED | slot 18; parses the frame tag (§5) |
@@ -154,7 +154,7 @@ the whole feature:
 | `human_ai` | `crash_obj_create_from_model` | a human punched or kicked it |
 | `game_tick_shoot` | `crash_obj_create_from_model` | it was shot |
 | `game_new_explosion` | `crash_obj_create_from_model` | an explosion reached it |
-| `game_destroy_control_signal` | `crash_obj_create_crash_actors` | a control-signal (traffic-light) model is destroyed |
+| `game_destroy_control_signal` | `crash_obj_create_crash_actors` | a car or a shot hit a road sign of the city cache |
 
 The sequence is always the same: take the model frame that was hit, unhook it from the
 traffic-light and telephone registries, disable every collision volume beneath it, optionally
@@ -183,7 +183,7 @@ behind it.
 | `S` | `flags \|= 0x10`: debris flash |
 | `E` | `flags \|= 0x20`: explosion |
 | `+` | `flags \|= 0x40`: this piece can break into a FURTHER generation |
-| `H` | calls `game_add_hydrant`, gated on detail level > 1 and a 150-unit player distance |
+| `H` | calls `game_add_hydrant`, gated on detail level > 1 and 150 units to the active camera |
 | `Z` | `solver_enabled = 0`: skip the `C_PhThing` solver for this object |
 | `X<f>` | `health`, and `flags \|= 0x01` (the "has health" bit) |
 | `M<f>` | `mass_scale`; divides the spawn impulse |

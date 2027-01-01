@@ -1,6 +1,6 @@
 # `C_Break_plain_glass` — the glass shatter engine
 
-**Created** 2026-09-04 13:25 +0200 · **Modified** 2026-12-17 21:16 +0100
+**Created** 2026-09-04 13:25 +0200 · **Modified** 2026-12-27 13:24 +0100
 
 The engine that turns a window into falling fragments. It cuts the pane's mesh into loose
 triangles, spawns each as an `'OBJ_'` frame with its own velocity and spin, ticks them under
@@ -122,11 +122,11 @@ space, and gives a vertex on a cut edge the interpolated position and texture co
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x0 | restore_alloc | H | - | `glass_shatter_break_frame` (by address, `std_vector4_insert_at`) | the receiver of the vector helper (`mov ecx, ebp`); the byte itself is never stored |
-| +0x4 | restore_begin | H | `glass_shatter_break_frame` (by address, `std_vector4_insert_at`), `glass_shatter_dtor` | `glass_shatter_break_frame` (by address, `std_vector4_insert_at`), `glass_shatter_done`, `glass_shatter_dtor` | - |
-| +0x8 | restore_end | H | `glass_shatter_break_frame`, `glass_shatter_done`, `glass_shatter_dtor` | `glass_shatter_break_frame`, `glass_shatter_done` | - |
-| +0xc | restore_cap | H | `glass_shatter_break_frame` (by address, `std_vector4_insert_at`), `glass_shatter_dtor` | `glass_shatter_break_frame` (by address, `std_vector4_insert_at`) | - |
-| +0x10 | pane_alloc | H | `glass_shatter_break_frame` (by address, `glass_shatter_pane_list_insert_n`) | `glass_shatter_break_frame` | the receiver of the vector helper; the byte itself is never stored |
+| +0x0 | restore_alloc | H | `game_ctor` (a stack byte nobody wrote), `game_ctor` | `glass_shatter_break_frame` (by address, `std_vector4_insert_at`) | the receiver of the vector helper (`mov ecx, ebp`); no reader of the byte |
+| +0x4 | restore_begin | H | `glass_shatter_break_frame` (by address, `std_vector4_insert_at`), `glass_shatter_dtor`, `game_ctor` | `glass_shatter_break_frame` (by address, `std_vector4_insert_at`), `glass_shatter_done`, `glass_shatter_dtor` | - |
+| +0x8 | restore_end | H | `glass_shatter_break_frame`, `glass_shatter_done`, `glass_shatter_dtor`, `game_ctor` | `glass_shatter_break_frame`, `glass_shatter_done` | - |
+| +0xc | restore_cap | H | `glass_shatter_break_frame` (by address, `std_vector4_insert_at`), `glass_shatter_dtor`, `game_ctor` | `glass_shatter_break_frame` (by address, `std_vector4_insert_at`) | - |
+| +0x10 | pane_alloc | H | `glass_shatter_break_frame` (by address, `glass_shatter_pane_list_insert_n`), `game_ctor` (by address: `std_vector_construct_empty` stores the byte and three NULLs), `game_ctor` | `glass_shatter_break_frame` | the receiver of the vector helper; no reader of the byte |
 | +0x14 | pane_begin | H | `glass_shatter_dtor`, `glass_shatter_pane_list_insert_n` | `glass_shatter_done`, `glass_shatter_dtor`, `glass_shatter_init`, `glass_shatter_tick` | - |
 | +0x18 | pane_end | H | `glass_shatter_done`, `glass_shatter_dtor`, `glass_shatter_init`, `glass_shatter_pane_list_insert_n`, `glass_shatter_tick` | `glass_shatter_done`, `glass_shatter_dtor`, `glass_shatter_init`, `glass_shatter_tick` | - |
 | +0x1c | pane_cap | H | `glass_shatter_dtor`, `glass_shatter_pane_list_insert_n` | `glass_shatter_pane_list_insert_n` | - |

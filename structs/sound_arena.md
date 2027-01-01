@@ -1,6 +1,6 @@
 # `soundArena` — the game-wide sound propagation ring
 
-**Created** 2026-07-16 20:47 +0200 · **Modified** 2026-12-22 13:11 +0100
+**Created** 2026-07-16 20:47 +0200 · **Modified** 2026-12-26 02:54 +0100
 
 The **producer half of the hearing sense**: one ring of live sounds embedded in the `C_game` object
 at `+0x2b3c`. Anything that makes a noise emits into it; every listening NPC is walked against it
@@ -50,14 +50,17 @@ The game clock it compares against is `C_game + 0x2b0c`, the same clock `ai_sens
 
 ```c
 typedef struct S_sound_slot {              // 0x20 bytes
-    /* +0x00 */ float    pos[3];         // [H] where the sound was emitted (x, y, z)
-    /* +0x0c */ uint32_t type;           // [H] 1 = a step, 2 = gunfire (§4); 0 = free slot
+    /* +0x00 */ S_vector pos;            // [H] where the sound was emitted
+    /* +0x0c */ E_sound_slot_type type;  // [H] what made the sound (§4); 0 = free slot
     /* +0x10 */ uint32_t time;           // [H] emission time on the game clock
     /* +0x14 */ float    intensity;      // [H] the intensity at the source
     /* +0x18 */ float    range;          // [H] the distance at which the intensity reaches 0
     /* +0x1c */ C_actor *source;         // [H] the emitting actor
 } S_sound_slot;
 ```
+
+`E_sound_slot_type` is `SOUND_SLOT_FREE` 0, `SOUND_SLOT_FOOTSTEP` 1 and `SOUND_SLOT_GUNFIRE` 2; the
+contact an NPC keeps of a sound (`ai_sound_contact`, `structs/ai_sensors.md`) has the same values.
 
 A slot is keyed by `(type, source)`: a repeated emission from the same actor and type refreshes
 `pos`, `time`, `intensity` and `range` in place instead of taking a new slot.
@@ -77,7 +80,7 @@ other function addresses the arena's band.
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x00 | pos | H | `sound_arena_emit_sound` | `sound_arena_update_entity_sound_contacts` | the origin of the distance attenuation |
+| +0x00 | pos | H | `sound_arena_emit_sound`, `sound_arena_init` (zero) | `sound_arena_update_entity_sound_contacts` | the origin of the distance attenuation |
 | +0x0c | type | H | `sound_arena_emit_sound`; cleared by the sweep and by `sound_arena_invalidate_actor` | `sound_arena_emit_sound` (the key), `sound_arena_update_entity_sound_contacts` (0 = skip) | 0 = free slot |
 | +0x10 | time | H | `sound_arena_emit_sound` | `sound_arena_emit_sound` (the sweep), `sound_arena_update_entity_sound_contacts` (copied into the contact) | a slot older than **2000 ms** is freed |
 | +0x14 | intensity | H | `sound_arena_emit_sound` (its third argument) | `sound_arena_update_entity_sound_contacts` | - |

@@ -1,6 +1,6 @@
 # `C_pursuit_event` — the chase driving system
 
-**Created** 2026-07-09 20:19 +0200 · **Modified** 2026-12-25 10:46 +0100
+**Created** 2026-07-09 20:19 +0200 · **Modified** 2026-12-30 14:00 +0100
 
 The engine-wide system that drives a car physically chasing, fleeing or heading for a target: police
 pursuits, AI combat chases and scripted mission chases alike. Distinct from the police squad
@@ -128,11 +128,11 @@ typedef struct S_pursuit_save_record {         // 0xb8 bytes, packed; one per sa
     /* +0x8e */ float    end_speed_cap;        // [H] C_driver end_speed_cap
     /* +0x92 */ uint32_t effect_request_mask;  // [H] C_driver effect_request_mask
     /* +0x96 */ uint32_t traffic_mode_word;    // [H] C_driver +0x1d8 .. +0x1db, copied raw
-    /* +0x9a */ uint32_t state_flags;          // [H] C_driver state_flags
+    /* +0x9a */ E_driver_state_flags state_flags; // [H] C_driver state_flags
     /* +0x9e */ float    steer;                // [H] C_driver steer
     /* +0xa2 */ uint32_t target_actor_id;      // [H] C_driver target_actor's actor id
     /* +0xa6 */ uint32_t target_vehicle_id;    // [H] C_driver target_actor_vehicle's actor id
-    /* +0xaa */ uint32_t drive_mode;           // [H] C_driver drive_mode
+    /* +0xaa */ E_drive_mode drive_mode;       // [H] C_driver drive_mode
     /* +0xae */ uint16_t node_count;           // [H] the driver path nodes stored after the records
     // ---- BACK TO THE CHASE RECORD -----------------------------------------
     /* +0xb0 */ float    mode_limit;           // [H] S_ELEMENT mode_limit

@@ -1,6 +1,6 @@
 # `C_bottle` — the small thrown-physics-prop base class
 
-**Created** 2026-08-05 12:38 +0200 · **Modified** 2026-12-25 19:42 +0100
+**Created** 2026-08-05 12:38 +0200 · **Modified** 2026-12-31 20:12 +0100
 
 A `C_actor` subclass: a small prop that flies a ballistic arc, tumbles, bounces off people,
 reacts to being shot, and is replicated to other machines. Its own functions are the clearest
@@ -59,7 +59,7 @@ typedef struct C_bottle {                   // 0x138 bytes; PC offsets
     /* +0x124 */ uint32_t   ms_since_broadcast; // [H] time since the last state broadcast
     /* +0x128 */ uint8_t    broadcast_on;       // [H] 1 = the state broadcast runs
     /* +0x12c */ int32_t    ground_material;    // [H] surface material of the ground hit
-    /* +0x130 */ void      *ground_dyn_obj;     // [H] owner of the proxy the ground ray hit, else 0
+    /* +0x130 */ C_actor   *ground_dyn_obj;     // [H] owner of the proxy the ground ray hit, else 0
     /* +0x134 */ uint8_t    ray_static_only;    // [H] ground ray: 1 = static world only, 0 = moving objects too
 } C_bottle;
 ```
@@ -75,7 +75,7 @@ Measured by a census of every operand with each displacement in the `bottle_*`, 
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x000 | base | H | `bottle_ctor` (through `actor_ctor`; kind `+0x10` = `0xa`, `may_broadcast` `+0x6d` = 1), `game_new_cartridge`, `game_new_smoke_trail`, `net_session_handle_event_msg` | `folded_get_dword_0x10` (the kind), `bottle_on_collision`; the methods of §3, `bottle_save_game_get_size`, `game_clear_cartridges`, `game_done`, `game_done_intern`, `game_new_cartridge`, `game_new_smoke_trail` | of the base band this class uses the guid `+0x18` (its high byte selects the owner), the owner slot `+0x1b` (`net_session_get_peer_latency_ms`), `+0x20` (this machine is not authoritative: `bottle_on_collision` and `bottle_hit` report upstream instead of simulating), the position `+0x24` and frame direction `+0x30` (saved; `+0x30` feeds `S_matrix::SetDir3`), the frame `+0x68`, and `may_broadcast` `+0x6d` (`structs/actor.md`), half of the host-role broadcast guard (§5a) |
+| +0x000 | base | H | `bottle_ctor` (through `actor_ctor`; kind `+0x10` = `0xa`, `may_broadcast` `+0x6d` = 1), `game_new_cartridge`, `game_new_smoke_trail`, `net_session_handle_event_msg`, `game_new_grenade`, `cartridge_ctor`, `cartridge_dtor`, `cartridge_game_init`, `cartridge_game_done`, `grenade_ctor`, `grenade_dtor`, `grenade_apply_net_event_msg`, `smoke_trail_ctor`, `smoke_trail_dtor`, `smoke_trail_game_init` | `folded_get_dword_0x10` (the kind), `bottle_on_collision`; the methods of §3, `bottle_save_game_get_size`, `game_clear_cartridges`, `game_done`, `game_done_intern`, `game_new_cartridge`, `game_new_smoke_trail`, `game_new_grenade`, `bottle_dtor`, `bottle_init`, `bottle_ai_tick`, `bottle_update`, `bottle_net_apply_remote_state`, `bottle_game_init`, `bottle_game_done`, `bottle_save_game_save`, `bottle_save_game_load`, `bottle_set_flight_impulse`, `bottle_hit`, `bottle_apply_net_event_msg`, `bottle_post_state_net_event_msg`, `bottle_post_collision_net_event_msg`, `cartridge_ai_tick`, `cartridge_game_done`, `grenade_ai_tick`, `grenade_game_done`, `grenade_on_collision`, `grenade_hit`, `grenade_apply_net_event_msg`, `smoke_trail_update`, `smoke_trail_game_done` | of the base band this class uses the guid `+0x18` (its high byte selects the owner), the owner slot `+0x1b` (`net_session_get_peer_latency_ms`), `+0x20` (this machine is not authoritative: `bottle_on_collision` and `bottle_hit` report upstream instead of simulating), the position `+0x24` and frame direction `+0x30` (saved; `+0x30` feeds `S_matrix::SetDir3`), the frame `+0x68`, and `may_broadcast` `+0x6d` (`structs/actor.md`), half of the host-role broadcast guard (§5a) |
 | +0x070 | flight_dir | H | `bottle_set_flight_impulse`, `bottle_apply_net_event_msg`, `bottle_ai_tick`, `bottle_save_game_load`, `bottle_hit`, `bottle_on_collision` | `bottle_ai_tick`, `bottle_on_collision`, `bottle_hit`, `bottle_game_init`, `bottle_post_state_net_event_msg`, `bottle_save_game_save` | saved |
 | +0x07c | flight_speed | H | `bottle_set_flight_impulse`, `bottle_apply_net_event_msg`, `bottle_game_init`, `bottle_ai_tick` (× `restitution` on a bounce), `bottle_on_collision`, `bottle_hit`, `bottle_save_game_load` | `bottle_ai_tick`, `bottle_on_collision`, `bottle_hit`, `bottle_game_init`, `bottle_post_state_net_event_msg`, `cartridge_ai_tick`, `smoke_trail_ai_tick`, `bottle_save_game_save` | saved |
 | +0x080 | fall_accum | H | `bottle_set_flight_impulse`, `bottle_game_init`, `bottle_ai_tick` (`+= dt × 0.01`), `cartridge_ai_tick`, `grenade_ai_tick`, `bottle_save_game_load` | `bottle_ai_tick`, `bottle_game_init`, `bottle_post_state_net_event_msg`, `cartridge_ai_tick`, `grenade_ai_tick`, `smoke_trail_ai_tick`, `bottle_save_game_save` | saved. **The flight ends when it passes 50.0** |
@@ -89,7 +89,7 @@ Measured by a census of every operand with each displacement in the `bottle_*`, 
 | +0x0fc | coll_registered | H | `bottle_ctor` (= 1), `cartridge_ctor`, `smoke_trail_ctor` (= 0) | `bottle_game_init`, `bottle_update`, `bottle_game_done` | gates the insert, the update and the erase of `coll` |
 | +0x100 | bounce_count | H | `bottle_game_init` (= 0), `bottle_ai_tick`, `grenade_on_collision`, `grenade_hit`, `bottle_save_game_load` | `bottle_ai_tick` (its own increment), `cartridge_ai_tick` (> 15 retires a casing), `grenade_ai_tick`, `bottle_save_game_save` | saved. In the other `bottle_*` bodies this displacement is `g_net_session+0x100` |
 | +0x104 | on_ground | H | `bottle_game_init`, `bottle_ai_tick` (each ground ray), `bottle_save_game_load` | `cartridge_ai_tick`, `grenade_ai_tick`, `bottle_save_game_save` | saved. Clears when the flight ends at a speed below 3.0 on a surface within 0.5 rad of level |
-| +0x108 | net_pos | H | `bottle_apply_net_event_msg` (type `0x16`), `bottle_game_init` (the position) | `bottle_net_apply_remote_state`, `bottle_apply_net_event_msg` (type `0x13`, state 1: snaps the position to it), `grenade_apply_net_event_msg` (type `0x16`, reason 5: the same) | §5a |
+| +0x108 | net_pos | H | `bottle_apply_net_event_msg` (type `0x16`), `bottle_game_init` (the position), `bottle_net_apply_remote_state` | `bottle_net_apply_remote_state`, `bottle_apply_net_event_msg` (type `0x13`, state 1: snaps the position to it), `grenade_apply_net_event_msg` (type `0x16`, reason 5: the same) | §5a |
 | +0x114 | net_vel | H | `bottle_apply_net_event_msg` (type `0x16`), `bottle_game_init` (`flight_dir` × `flight_speed`) | `bottle_net_apply_remote_state` | - |
 | +0x120 | net_gravity | H | `bottle_apply_net_event_msg`, `bottle_game_init`, `bottle_net_apply_remote_state` | `bottle_net_apply_remote_state` | - |
 | +0x124 | ms_since_broadcast | H | `bottle_game_init`, `bottle_ai_tick` (`+=` the session frame time `g_net_session+0x98`), `bottle_post_state_net_event_msg` (= 0) | `bottle_ai_tick` | once it exceeds the session setting at `+0x10` of `net_session_game_settings_addr`, `bottle_ai_tick` broadcasts the state |
@@ -126,7 +126,7 @@ The class has no accessor of its own.
 | PC VA | PC name | PS2 twin | PS2 VA | Status | Role |
 |---|---|---|---|---|---|
 | 0x00453b40 | `bottle_init` | `Init__8C_bottleFP9I3D_frame` | 0x00123010 | CONFIRMED | slot 18; null guard, `actor_init`, `actor_debustize_frame` |
-| 0x00453b70 | `bottle_ai_tick` | `AI__8C_bottleFUi` | 0x00123080 | CONFIRMED | slot 13; the ballistic arc, the ground ray, the bounce, the flight end; size ratio 1.01 |
+| 0x00453b70 | `bottle_ai_tick` | `AI__8C_bottleFUi` | 0x00123080 | CONFIRMED | slot 13; the ballistic arc, the ground ray along the step, the bounce, the flight end; size ratio 1.01 |
 | 0x00454840 | `bottle_update` | `Update__8C_bottleFUi` | 0x00123d40 | CONFIRMED | slot 14; the transform into the I3D frame with both shared frame masks; mirrors the proxy position |
 | 0x00454920 | `bottle_net_apply_remote_state` | `NetDirect__8C_bottleFUi` | 0x00123e50 | STRUCTURAL | slot 15; dead reckoning and smoothing from the `net_*` band; the PS2 body is an empty stub (§9a) |
 | 0x00455160 | `bottle_game_init` | `GameInit__8C_bottleFv` | 0x00123e60 | CONFIRMED | slot 25; clears the flight band, rolls the tumble rate, measures the radius, registers the proxy; size ratio 1.04 |
@@ -138,8 +138,8 @@ The class has no accessor of its own.
 | 0x004558d0 | `bottle_on_collision` | `Collision__8C_bottleFP7C_actorRC8S_vectorRC8S_vectorRC8S_vectorfP9I3D_frame` | 0x00124660 | CONFIRMED | slot 30; the identical kind gate `{2, 10, 0x1b}`; size ratio 1.06 |
 | 0x00455bc0 | `bottle_hit` | `Hit__8C_bottleF10E_hit_typeRC8S_vectorRC8S_vectorRC8S_vectorfP7C_actorUiP9I3D_frame` | 0x00124930 | CONFIRMED | slot 31; the identical hit-type gate `{0, 1, 2}` and `abs(y) × 15.0`; size ratio 0.99 |
 | 0x00455eb0 | `bottle_apply_net_event_msg` | - | - | - | slot 38; PC-only; message types `0x13`, `0x15`, `0x16` (§5) |
-| 0x00456200 | `bottle_post_state_net_event_msg` | - | - | - | PC-only; posts type `0x16`, descriptor `0x0063b92c` |
-| 0x00456310 | `bottle_post_collision_net_event_msg` | - | - | - | PC-only; posts type `0x15`, descriptor `0x0063b93c` |
+| 0x00456200 | `bottle_post_state_net_event_msg` | - | - | - | PC-only; posts type `0x16` with an `E_bottle_send_reason` (`structs/net_event_msg.md` §2e), descriptor `0x0063b92c` |
+| 0x00456310 | `bottle_post_collision_net_event_msg` | - | - | - | PC-only; posts type `0x15` with an `E_bottle_send_reason` for the owner's answer (`structs/net_event_msg.md` §2e), descriptor `0x0063b93c` |
 | 0x004773f0 | `thunk_stub_noop_args4_00461180` | `DuplicateFrom__8C_bottleFP7C_actor` | 0x00123070 | base-stub | slot 21; a 5-byte `jmp` to the shared one-argument no-op ¹ |
 | 0x00477710 | `stub_rettrue_args4_00477710` | `SaveData__8C_bottleFP7C_chunk` · `LoadData__8C_bottleFP7C_chunk` | 0x00124c30 · 0x00124c40 | base-stub | slots 19 and 20 — a **2 → 1 fold**; both PS2 bodies are 8-byte stubs. A bottle carries no definition-record state |
 | 0x0048af90 | `bottle_subclass_init_require_frame` | - | - | - | slot 18 of the three subclasses' vtables, not of this one: `frame ? bottle_init(frame) : false`, an ICF merge of identical `Init` bodies: `C_grenade`'s and `C_smoke_trail`'s PS2 `Init` are statement-identical to it, and `C_cartridge` has no PS2 methods (§6) |
@@ -251,7 +251,8 @@ chain to. Full write-up: `structs/net_event_msg.md`.
 | `0xf` | `C_smoke_trail` | `smoke_trail_ctor` `0x004f60e0` | `structs/smoke_trail.md` |
 | `0x10` | `C_cartridge` | `cartridge_ctor` `0x00476f80` | `structs/cartridge.md` |
 
-A census of `bottle_ctor`'s callers finds exactly these three plus the two casing pools. The
+`bottle_ctor` has four callers: the constructors of these three and `mission_create_actor` (a bottle of
+the scene file). The two casing pools call `cartridge_ctor`. The
 subclasses differ from the base in the fields their `GameInit` and constructor rewrite: all three
 clear `end_sets_act_state`; `cartridge_ctor` and `smoke_trail_ctor` set `coll_registered`
 and `may_broadcast` to 0, from one `xor al, al`; `cartridge_game_init` sets `ray_static_only` and `frame_axis`.

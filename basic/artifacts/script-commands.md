@@ -1,6 +1,6 @@
 # Script commands
 
-**Created** 2026-12-24 14:41 +0100 · **Modified** 2026-12-25 13:56 +0100
+**Created** 2026-12-24 14:41 +0100 · **Modified** 2027-01-01 00:04 +0100
 
 This document describes version 1.0 of *Mafia: The City of Lost Heaven* (`Game.exe`). Other versions can differ.
 
@@ -3471,7 +3471,7 @@ Returns to variable `xx` whether the player carries a taxi passenger.
 
 #### **wagon_setevent xx, yy**
 
-When wagon `xx` is blocked by an actor and that actor is switched off, event `yy` starts in this script and the wagon is switched off too.
+Event `yy` starts in this script when the way of wagon `xx` ends, and the wagon is switched off: at the end of the track, at an object without an owner, or at another wagon that is switched off.
 
 **Parameters**
 
@@ -3484,7 +3484,7 @@ When wagon `xx` is blocked by an actor and that actor is switched off, event `yy
 
 #### **wagon_getlastnode xx, yy**
 
-Returns to variable `yy` the number of the last stop of wagon `xx`.
+Returns to variable `yy` the id of the web node that wagon `xx` drives to. At the end of the track that is the last node. The result is `0` while the wagon has no path yet.
 
 **Parameters**
 

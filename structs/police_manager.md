@@ -1,6 +1,6 @@
 # `C_police_manager` and `S_pursuit_record` — the player-side police engine
 
-**Created** 2026-07-20 19:59 +0200 · **Modified** 2026-12-25 17:48 +0100
+**Created** 2026-07-20 19:59 +0200 · **Modified** 2026-12-29 14:24 +0100
 
 `police_manager` is the police engine embedded once in the `C_game` singleton at `C_game + 0x2da0` (reached as `*(g_act_mission+0x24)+0x2da0`, `g_act_mission` = `0x0065115c`), not per actor. `S_pursuit_record` is one heap record per tracked suspect, owned by the manager's record vector. Field names match the rest of the police docs. The squad side is `structs/police-board.md` and `structs/police-action.md`.
 
@@ -135,7 +135,7 @@ Confidence: H measured on at least two independent sites, M one site, U no consu
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x0 | enabled | H | `police_manager_apply_state`; `police_manager_game_init` (→0) | `police_manager_is_enabled` (dedicated getter); plus the inline `if (*this == 0) return;` early-out idiom shared by the `police_manager_*` family (§4), `player_start_car_break_in`, `human_shooting` | 0 = disabled, 1 = enabled. |
+| +0x0 | enabled | H | `police_manager_apply_state`; `police_manager_game_init` (→0) | `police_manager_is_enabled` (dedicated getter); plus the inline `if (*this == 0) return;` early-out idiom shared by the `police_manager_*` family (§4), `player_start_car_break_in`, `human_shooting`, `game_destroy_control_signal` | 0 = disabled, 1 = enabled. |
 | +0x4 | tick_acc_inner | H | `police_manager_ctor` (→0); `police_manager_game_init` (→0); `police_manager_tick` (acc += dt); `police_manager_register_assault_on_police_officer_for_target` and `police_manager_register_assault_on_police_car_for_target` (each adds `period - acc` when positive) | `police_manager_tick` | Inner tick accumulator. The two assault registrars push it so the inner tick fires on the next frame. |
 | +0x8 | tick_period_inner | H | `police_manager_ctor` (200); `police_manager_game_init` (330) | `police_manager_tick` (overflow threshold + per-record timer step) | 330 ms operational; doubles as the decrement step for 9 per-record timers. |
 | +0xc | speed_threshold_fine | H | `police_manager_set_speed_thresholds`; `police_manager_game_init` (17.0f) | `police_manager_tick` (speeding check: `vehicle+0x688 > +0x0C` → speeding bit / fine) | ~17 m/s. Set via `policemanager_setspeed`. |

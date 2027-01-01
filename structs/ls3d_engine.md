@@ -1,6 +1,6 @@
 # `I3D_driver`, `IGraph`, `ISND_driver` — the LS3D engine interfaces
 
-**Created** 2026-12-01 15:23 +0100 · **Modified** 2026-12-25 13:56 +0100
+**Created** 2026-12-01 15:23 +0100 · **Modified** 2027-01-01 00:04 +0100
 
 The three engine singletons `Game.exe` talks to, and the classes their factory slots create. All of
 them live in **`ls3df.dll`** (`basic/artifacts/dll.md` §4): `Game.exe` holds only a pointer to each
@@ -24,7 +24,7 @@ driver creates are in `structs/i3d_frame.md`.
 ## 1. Base field layout
 
 Every object here is opaque to `Game.exe`: the only field it reads is the virtual-table pointer,
-except one counter of the driver (`+0x58`, §1a).
+except one counter of the driver (`+0x58`, §1a) and the two fields named in §1e.
 
 ### 1a. `I3D_driver` — the 3D driver, `g_i3d_driver`
 
@@ -437,16 +437,19 @@ typedef struct ISND_3Dlistener_vtbl {   // 12 slots, `ls3df.dll` table `0x100998
 } ISND_3Dlistener_vtbl;
 ```
 
-### 1e. `I3D_material`, `I3D_pose`, `ITexture`, `IShow` — objects of the factory slots
+### 1e. `I3D_material`, `I3D_pose`, `ITexture`, `IShow`, `ISND_source` — objects of the factory slots
 
-The DLL allocates these objects. `Game.exe` reads the rotation of an `I3D_pose`; of the others it reads
-no field but the table pointer, so their size is not known here and each of their typedefs holds the
-table pointer alone. `create_pose` allocates `0x38` bytes; the fields of `I3D_pose` are read off its
+The DLL allocates these objects. `Game.exe` reads the rotation of an `I3D_pose`, the file name of an
+`ISND_source` and the reference count and the flags of an `I3D_material`, whose typedef ends behind them
+(the object is larger); of the others it reads no field but the table pointer, so their size is not known
+here and each of their typedefs holds the table pointer alone. `create_pose` allocates `0x38` bytes; the fields of `I3D_pose` are read off its
 constructor (`0x10043ba0`) and the setters of its table (§2) in `ls3df.dll`.
 
 ```c
-typedef struct I3D_material {                // the object create_material builds
+typedef struct I3D_material {                // the head of the object create_material builds
     /* +0x00 */ I3D_material_vtbl *vtable;   // [H] the material's table (§1d)
+    /* +0x04 */ int32_t  ref_count;          // [H] 1 at creation; release frees the object at 0
+    /* +0x08 */ uint32_t flags;              // [M] 1 at creation; 0x4000000 = an I3D_anim_material
 } I3D_material;
 ```
 
@@ -473,6 +476,20 @@ typedef struct IShow {                       // the object create_i_show builds
     /* +0x00 */ IShow_vtbl *vtable;          // [H] the media player's table (§1d)
 } IShow;
 ```
+
+```c
+typedef struct ISND_source {                 // the object create_source_2 builds, 0x4c bytes
+    /* +0x00 */ ISND_source_vtbl *vtable;    // [H] the source's table (§1d)
+    /* +0x04 */ int32_t  refcount;           // [H] 1 at creation; release frees the object at 0
+    /* +0x0c */ C_string file_name;          // [H] the file the source was opened with
+} ISND_source;
+```
+
+An `ISND_source` holds the data of one opened sound file. A sound frame points to its source
+(`I3D_sound.source`, `structs/i3d_frame.md` §1d), and `isnd_source_get_file_name` returns the text of
+`file_name`. `create_source_2` (`0x10077610`) allocates `0x4c` bytes, the constructor is `0x10079060`; the
+destructor (`0x100790b0`) drops the reference on the string's block. The other bytes are used inside
+`ls3df.dll` only.
 
 `IShow` is the media player the game opens videos and streamed music with: the entries of
 `C_game`'s media vector (`S_i_show.show`, `structs/game.md`) and `g_recorder_stream`, the stream that
@@ -527,16 +544,16 @@ slot body's `ret N` and the evidence for its name.
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x00 | vtable | H | the driver's constructor in `ls3df.dll` | 222 `Game.exe` calls through `g_i3d_driver`, 149 of them `create_frame`, `mission_init`, `player_ai_walk`, `player_ai`, `player_do_action_button_on_foot`, `player_set_sniper_mode`, `player_start_car_break_in`, `speech_channel_speak_line`, `human_drop_out_items`, `using_object_save_game_load`, `program_process_command` | §1d |
+| +0x00 | vtable | H | the driver's constructor in `ls3df.dll` | 222 `Game.exe` calls through `g_i3d_driver`, 149 of them `create_frame`, `mission_init`, `player_ai_walk`, `player_ai`, `player_do_action_button_on_foot`, `player_set_sniper_mode`, `player_start_car_break_in`, `speech_channel_speak_line`, `human_drop_out_items`, `using_object_save_game_load`, `program_process_command`, `i3d_anim_cache_create_new`, `i3d_model_cache_create_new`, `i3d_sound_cache_create_new`, `particle_create`, `particle_manager_create_particle_from_type`, `particle_manager_create_static_particle`, `cache_base_block_open_model`, `cache_base_block_activate_block`, `mission_update_settings`, `mission_restore_settings`, `engine_init`, `engine_shutdown`, `mission_tick`, `engine_set_wbuffer`, `game_create_easter_egg_detectors`, `game_done`, `game_init`, `game_new_explosion`, `game_new_fire`, `game_new_grenade`, `game_play_3d_sound_by_name`, `game_add_fake_shadow_buffer`, `game_add_frame_for_shadow`, `game_load_differences`, `game_add_hydrant`, `opponent_game_init`, `racing_spawn_winners_scene`, `airplane_create_sounds`, `bridge_game_init`, `bridge_set_steamboat_figures`, `dog_spawn_severed_head`, `dog_create_all_sounds`, `dog_create_sound_slot`, `dropout_init`, `grenade_ai_tick`, `bendable_plant_game_init`, `pumper_game_init`, `pumper_init_sound`, `pumper_panic`, `seagull_flock_game_init`, `railway_switch_game_init`, `wagon_game_init` | §1d |
 | +0x58 | effect_id_counter | H | `particle_effect_init`, `ls3df.dll` (the emitter code) | `particle_effect_init`, `ls3df.dll` (the emitter code) | `particle_effect_init` takes the value as `C_particle_effect.engine_id` and stores it plus one (`structs/particle.md`); the DLL's emitter code post-increments the same field for its own ids; the id is the particle's `owner_guid`, by which the particle batch sorts |
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x00 | vtable | H | the `IGraph` constructor in `ls3df.dll` | the `g_engine` calls of the input, render and texture code, `program_process_command` | §1d |
+| +0x00 | vtable | H | the `IGraph` constructor in `ls3df.dll` | the `g_engine` calls of the input, render and texture code, `program_process_command`, `cache_base_block_open`, `sound_table_construct_sound`, `compass_activate`, `game_save_game_load`, `game_media_create`, `load_progress_callback`, `engine_init`, `engine_shutdown`, `win_message_box`, `engine_new_mission`, `engine_game_loop`, `engine_igraph_error_callback`, `engine_main`, `game_done`, `game_init`, `race_game_loop` | §1d |
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x00 | vtable | H | the sound driver's constructor in `ls3df.dll` | the `g_sound_mgr` calls of the sound code | §1d |
+| +0x00 | vtable | H | the sound driver's constructor in `ls3df.dll` | the `g_sound_mgr` calls of the sound code, `engine_init`, `engine_shutdown`, `mission_open`, `mission_tick`, `game_init` | §1d |
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
@@ -545,7 +562,7 @@ slot body's `ret N` and the evidence for its name.
 | +0x08 | tick | H | the table at `0x100977d8` | not attributed per slot | PC `ret 0x8`; (int32_t): mission_tick passes the frame time `dt_ms`; DLL body `0x100158a0`; developer name, §5 |
 | +0x0c | get_tick_time | H | the table at `0x100977d8` | not attributed per slot | PC `ret 0x4`; DLL body `0x100158c0`; developer name, §5 |
 | +0x10 | get_stats | H | the table at `0x100977d8` | not attributed per slot | PC `ret 0xc`; DLL body `0x10015b10`; developer name, §5 |
-| +0x14 | set_state | H | the table at `0x100977d8` | not attributed per slot | PC `ret 0xc`; DLL string `I3D_driver::SetState` |
+| +0x14 | set_state | H | the table at `0x100977d8` | not attributed per slot | PC `ret 0xc`; DLL string `I3D_driver::SetState`; 62 state numbers, none with a name in the DLL. By the Direct3D call of its body `0x10015b80`: 2 the mip filter, 3 the depth test on or off, 4 W-buffer (1) or Z-buffer (0), 7 dithering |
 | +0x18 | get_state | H | the table at `0x100977d8` | not attributed per slot | PC `ret 0x8`; DLL string `I3D_driver::GetState` |
 | +0x1c | render | H | the table at `0x100977d8` | the scene's `render` (`+0x54`, `structs/i3d_frame.md`), once per frame from `engine_game_loop` | PC `ret 0x8`; (I3D_scene *): renders a scene; developer name from `structs/i3d_frame.md` §9, under the trailing-argument clause of its §1l |
 | +0x20 | draw_point | H | the table at `0x100977d8` | not attributed per slot | PC `ret 0x10`; DLL body `0x10016800`; developer name, §5 |
@@ -703,7 +720,7 @@ slot body's `ret N` and the evidence for its name.
 | +0x8c | is_keyboard_init | H | the table at `0x10099498` | not attributed per slot | PC `ret 0x4`; DLL body `0x1006dd00`; developer name, §5 |
 | +0x90 | keyboard_close | H | the table at `0x10099498` | not attributed per slot | PC `ret 0x4`; DLL body `0x1006dd10`; developer name, §5 |
 | +0x94 | update_keyboard_data | H | the table at `0x10099498` | not attributed per slot | PC `ret 0x4`; DLL body `0x1006dd40`; developer name, §5 |
-| +0x98 | read_key | H | the table at `0x10099498` | not attributed per slot | PC `ret 0x4`; DLL body `0x1006de40`; developer name, §5 |
+| +0x98 | read_key | H | the table at `0x10099498` | not attributed per slot | PC `ret 0x4`; DLL body `0x1006de40`; developer name, §5; returns the scancode (`E_dik_code`) of a key pressed in this frame, or 0 |
 | +0x9c | read_char | H | the table at `0x10099498` | not attributed per slot | PC `ret 0x4`; DLL body `0x1006def0`; developer name, §5 |
 | +0xa0 | is_key_down | M | the table at `0x10099498` | not attributed per slot | PC `ret 0x8`; (int32_t scancode) -> bool: carcyclopedia_tick turns the car while a DirectInput arrow key (200, 0xd0, 0xcd, 0xcb) is held; gui_menu_execute_modal ends the key repeat when it returns 0 |
 | +0xa4 | define_keys | H | the table at `0x10099498` | not attributed per slot | PC `ret 0xc`; DLL body `0x1006df30`; developer name, §5 |
@@ -712,7 +729,7 @@ slot body's `ret N` and the evidence for its name.
 | +0xb0 | key_ctrl | H | the table at `0x10099498` | not attributed per slot | PC `ret 0x4`; DLL body `0x1006dff0`; developer name, §5 |
 | +0xb4 | key_alt | H | the table at `0x10099498` | not attributed per slot | PC `ret 0x4`; DLL body `0x1006e010`; developer name, §5 |
 | +0xb8 | get_shift_keys | H | the table at `0x10099498` | not attributed per slot | PC `ret 0x8`; DLL body `0x1006e030`; developer name, §5 |
-| +0xbc | translate_key | H | the table at `0x10099498` | not attributed per slot | PC `ret 0xc`; DLL body `0x1006e0e0`; developer name, §5 |
+| +0xbc | translate_key | H | the table at `0x10099498` | not attributed per slot | PC `ret 0xc`; DLL body `0x1006e0e0`; developer name, §5; scancode and shift state to a character |
 | +0xc0 | mouse_init | H | the table at `0x10099498` | not attributed per slot | PC `ret 0x8`; DLL body `0x1006e120`; developer name, §5 |
 | +0xc4 | is_mouse_init | H | the table at `0x10099498` | not attributed per slot | PC `ret 0x4`; DLL body `0x1006e240`; developer name, §5 |
 | +0xc8 | mouse_close | H | the table at `0x10099498` | not attributed per slot | PC `ret 0x4`; DLL body `0x1006e250`; developer name, §5 |
@@ -879,6 +896,8 @@ slot body's `ret N` and the evidence for its name.
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
 | +0x00 | vtable | H | `create_material` in `ls3df.dll` | `rail_glass_game_done`, `rail_glass_game_init`, `rail_window_hit`, `rail_window_restore`, `game_done_intern`, `debris_prepare_object`, `glass_shatter_break_frame`, `program_process_command`, `vehicle_dtor`, `vehicle_init_deform_glass_texture`, `vehicle_prepare_deform_zone`, `particle_create`, `glass_shatter_cut_mesh`, `traffic_car_ai` | §1d |
+| +0x04 | ref_count | H | the constructor (`0x1002a350`) and `release` (`0x1002a460`) in `ls3df.dll`, `rail_window_hit`, `vehicle_prepare_deform_zone` (each adds a reference) | `release` | - |
+| +0x08 | flags | M | the constructor (1), the constructor of `I3D_anim_material` (`0x1002a700`, adds `0x4000000`) | `particle_create` | under `0x4000000` `particle_create` gives the particle a mesh and a material of its own and starts its animation at frame 0; the other bits are used inside `ls3df.dll` only |
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
@@ -900,6 +919,12 @@ slot body's `ret N` and the evidence for its name.
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
+| +0x00 | vtable | H | the constructor `0x10079060` in `ls3df.dll` | `ls3df.dll` | §1d |
+| +0x04 | refcount | H | the constructor (1) and `release` (`0x10079180`) in `ls3df.dll` | `release` | - |
+| +0x0c | file_name | H | the constructor (empty) and the destructor in `ls3df.dll` | `isnd_source_get_file_name` | a `C_string` (`structs/string.md`) |
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
 | +0x00 | x | H | `gui_set_clip_rect`, `hud_render_all` | `gui_set_clip_rect`, `hud_render_all` | `hud_render_all` copies the saved record dword by dword |
 | +0x04 | y | H | `gui_set_clip_rect`, `hud_render_all` | `gui_set_clip_rect`, `hud_render_all` | - |
 | +0x08 | width | H | `gui_set_clip_rect`, `hud_render_all` | `gui_set_clip_rect` | clamped to the mode width (`scrn_sx`) |
@@ -910,11 +935,11 @@ slot body's `ret N` and the evidence for its name.
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
 | +0x00 | module_instance | H | `engine_init` | `init` in `ls3df.dll` | the instance of the window class the DLL registers |
-| +0x04 | adapter_index | H | `engine_init` | `init` in `ls3df.dll` | `g_ls3d_setup` byte +0x1 (`structs/app_bootstrap.md`); the DLL logs it as the adapter number |
+| +0x04 | adapter_index | H | `engine_init` | `init` in `ls3df.dll` | `g_ls3d_setup.adapter_index` (`structs/app_bootstrap.md`); the DLL logs it as the adapter number |
 | +0x08 | window_rect | H | `engine_init` | `init` in `ls3df.dll` | `SetRect(50, 50, width, height)`; in windowed mode the DLL places the main window at left, top and sizes it from right, bottom plus the frame metrics |
 | +0x18 | child_window_rect | H | `engine_init` | `init` in `ls3df.dll` | `SetRect(0, 0, width, height)`; the child window is created when flags bit 0x80 is set (the constant 0x10090 always sets it); fullscreen clears the rectangle |
-| +0x28 | bits_per_pixel | H | `engine_init` | `init` in `ls3df.dll` | `g_ls3d_setup_bpp`; the DLL picks a 16- or 32-bit mode from it |
-| +0x29 | refresh_rate | H | `engine_init` | `init` in `ls3df.dll` | `g_ls3d_setup_refresh_rate` |
+| +0x28 | bits_per_pixel | H | `engine_init` | `init` in `ls3df.dll` | `g_ls3d_setup.bpp`; the DLL picks a 16- or 32-bit mode from it |
+| +0x29 | refresh_rate | H | `engine_init` | `init` in `ls3df.dll` | `g_ls3d_setup.refresh_rate` |
 | +0x2c | flags | H | `engine_init` | `init` and other `ls3df.dll` code | fullscreen 0x2, triple buffering 0x4, hardware T&L 0x10, suspend when inactive 0x20, vsync 0x100, antialiasing 2x 0x1000 / 4x 0x2000, multipass 0x4000, clip always 0x8000, and the constant 0x10090 |
 | +0x30 | menu | H | `engine_init` (zero) | `init` in `ls3df.dll` | NULL from the game; in windowed mode with flags bit 0x8 the DLL loads its own menu resource 0x7b |
 | +0x34 | error_callback | H | `engine_init` | the wrapper `0x100685f0` in `ls3df.dll` | `engine_igraph_error_callback`; called with a result code, a level and a text |

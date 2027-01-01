@@ -1,6 +1,6 @@
 # `C_driver` — the AI driver that steers a car along a node path
 
-**Created** 2026-07-11 13:22 +0200 · **Modified** 2026-12-20 20:29 +0100
+**Created** 2026-07-11 13:22 +0200 · **Modified** 2026-12-30 14:00 +0100
 
 One `C_driver` is the per-car AI that physically **steers, throttles and brakes** a car along a
 cached path of nav-graph nodes. It is not police-specific: police pursuits, escape and move-to
@@ -103,7 +103,7 @@ typedef struct C_driver {                    // 0x29c bytes; PC offsets
     /* +0x1d0 */ float    jitter_elapsed_ms;   // [H] accumulates the frame delta in drive_mode 0
     /* +0x1d4 */ float    node_reach_dist;     // [H] 30.0 at ctor/reset; 20..40 per reached node
     /* +0x1d8 */ uint32_t traffic_mode_flags;  // [H] bit map §2a: 0x1 skip the lane-change probe, 0x2 park
-    /* +0x1dc */ uint32_t state_flags;         // [H] bit map §2a
+    /* +0x1dc */ E_driver_state_flags state_flags; // [H] bit map §2a
     /* +0x1e0 */ float    steer;               // [H] steering output, fed to vehicle_set_steer
     /* +0x1e4 */ uint32_t signal_flags;        // [H] bit map §2a
     /* +0x1e8 */ uint32_t brake_light_ms;      // [H] time since the last brake; the light holds 500 ms
@@ -114,7 +114,7 @@ typedef struct C_driver {                    // 0x29c bytes; PC offsets
     /* +0x1fc */ C_actor *target_actor;        // [H] the pursued actor; 1 in drive_mode 0
     /* +0x200 */ C_car   *target_actor_vehicle;// [H] the target's vehicle at dispatch; 1 in drive_mode 0
     /* +0x204 */ C_car   *target_vehicle_now;  // [H] the target's current vehicle, refreshed by the owner
-    /* +0x208 */ uint32_t drive_mode;          // [H] 0 default and move-to, 1 pursue / escape, 2 racing
+    /* +0x208 */ E_drive_mode drive_mode;      // [H] 0 default and move-to, 1 pursue / escape, 2 racing
     /* +0x20c */ int32_t  line_clear_ms;       // [H] += dt; 0 when the line to the target is blocked
     /* +0x210 */ float    brake_lookahead_dist;// [H] the ramped braking look-ahead distance
     /* +0x214 */ uint8_t  path_correction_enabled; // [H] 1 at ctor; gates driver_path_correction
@@ -126,6 +126,14 @@ typedef struct C_driver {                    // 0x29c bytes; PC offsets
     /* +0x298 */ uint8_t  blocked_latch;       // [H] the owner's blocked-driver latch
 } C_driver;
 ```
+
+**The drive mode.** `E_drive_mode` has three values; `driver_tick` switches on it.
+
+| Value | Name | Set by |
+|---|---|---|
+| 0 | `DRIVE_MODE_DEFAULT` | `driver_ctor` (traffic), `pursuit_event_dispatch_move_to_vehicle` |
+| 1 | `DRIVE_MODE_PURSUIT` | `pursuit_event_dispatch_pursuit_vehicle`, `pursuit_event_dispatch_escape_vehicle` |
+| 2 | `DRIVE_MODE_RACING` | `opponent_create_driver` |
 
 **Why the pattern arrays have six and four entries.** In drive_mode 0, while the `flags` sign bit
 says an obstacle is coming toward the car (§2a), `driver_tick` arms the headlight pattern by
@@ -141,7 +149,7 @@ pause of 1000..4999 ms (`flash_pause_ms`, `sound_pause_ms`), after which `driver
 ```c
 typedef struct S_car_node {                   // 0x70 bytes
     /* +0x00 */ float    entry_point[4][3];    // [H] candidate world positions; entry_index picks one
-    /* +0x30 */ float    segment_len[4];       // [H] per entry: the length to the next node's same entry
+    /* +0x30 */ float    segment_len[4];       // [H] per entry: the length to the next node's same entry; racing: from the node before
     /* +0x40 */ uint8_t  entry_lane[4];        // [H] per entry: the road lane it uses
     /* +0x44 */ uint8_t  entry_index;          // [H] the active entry point
     /* +0x45 */ uint8_t  entry_count;          // [H] the number of entries: road lanes of type 2 or 3
@@ -164,8 +172,10 @@ typedef struct S_car_node {                   // 0x70 bytes
 the entry with `node + entry_index * 0xc`; the four `vec3` slots (`0x30` bytes) end exactly where
 the per-entry lengths begin, and `+0x30 + i*4` holds one length per slot. A slot is one lateral
 position across the road (the lane the car takes through that node): `entry_lane` names the road
-lane of each slot, `entry_count` says how many are live, and the racing producer writes only slot
-0.
+lane of each slot, and `entry_count` says how many are live. Of the two racing producers
+`opponent_fill_path_node` writes only slot 0; `opponent_create_driver_path` writes three slots with
+`entry_count` 1: the driving line, the left and the right edge of the track (`structs/racing.md`
+§8b).
 
 ### 1b. `std_vector10` — the swept-path samples
 
@@ -205,7 +215,7 @@ access, with each `.text` hit's base register read; "no access" and "no reader" 
 | +0x068 | next_node_index | H | `driver_fill_start_values` | `driver_optimize_next_checkpoints` | a node index, not a frame |
 | +0x06c | target_pos | H | `driver_tick`, `driver_fill_start_values`, `driver_advance_checkpoint`, `driver_path_correction`, `driver_lane_change_and_park` | `driver_tick`, the steering and braking helpers | - |
 | +0x078 | detour_node_index | H | `driver_tick` | `driver_tick` | in drive modes 1 and 2, after a front hit, `driver_tick` inserts a detour node here and sets `flags` `0x10` and `state_flags` `0x10000000`; once the cursor passes it, or after a static rear hit in reverse, the node is erased and the cursor returns to this index |
-| +0x07c | power_coeff_in_sector | H | `driver_ctor`, `driver_reset` (1.0), `opponent_create_driver`, `racing_update_driver_power_coeff` | `driver_tick` | the racing power coefficient by difficulty (`racing_get_power_coeff_by_difficulty`), x0.7 when the racer leads by 100..150 gates and x0.6 beyond 150 (the opponent's `+0x48` is this driver); drive mode 2 copies it to car `climb_power_floor` (`+0x2018`) while `C_actor+0x5f`, the car in the camera's sector, is set |
+| +0x07c | power_coeff_in_sector | H | `driver_ctor`, `driver_reset` (1.0), `opponent_create_driver`, `racing_update_driver_power_coeff` | `driver_tick` | the racing power coefficient by difficulty (`racing_get_power_coeff_by_difficulty`), x0.7 when the racer is 100 to 150 world units ahead of the player and x0.6 beyond 150, by the distance in whole gates (the opponent's `+0x48` is this driver); drive mode 2 copies it to car `climb_power_floor` (`+0x2018`) while `C_actor+0x5f`, the car in the camera's sector, is set |
 | +0x080 | power_coeff_out_sector | H | `driver_ctor`, `driver_reset` (1.0), `opponent_create_driver`, `racing_update_driver_power_coeff` | `driver_tick` | the same, copied while `C_actor+0x5f` is clear |
 | +0x084 | speed_factor | H | `driver_ctor`, `driver_reset` (1.0), `pursuit_event_dispatch_pursuit_vehicle` / `_escape_vehicle` (the caller's factor), `pursuit_event_dispatch_move_to_vehicle` (1.0) | `driver_tick` | gas = `+0x84 * +0x104` (`police-system/artifacts/boosting.md`) |
 | +0x088 | dir_to_target | H | `driver_tick`, `driver_fill_start_values`, `driver_advance_checkpoint`, the steering and avoidance helpers | `driver_tick`, the braking and avoidance helpers | `driver_tick` zeroes it on a stop order (flag `0x8`) |
@@ -236,8 +246,8 @@ access, with each `.text` hit's base register read; "no access" and "no reader" 
 | +0x154 | sound_off_ms | H | `driver_tick`, `pursuit_event_save_game_load` | `driver_do_sounds` | §1 |
 | +0x15c | sound_count | H | `driver_tick` | `driver_tick`, `driver_do_sounds` | - |
 | +0x15e | sound_pause_ms | H | `driver_tick` | `driver_do_sounds` | - |
-| +0x160 | path | H | `driver_ctor`, `driver_dtor`, `driver_tick`, `pursuit_event_dispatch_escape_vehicle`, `pursuit_event_dispatch_move_to_vehicle` (`std_vector70_*`), `opponent_tick_overtake`, `pursuit_event_tick`, `pursuit_event_tick_driver`, `traffic_car_activate_elements`, `traffic_car_deactivate_element`; `traffic_car_ai`, `pursuit_event_save_game_load` (resize, then the word copy of the saved nodes) | every helper; `pursuit_event_tick` (`driver_path_node_at`), `pursuit_event_recompile_path`, `pursuit_event_save_game_save`, `pursuit_event_save_game_load`, `traffic_car_get_bridge_car_count`, `traffic_car_seat_pedestrian_as_driver` | §1a, §4; the alloc byte, then begin `+0x164`, end `+0x168`, cap `+0x16c` |
-| +0x170 | path_cursor | H | `driver_tick`, `driver_advance_checkpoint`, the three dispatchers (0, then 1 once built), `pursuit_event_tick_driver` (sets the cursor and adds 1), `pursuit_event_save_game_load` | `driver_tick` and every helper, `traffic_car_get_bridge_car_count`, `traffic_car_seat_pedestrian_as_driver`, `pursuit_event_save_game_save` | - |
+| +0x160 | path | H | `driver_ctor`, `driver_dtor`, `driver_tick`, `pursuit_event_dispatch_escape_vehicle`, `pursuit_event_dispatch_move_to_vehicle` (`std_vector70_*`), `opponent_tick_overtake`, `pursuit_event_tick`, `pursuit_event_tick_driver`, `traffic_car_activate_elements`, `traffic_car_deactivate_element`; `traffic_car_ai`, `pursuit_event_save_game_load` (resize, then the word copy of the saved nodes) | every helper; `pursuit_event_tick` (`driver_path_node_at`), `pursuit_event_recompile_path`, `pursuit_event_save_game_save`, `pursuit_event_save_game_load`, `traffic_car_get_bridge_car_count`, `traffic_car_seat_pedestrian_as_driver`, `opponent_create_driver_path`, `opponent_end_overtake`, `opponent_test_node_vs_track_edges`, `opponent_overtake`, `opponent_get_next_driver_route`, `opponent_get_prev_driver_route`, `opponent_get_next_driver_route_from`, `opponent_get_prev_driver_route_from` | §1a, §4; the alloc byte, then begin `+0x164`, end `+0x168`, cap `+0x16c` |
+| +0x170 | path_cursor | H | `driver_tick`, `driver_advance_checkpoint`, the three dispatchers (0, then 1 once built), `pursuit_event_tick_driver` (sets the cursor and adds 1), `pursuit_event_save_game_load`, `opponent_game_init`, `opponent_create_driver_path`, `racing_end_race`, `opponent_tick_overtake`, `opponent_end_overtake`, `opponent_overtake` | `driver_tick` and every helper, `traffic_car_get_bridge_car_count`, `traffic_car_seat_pedestrian_as_driver`, `pursuit_event_save_game_save`, `opponent_create_driver_path`, `opponent_tick_overtake`, `opponent_end_overtake`, `opponent_overtake`, `opponent_get_next_driver_route`, `opponent_get_prev_driver_route` | - |
 | +0x174 | prev_node_index | H | `driver_fill_start_values`, `driver_advance_checkpoint`, `pursuit_event_save_game_load` | `driver_tick`, `driver_fill_start_values`, `driver_optimize_next_checkpoints`, `driver_advance_checkpoint`, `driver_last_route_in_brake_path_tol`, `driver_lane_change_and_park`, `pursuit_event_save_game_save` | - |
 | +0x178 | path_extend_request | H | `driver_advance_checkpoint`, `driver_last_route_in_brake_path` (1), `traffic_car_activate_elements`, `traffic_car_adopt_car_with_new_driver` (0); `traffic_car_ai` | `traffic_car_ai` | `traffic_car_ai` clears it, drops the passed nodes, extends the path to the next crossing (`roads_find_car_path_to_next_crossing`) and calls `traffic_car_prepare_next_direction` |
 | +0x17c | speed_limit | H | `driver_ctor` (17.0), `driver_tick`, `driver_fill_start_values`, `pursuit_event_save_game_load` | `driver_tick` (`vehicle_set_speed_limit`), `pursuit_event_save_game_save` | 17.0 at ctor; the node's `speed_cap` * `speed_jitter`, or 1000.0 outside drive_mode 0 |
@@ -249,7 +259,7 @@ access, with each `.text` hit's base register read; "no access" and "no reader" 
 | +0x190 | exit_segment_xz | H | `traffic_car_activate_elements`, `traffic_car_ai`, `pursuit_event_save_game_load` | `traffic_car_activate_elements`, `traffic_car_ai`, `pursuit_event_save_game_save` | the line `vec2_line_intersect` cuts the corner entries with |
 | +0x198 | unused_198 | U | - | - | no access |
 | +0x19c | flags | H | `driver_ctor`, `driver_reset` (0), `driver_tick` and five helpers, `pursuit_event_dispatch_move_to_vehicle` (`0x10`), `pursuit_event_save_game_load`, `traffic_car_activate_elements`, `traffic_car_prepare_next_direction`, `traffic_car_ai`, `pursuit_event_drop_actor_references` | `driver_tick` and five helpers, `traffic_car_ai`, `pursuit_event_save_game_save` | §2a |
-| +0x1a0 | predicted_obstacle | H | `driver_ctor`, `driver_predict_collision`, `pursuit_event_drop_actor_references` (0) | `driver_tick`, `driver_lane_change_and_park`, `driver_predict_collision`; `traffic_car_ai`, `pursuit_event_save_game_save` | `racing_predict_car_collision` supplies it in drive_mode 2 |
+| +0x1a0 | predicted_obstacle | H | `driver_ctor`, `driver_predict_collision`, `pursuit_event_drop_actor_references` (0) | `driver_tick`, `driver_lane_change_and_park`, `driver_predict_collision`; `traffic_car_ai`, `pursuit_event_save_game_save`, `opponent_tick_overtake`, `opponent_overtake` | `racing_predict_car_collision` supplies it in drive_mode 2 |
 | +0x1a4 | lane_obstacle | H | `driver_ctor`, `driver_lane_change_and_park` (out argument), `traffic_car_ai` (0) | `traffic_car_ai`, `pursuit_event_drop_actor_references`, `pursuit_event_save_game_save` | when two elements' `+0x1a4` point at each other's car, the one behind clears its own and sets `traffic_mode_flags` `0x1`; `pursuit_event_save_game_load` re-resolves the saved reference |
 | +0x1a8 | unused_1a8 | U | - | - | no `C_driver` access: the `[eax+0x1a8]` of `driver_reset` is car `+0x218` through the `C_Vehicle` |
 | +0x1ac | lock_crossings | H | `driver_ctor`, `driver_dtor`, `traffic_car_ai`, `traffic_car_lock_crossing`, `traffic_car_deactivate_element` | `driver_dtor`, `traffic_car_clear_lane_blocking`, `traffic_car_lock_crossing` | `structs/traffic_car.md` §1e; the alloc byte, then `+0x1b0`, `+0x1b4`, `+0x1b8`; stride `0x22`; no access in this unit but the ctor and dtor |
@@ -261,7 +271,7 @@ access, with each `.text` hit's base register read; "no access" and "no reader" 
 | +0x1d0 | jitter_elapsed_ms | H | `driver_ctor`, `driver_fill_start_values` | `driver_fill_start_values` | wraps to 0 at `+0x1cc` |
 | +0x1d4 | node_reach_dist | H | `driver_ctor`, `driver_reset` (30.0), `driver_advance_checkpoint`, `traffic_car_ai` | `driver_lane_change_and_park` | `(rand % 0x28 + 0x14)` per reached node; the park manoeuvre of `traffic_car_ai` stores `(rand % 40 + 20) x dist x 0.01`, at least 25 |
 | +0x1d8 | traffic_mode_flags | H | `driver_ctor`, `driver_reset` (0), `traffic_car_ai`, `traffic_car_seat_pedestrian_as_driver`, `pursuit_event_save_game_load` | `driver_tick`, `driver_lane_change_and_park`, `driver_predictive_sphere_lane_cross`, `pursuit_event_save_game_save` | §2a |
-| +0x1dc | state_flags | H | `driver_ctor`, `driver_reset`, `driver_tick`, `driver_lane_change_and_park`, `driver_predict_collision`, `traffic_car_seat_pedestrian_as_driver` (clears `0x2`), `pursuit_event_save_game_load` | `driver_tick`, `driver_optimize_next_checkpoints`, `driver_path_correction`, `driver_lane_change_and_park`, `driver_predict_collision`, `traffic_car_ai`, `pursuit_event_save_game_save` | §2a |
+| +0x1dc | state_flags | H | `driver_ctor`, `driver_reset`, `driver_tick`, `driver_lane_change_and_park`, `driver_predict_collision`, `traffic_car_seat_pedestrian_as_driver` (clears `0x2`), `pursuit_event_save_game_load` | `driver_tick`, `driver_optimize_next_checkpoints`, `driver_path_correction`, `driver_lane_change_and_park`, `driver_predict_collision`, `traffic_car_ai`, `pursuit_event_save_game_save`, `opponent_tick_overtake` | §2a |
 | +0x1e0 | steer | H | `driver_ctor`, `driver_tick`, `driver_turn`, `pursuit_event_save_game_load` | `driver_tick` (`vehicle_set_steer`), `driver_turn`, `pursuit_event_save_game_save` | - |
 | +0x1e4 | signal_flags | H | `driver_ctor`, `driver_reset`, `driver_tick`, `driver_advance_checkpoint`, `driver_lane_change_and_park`, `driver_predictive_sphere_lane_cross`, `driver_do_lights`, `driver_do_sounds` | the same functions | §2a |
 | +0x1e8 | brake_light_ms | H | `driver_ctor`, `driver_do_lights` | `driver_do_lights` | - |
@@ -272,11 +282,11 @@ access, with each `.text` hit's base register read; "no access" and "no reader" 
 | +0x1fc | target_actor | H | `driver_ctor` (0), `driver_tick` (1 in drive_mode 0), `pursuit_event_dispatch_pursuit_vehicle`, `pursuit_event_tick` (the record's target, or 0 with `+0x204` set), `pursuit_event_save_game_load` | `driver_predict_collision`, `pursuit_event_drop_actor_references`, `pursuit_event_save_game_save` | - |
 | +0x200 | target_actor_vehicle | H | `driver_ctor` (0), `driver_tick` (1 in drive_mode 0), `pursuit_event_dispatch_pursuit_vehicle` (`target+0x98`), `pursuit_event_tick` (the record's `chase_object`, or 0 with `+0x204` set), `pursuit_event_save_game_load` | `driver_predict_collision`, `pursuit_event_drop_actor_references`, `pursuit_event_save_game_save` | - |
 | +0x204 | target_vehicle_now | H | `driver_ctor` (0), `pursuit_event_tick` (S_ELEMENT `+0x08`, or 0) | `driver_predict_collision` | in drive_mode 2 a predicted collision with this car stops the driver (`state_flags \|= 0x1000`) |
-| +0x208 | drive_mode | H | `driver_ctor` (0), `pursuit_event_dispatch_pursuit_vehicle` / `_escape_vehicle` (1), `pursuit_event_dispatch_move_to_vehicle` (0), `pursuit_event_save_game_load` | `driver_tick` (its main switch) and seven helpers, `pursuit_event_save_game_save` | in mode 2 `driver_predict_collision` asks `racing_predict_car_collision` for the obstacle |
+| +0x208 | drive_mode | H | `driver_ctor` (0), `pursuit_event_dispatch_pursuit_vehicle` / `_escape_vehicle` (1), `pursuit_event_dispatch_move_to_vehicle` (0), `pursuit_event_save_game_load`, `opponent_create_driver` | `driver_tick` (its main switch) and seven helpers, `pursuit_event_save_game_save` | `E_drive_mode` (§1); in mode 2 `driver_predict_collision` asks `racing_predict_car_collision` for the obstacle |
 | +0x20c | line_clear_ms | H | `driver_ctor` (2000), `driver_tick` | `driver_tick` | `driver_tick` adds dt and zeroes it when `collision_test_line_horizontal_static` from `car_pos` along `dir_to_target` hits |
 | +0x210 | brake_lookahead_dist | H | `driver_ctor`, `driver_reset`, `driver_tick`, `driver_ramp_brake_distance` | `driver_tick`, `driver_ramp_brake_distance`, `driver_last_route_in_brake_path`, `driver_compute_corner_speed_limit`, `driver_predict_collision` | ramps toward `brake_onset_dist` |
-| +0x214 | path_correction_enabled | H | `driver_ctor` (1), `pursuit_event_tick_driver` (0, then 1 after `driver_tick`) | `driver_tick`, `driver_path_correction` | the pursuit suppresses the path correction for one tick when the target lies behind the car and more than 0.6 away |
-| +0x218 | end_speed_cap | H | `driver_ctor`, `driver_reset` (0), `pursuit_event_dispatch_pursuit_vehicle` (1000.0), `_escape_vehicle`, `_move_to_vehicle`, `pursuit_event_save_game_load` | `driver_tick`, `pursuit_event_save_game_save` | replaces `target_speed` when it is lower and the cursor is on the last node |
+| +0x214 | path_correction_enabled | H | `driver_ctor` (1), `pursuit_event_tick_driver` (0, then 1 after `driver_tick`), `opponent_end_overtake`, `opponent_overtake` | `driver_tick`, `driver_path_correction` | the pursuit suppresses the path correction for one tick when the target lies behind the car and more than 0.6 away |
+| +0x218 | end_speed_cap | H | `driver_ctor`, `driver_reset` (0), `pursuit_event_dispatch_pursuit_vehicle` (1000.0), `_escape_vehicle`, `_move_to_vehicle`, `pursuit_event_save_game_load`, `opponent_create_driver` | `driver_tick`, `pursuit_event_save_game_save` | replaces `target_speed` when it is lower and the cursor is on the last node |
 | +0x21c | throttle_hold_ms | H | `driver_ctor`, `driver_reset` (1), `driver_tick` (`+= dt`; in drive_mode 0 with an oncoming obstacle -3000 when the obstacle is kind 2, the player, else -1500) | `driver_tick` | the gas is 0 while it is below 1, so a driver facing an oncoming obstacle waits 3 s for the player and 1.5 s for anything else |
 | +0x220 | stuck_ms | H | `driver_ctor`, `driver_reset` (0), `driver_tick` | `driver_tick`, `pursuit_event_tick` | `+= dt` only while reversing (`flags` `0x1` or `0x10`), on a detour node, or in mode 1 facing an oncoming obstacle; 0 on every other tick. The pursuit acts (element state 1) once it passes 20 s (10 s with no target vehicle) with a static front or rear hit and the car in the camera's sector |
 | +0x224 | committed_node | H | `driver_ctor`, `driver_set_car` (-1) | `driver_tick`, `driver_advance_checkpoint` | - |
@@ -297,10 +307,10 @@ access, with each `.text` hit's base register read; "no access" and "no reader" 
 | `flags` | `0x10000` | a crossing was passed | `driver_advance_checkpoint` sets it when the node the cursor leaves is not an edge; `traffic_car_ai` acts on it (`cross_approach`, `cross_node`, the turn bits); `driver_tick` clears it |
 | `flags` | `0x1000000` / `0x2000000` | the turn chosen at the path's last crossing, left / right | set by `traffic_car_activate_elements` and `traffic_car_prepare_next_direction`; `traffic_car_ai` moves them into `0x100` / `0x200` |
 | `flags` | sign bit | oncoming obstacle | `driver_predict_collision` sets it when the predicted obstacle's forward axis points back along the probe; in drive_mode 0 it arms the flash and sound patterns and the throttle hold |
-| `state_flags` (`+0x1dc`) | `0x1` | the lane change is blocked | `driver_lane_change_and_park` sets it; `traffic_car_ai` then steps `entry_index` back and clears the park bit |
-| `state_flags` | `0x2` | stopped after the park manoeuvre; kept across ticks | `driver_tick` masks the word with `0x10000002` each tick; read by `traffic_car_ai`, cleared by `traffic_car_seat_pedestrian_as_driver` |
-| `state_flags` | `0x1000` | stop for the target | `driver_predict_collision` in drive_mode 2 |
-| `state_flags` | `0x10000000` | a detour node is in the path; kept across ticks | `driver_tick` sets it with the detour node (`+0x78`) |
+| `state_flags` (`+0x1dc`) | `0x1` `DRIVER_STATE_LANE_BLOCKED` | the lane change is blocked | `driver_lane_change_and_park` sets it; `traffic_car_ai` then steps `entry_index` back and clears the park bit |
+| `state_flags` | `0x2` `DRIVER_STATE_PARKED` | stopped after the park manoeuvre; kept across ticks | `driver_tick` masks the word with `0x10000002` each tick; read by `traffic_car_ai`, cleared by `traffic_car_seat_pedestrian_as_driver` |
+| `state_flags` | `0x1000` `DRIVER_STATE_STOP_FOR_TARGET` | stop for the target | `driver_predict_collision` in drive_mode 2 |
+| `state_flags` | `0x10000000` `DRIVER_STATE_DETOUR` | a detour node is in the path; kept across ticks | `driver_tick` sets it with the detour node (`+0x78`) |
 | `traffic_mode_flags` (`+0x1d8`) | `0x1` | skip the lane-change probe | `traffic_car_ai` sets it to break a mutual block (`+0x1a4`) and clears it (`&= 2`) after every traffic tick |
 | `traffic_mode_flags` | `0x2` | park manoeuvre | `traffic_car_ai` sets it with `entry_index + 1` onto a type-3 (parking) lane; the stop flag `0x8` then switches the engine off, the lane change uses the current node and sets `state_flags` `0x1` when blocked, and `driver_predictive_sphere_lane_cross` sets `flags` `0x8` once the car is in the lane |
 | `signal_flags` (`+0x1e4`) | `0x1` / `0x2` | left / right indicator | `driver_do_lights` mirrors them to `car+0x20c` bits 1 / 2 |
@@ -312,14 +322,14 @@ access, with each `.text` hit's base register read; "no access" and "no reader" 
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x00 | entry_point | H | `opponent_fill_path_node` (slot 0), `pursuit_event_dispatch_escape_vehicle` and `pursuit_event_dispatch_move_to_vehicle` (the end node), `pursuit_event_recompile_path` (entry 0 from the crossing position, copied to entries 1 to 3), `roads_find_car_path_to_next_crossing`, `roads_find_car_path_from_node_to_crossing`, `traffic_car_activate_elements`, `opponent_create_driver_path` | `driver_reset`, the steering helpers; `traffic_car_ai`, `pursuit_event_recompile_path`, `pursuit_event_save_game_save` (word copy of the nodes), `opponent_create_driver_path`, `driver_compute_radius`, `driver_last_route_in_brake_path_tol`, `driver_predict_collision`, `pursuit_event_tick_driver` | §1a |
-| +0x30 | segment_len | H | `opponent_fill_path_node` (slot 0), `traffic_car_activate_elements`, `traffic_car_ai`, `driver_tick`, `pursuit_event_dispatch_escape_vehicle` and `pursuit_event_dispatch_move_to_vehicle` (the end node's segment) | `driver_last_route_in_brake_path` | per entry, the length to the next node's same entry; summed for the look-ahead |
+| +0x00 | entry_point | H | `opponent_fill_path_node` (slot 0), `pursuit_event_dispatch_escape_vehicle` and `pursuit_event_dispatch_move_to_vehicle` (the end node), `pursuit_event_recompile_path` (entry 0 from the crossing position, copied to entries 1 to 3), `roads_find_car_path_to_next_crossing`, `roads_find_car_path_from_node_to_crossing`, `traffic_car_activate_elements`, `opponent_create_driver_path` | `driver_reset`, the steering helpers; `traffic_car_ai`, `pursuit_event_recompile_path`, `pursuit_event_save_game_save` (word copy of the nodes), `opponent_create_driver_path`, `driver_compute_radius`, `driver_last_route_in_brake_path_tol`, `driver_predict_collision`, `pursuit_event_tick_driver`, `opponent_end_overtake`, `opponent_test_node_vs_track_edges`, `opponent_overtake` | §1a |
+| +0x30 | segment_len | H | `opponent_fill_path_node` (slot 0), `traffic_car_activate_elements`, `traffic_car_ai`, `driver_tick`, `pursuit_event_dispatch_escape_vehicle` and `pursuit_event_dispatch_move_to_vehicle` (the end node's segment), `opponent_create_driver_path`, `opponent_overtake` | `driver_last_route_in_brake_path` | per entry, the length to the next node's same entry; `opponent_create_driver_path` stores the distance from the node before (`0x0060f498`), for the two overtaking nodes see `structs/racing.md` §8d; summed for the look-ahead |
 | +0x40 | entry_lane | H | `traffic_car_activate_elements`, `traffic_car_ai` | `traffic_car_activate_elements`, `traffic_car_ai`, `traffic_car_prepare_next_direction` | per entry, the road lane (type 2 or 3) it uses; indexes the lane counters behind `+0x58` / `+0x5c` |
 | +0x44 | entry_index | H | `opponent_fill_path_node` (0); `traffic_car_ai`, `pursuit_event_dispatch_escape_vehicle` and `pursuit_event_dispatch_move_to_vehicle` (0, the end node), `pursuit_event_tick` (0, its stack path nodes), `traffic_car_seat_pedestrian_as_driver`, `opponent_create_driver_path` | `driver_reset`, `driver_predict_collision`, the steering helpers; `traffic_car_ai`, `traffic_car_seat_pedestrian_as_driver` | the steering also reads the next node's byte, `node[i+1]+0x44` |
 | +0x45 | entry_count | H | `traffic_car_activate_elements`, `traffic_car_ai`, `opponent_fill_path_node` (1), `driver_tick` (1), `pursuit_event_dispatch_escape_vehicle` and `pursuit_event_dispatch_move_to_vehicle` (1, the end node), `pursuit_event_tick` (1, its stack path nodes), `opponent_create_driver_path` | `traffic_car_activate_elements`, `traffic_car_ai` | the bound of the entry loops; `traffic_car_ai` parks only while `entry_index < this - 1` |
 | +0x46 | driving_lane_count | H | `traffic_car_activate_elements`, `traffic_car_ai`, `opponent_fill_path_node` (1), `driver_tick` (1), `pursuit_event_dispatch_escape_vehicle` and `pursuit_event_dispatch_move_to_vehicle` (1, the end node), `pursuit_event_tick` (1, its stack path nodes), `opponent_create_driver_path` | `traffic_car_activate_elements`, `traffic_car_prepare_next_direction` | the lane choice at the last crossing (`exit_entry_index`) |
 | +0x48 | speed_cap | H | `traffic_car_activate_elements`, `traffic_car_ai` (road node `+0x10`, crossing `+0xc`), `opponent_fill_path_node` (1000.0), `driver_tick` (100.0, 10.0), `pursuit_event_dispatch_escape_vehicle` and `pursuit_event_dispatch_move_to_vehicle` (5.0 on the end node; escape first sets 1000.0 on every node), `pursuit_event_recompile_path` (the road node's or crossing's speed_limit), `pursuit_event_tick` (1000.0; 10.0 on the route's end node without a chase object, its stack path nodes), `opponent_create_driver_path` | `driver_fill_start_values`, `driver_compute_corner_speed_limit` | `speed_limit = this * speed_jitter`; `driver_compute_corner_speed_limit` takes the minimum |
-| +0x4c | reach_radius | H | `traffic_car_activate_elements`, `traffic_car_ai` (3.5, an edge 1.5), `opponent_fill_path_node` (0.5), `driver_tick` (1.0), `pursuit_event_dispatch_escape_vehicle` and `pursuit_event_dispatch_move_to_vehicle` (1.5, the end node), `pursuit_event_tick` (2.0 close range, 3.0 direct-follow restart, 1.5 road route, its stack path nodes), `opponent_create_driver_path` | `driver_advance_checkpoint`, `driver_compute_brake_pedal`, `driver_compute_corner_speed_limit`, `driver_compute_radius` | the node counts as reached below it; `driver_compute_radius` clamps the segment lengths to it, and the pedal and corner formulas subtract it from the distance |
+| +0x4c | reach_radius | H | `traffic_car_activate_elements`, `traffic_car_ai` (3.5, an edge 1.5), `opponent_fill_path_node` (0.5), `driver_tick` (1.0), `pursuit_event_dispatch_escape_vehicle` and `pursuit_event_dispatch_move_to_vehicle` (1.5, the end node), `pursuit_event_tick` (2.0 close range, 3.0 direct-follow restart, 1.5 road route, its stack path nodes), `opponent_create_driver_path` | `driver_advance_checkpoint`, `driver_compute_brake_pedal`, `driver_compute_corner_speed_limit`, `driver_compute_radius`, `opponent_overtake` | the node counts as reached below it; `driver_compute_radius` clamps the segment lengths to it, and the pedal and corner formulas subtract it from the distance |
 | +0x50 | turn_radius_cap | H | `driver_compute_radius` | the braking helpers | `clamp_len * tan(angle / 2)`; `0x497423f0` = straight |
 | +0x54 | claim_flag | H | `traffic_car_activate_elements` (`byte [crossing + k * 0x34 + 0x28]`, slot `k`'s `claim_flag`, for the first node and for each node a crossing's `first_node[k]` names), `traffic_car_ai`, `pursuit_event_recompile_path` (`*(node + 0x64) + 0x0c`), `opponent_fill_path_node` (1), `driver_tick` (1), `pursuit_event_dispatch_escape_vehicle` and `pursuit_event_dispatch_move_to_vehicle` (1, the appended end node), `pursuit_event_tick` (1, its stack path nodes), `opponent_create_driver_path` | `traffic_car_ai` | gates the crossing lock range (`structs/roads.md` §2c) |
 | +0x58 | straight_lane_counter | H | `traffic_car_activate_elements`, `traffic_car_prepare_next_direction` | `driver_tick`, `driver_advance_checkpoint` | points at the `straight_reservations` byte of one lane of one of the crossing's road slots (`structs/roads.md` §1e): crossing `+0x31` + slot x `0x34` + lane x 8, the lanes starting at slot `+0x14`; the count `S_LOCKCROSS` `blocks_a` holds (`structs/traffic_car.md` §1e); with `flags` `0x300` clear the car waits at the node while it is non-zero |
@@ -408,9 +418,9 @@ unit), `g_railway_semaphore_states` and `g_game_semaphore_states`. The index is 
 (`structs/game.md` §4d). Phases 0..4 are red, 5..8 green and 9 orange.
 
 The symbols are the array bases (element [0]): every reference is `test byte [reg*4 + <symbol>], 4`
-(`f6 04 85 2c c2 63 00 04`), so the index scales from the symbol itself; the dword before each
-table (`0x0063c228` = `0x00594700`, `0x0063cd30` = `0x0060b1a0`) is unrelated data with no
-reference.
+(`f6 04 85 2c c2 63 00 04`), so the index scales from the symbol itself; the dword before two
+of the tables is the last slot of another class's vtable: `0x0063c228` is slot 3 of the net event at `0x0063c21c`
+(`event_msg_door_state_deserialize`), `0x0063cd30` is slot 38 of `g_seagull_flock_vt` (`stub_noop_args8_0060b1a0`).
 
 **The two writers** are the path builders `traffic_car_activate_elements` and
 `pursuit_event_recompile_path`. Both point `+0x68` at one of three phase variables:

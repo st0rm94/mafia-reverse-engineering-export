@@ -1,6 +1,6 @@
 # `G_CarDatabase` — the car catalogue
 
-**Created** 2026-08-23 16:22 +0200 · **Modified** 2026-12-04 13:19 +0100
+**Created** 2026-08-23 16:22 +0200 · **Modified** 2026-12-30 12:36 +0100
 
 The read-only catalogue behind every car in the game: which models exist, what each is called,
 which colours it has, what it is worth to steal, and which of race, championship and Free Ride it
@@ -160,7 +160,7 @@ Every field is written by `car_database_init`, which reads the file whole.
 | +0x60 | display_name | H | `car_database_init` | `car_database_get_car_name` | - |
 | +0x80 | manufacturer | H | `car_database_init` | `car_database_collect_cars_by_manufacturer` | tested as `1 << n` |
 | +0x84 | race_mask | H | `car_database_init` | `car_database_is_enabled_for_race`, `loadsave_race_cars_unlock_from_car`, `garage_add_car_by_index`, `garage_add_car_by_actor`, `garage_game_done` | the three `garage_` functions read it through `car_database_get_car` and pass it to `loadsave_race_cars_enable` |
-| +0x88 | class_mask | H | `car_database_init` | `car_database_is_enabled_for_championship`, `car_database_get_car_class_mask`, `car_database_collect_cars_by_class_mask` | ² |
+| +0x88 | class_mask | H | `car_database_init` | `car_database_is_enabled_for_championship`, `car_database_get_car_class_mask`, `car_database_collect_cars_by_class_mask`, `racing_generate_qualification` | ² |
 | +0x8c | steal_mask | H | `car_database_init` | `garage_can_steal_car_model` (`garage+0x98 & +0x8c`) | ³ |
 | +0x90 | steal_time_ms | H | `car_database_init` | `car_database_get_steal_time` | the fallback is 15000 |
 | +0x94 | unread_94 | U | `car_database_init` | - | 0 in all 83 records; no reader in the class, at the 13 callsites of the record getters or in the copy at `S_car_details +0x00` (.text scan) |
@@ -224,7 +224,7 @@ The class has no accessor: every getter bounds its index first.
 | 0x0055c370 | `car_database_init` | `Init__13G_CarDatabaseFv` | 0x002ba350 | CONFIRMED | loads `carindex.def` and `playerindex.def` whole |
 | 0x0055c440 | `car_database_close` | `Close__13G_CarDatabaseFv` | 0x002ba4c0 | CONFIRMED | frees both buffers, zeroes the counts |
 | 0x0055c480 | `car_database_get_car` | `GetCar__13G_CarDatabaseFUi` | 0x002ba520 | CONFIRMED | the record of a packed id; `fallback_car` while unloaded, entry 0 when out of range |
-| 0x0055c4b0 | `car_database_get_car_details` | `GetCarDetails__13G_CarDatabaseFUi` | 0x002ba570 | CONFIRMED | the detail record, or 0 |
+| 0x0055c4b0 | `car_database_get_car_details` | `GetCarDetails__13G_CarDatabaseFUi` | 0x002ba570 | CONFIRMED | the detail record, NULL while the table is not loaded |
 | 0x0055c4e0 | `car_database_get_player_record` | - | - | - | the player record, NULL when unloaded (§6) |
 | 0x0055c510 | `car_database_get_player_model` | `GetPlayerModel__13G_CarDatabaseFUi` | 0x002ba5c0 | CONFIRMED | a character model name, `"-"` on a miss (§1c) |
 | 0x0055c540 | `car_database_get_car_name` | `GetCarName__13G_CarDatabaseFUi` | 0x002ba610 | CONFIRMED | `display_name` |

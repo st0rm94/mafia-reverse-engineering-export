@@ -1,6 +1,6 @@
 # `C_clock` — the working clock actor
 
-**Created** 2026-08-12 20:08 +0200 · **Modified** 2026-12-25 19:42 +0100
+**Created** 2026-08-12 20:08 +0200 · **Modified** 2027-01-01 12:16 +0100
 
 An actor whose model is a clock: it resolves three named child frames as clock hands, seeds them
 from the **machine's real wall clock** when the scene starts, and rotates them forward once per
@@ -47,7 +47,7 @@ decomp's `this+N` accesses; no function outside the class touches the band.
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x00 | base | H | `clock_ctor` (vtable `g_clock_vt`, kind `+0x10` = `0x22`), `clock_game_init` (`+0x65` = 1, the `C_actor` save-exclusion byte: the savegame skips the clock) | the `C_actor` methods of `structs/actor.md`; `clock_init` (`+0x68`, the lookup root) | the inherited band |
+| +0x00 | base | H | `clock_ctor` (vtable `g_clock_vt`, kind `+0x10` = `0x22`), `clock_game_init` (`+0x65` = 1, the `C_actor` save-exclusion byte: the savegame skips the clock) | the `C_actor` methods of `structs/actor.md`; `clock_init` (`+0x68`, the lookup root), `clock_dtor` | the inherited band |
 | +0x70 | hand_hour | H | `clock_init` | `clock_init`, `clock_game_init`, `clock_ai_tick` | `clock_init` fails without it |
 | +0x74 | hand_minute | H | `clock_init` | `clock_init`, `clock_game_init`, `clock_ai_tick` | `clock_init` fails without it |
 | +0x78 | hand_second | H | `clock_init` | `clock_game_init`, `clock_ai_tick` | every use is guarded by `if (hand_second != 0)` |
@@ -84,7 +84,7 @@ The class has no accessor of its own.
 | 0x00477380 | `clock_init` | `Init__7C_clockFP9I3D_frame` | 0x00147960 | CONFIRMED | slot 18; `actor_init`, then the three by-name child lookups (§4); succeeds on `hand_hour && hand_minute` |
 | 0x004773f0 | `thunk_stub_noop_args4_00461180` | `DuplicateFrom__7C_clockFP7C_actor` | 0x00147a20 | base-stub | slot 21; a 5-byte `jmp` to the shared one-argument no-op; the PS2 body is an empty return. The same thunk fills `C_bottle`'s slot 21 (`structs/bottle.md` §3c) ¹ |
 | 0x00477400 | `clock_game_init` | `GameInit__7C_clockFv` | 0x00147a30 | CONFIRMED | slot 25; zeroes the angles and `ms_accum`, `actor_game_init`, raises `+0x65`, seeds the angles from `GetLocalTime` and poses the hands (§5) |
-| 0x00477540 | `thunk_actor_game_done` | `GameDone__7C_clockFv` | 0x00147bb0 | CONFIRMED | slot 26; a 5-byte `jmp` to `actor_game_done`, as the 8-byte PS2 body is a tail-jump to the `C_actor` `GameDone` ¹ |
+| 0x00477540 | `clock_game_done` | `GameDone__7C_clockFv` | 0x00147bb0 | CONFIRMED | slot 26; a 5-byte `jmp` to `actor_game_done`, as the 8-byte PS2 body is a tail-jump to the `C_actor` `GameDone` ¹ |
 | 0x00477550 | `clock_ai_tick` | `AI__7C_clockFUi` | 0x00147bc0 | CONFIRMED | slot 13; accumulates the frame delta, steps the minute (and on a wrap the hour) once per 60000 ms, poses the hands (§5) |
 | 0x004776f0 | `stub_noop_args4_004776f0` | `Update__7C_clockFUi` | 0x00147dd0 | base-stub | slots 14, 15, 36, 37; the shared one-argument no-op of the `C_actor` family (§6a) |
 | 0x00477700 | `stub_ret0_args0_00477700` | `SaveGameGetSize__7C_clockFv` | 0x00147de0 | base-stub | slots 22, 35; returns 0, so the savegame stores nothing for the clock (§6a) |
@@ -153,15 +153,16 @@ which is **60 seconds**. There is no 24-hour dial anywhere in this game.
 
 **`clock_game_init`** (vtable slot 25) zeroes `+0x80`, `+0x84`, `+0x7c` (in that order), chains
 `actor_game_init`, raises `+0x65` (the `C_actor` save-exclusion byte), then calls the Win32
-**`GetLocalTime`** and converts the real time of day into radians:
+**`GetLocalTime`** and converts its hour and minute into radians. The seconds are not used, so the hands
+are up to 59 seconds late; the second hand starts at 0:
 
 ```
 angle_hour   = wHour   * 2 * pi/12       // 30 deg per hour  -> a 12-hour dial
 angle_minute = wMinute * 2 * pi/60       //  6 deg per minute
 ```
 
-**`clock_ai_tick`** (vtable slot 13) accumulates elapsed milliseconds and, once a full minute
-(`60000` ms) has passed:
+**`clock_ai_tick`** (vtable slot 13) accumulates elapsed milliseconds and, once more than
+`60000` ms are collected, takes `60000` off (one minute per call at most):
 
 ```
 angle_minute += pi/30                    //  6 deg per minute
@@ -198,10 +199,12 @@ behaviour is precise:
 
 The PS2 build has the same arithmetic (§6d).
 
-**Why it ships unnoticed:** `ms_accum` counts **real** milliseconds and `clock_game_init` re-seeds
-from `GetLocalTime` on **every scene load**. The error is therefore exactly **zero for the first
-hour of continuous play in one scene**, and a mission rarely runs that long. The minute hand and the
-second sub-dial are right at all times.
+**When it shows:** `ms_accum` counts **real** milliseconds and `clock_game_init` re-seeds from
+`GetLocalTime` on **every scene load**. The minute hand starts at the minute of the computer's clock,
+so the first boundary comes when it passes 12: 60 minutes minus the start minute after the scene
+start, at most one minute more. Up to that first full hour **on the dial** the error is zero; how
+long the scene has run does not matter. The minute hand and the second sub-dial are right at all
+times. This is a static reading, a possible game bug (§8).
 
 ## 6. PC vs PS2
 
@@ -219,7 +222,7 @@ family shares:
 | `SaveGameGetSize__7C_clockFv` | 22 | `stub_ret0_args0_00477700` |
 | `SaveGameSave__7C_clockFPPv` | 23 | `stub_rettrue_args4_00477710` |
 | `SaveGameLoad__7C_clockFPPv` | 24 | `stub_rettrue_args4_00477710` |
-| `GameDone__7C_clockFv` | 26 | `thunk_actor_game_done` |
+| `GameDone__7C_clockFv` | 26 | `clock_game_done` |
 
 Slots 19 and 20 (`SaveData`, `LoadData`) hold `stub_rettrue_args4_00477710` too; the PS2 class
 declares neither. Slot 21 = `DuplicateFrom` is confirmed independently in
@@ -302,6 +305,7 @@ statement-for-statement with its PS2 twin (§6c).
 
 ## 8. Open items
 
-1. **The §5a hour-hand lag in game** is untested: stay in one scene for more than an hour of real
-   time near a clock. After the first hour boundary the hour hand should sit 15° behind, and 30°
-   after two.
+1. **The §5a hour-hand lag in game** is untested (static reading). Set the clock of the computer a few
+   minutes before a full hour, load a scene with a clock and stay near it. When the minute hand passes
+   12, the hour hand should spring back 15°, half the way between two hour marks, and 15° more at each
+   further full hour.

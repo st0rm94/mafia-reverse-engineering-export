@@ -1,6 +1,6 @@
 # `C_car` — the car entity
 
-**Created** 2026-07-23 10:48 +0200 · **Modified** 2026-12-25 19:42 +0100
+**Created** 2026-07-23 10:48 +0200 · **Modified** 2026-12-31 18:20 +0100
 
 The car ENTITY: the seat / owner system, model-level (CARINIT) switching, collision, damage and
 deform, save and load, the per-frame AI and update. Its physics and drivetrain half is the embedded
@@ -83,7 +83,7 @@ typedef struct C_car {                      // 0x21f4 bytes; PC offsets
     /* +0x2070 */ uint8_t path_ahead_cached;         // [H] cached: no wheel on a drivable surface
     /* +0x2071 */ uint8_t driverless_roll;           // [H] the driver is dead; the car rolls on
     /* +0x2074 */ float driverless_steer;            // [H] the steer value of that roll
-    /* +0x2078 */ float fuel_dummy_pos[3];           // [H] the FUEL dummy, model space; zero without one
+    /* +0x2078 */ S_vector fuel_dummy_pos;           // [H] the FUEL dummy, model space; zero without one
     /* +0x2084 */ S_vector tank_dummy_pos;           // [H] the TANK dummy, model space
     /* +0x2090 */ float tank_hit_radius;             // [H] |bbox extent| * 0.5 of the TANK frame
     /* +0x2094 */ int32_t tank_hit_count;            // [H] fuel-tank hits left
@@ -198,9 +198,9 @@ vector holds one `S_car_level` (`structs/car_save_record.md` §1l) per `vehicles
 through `g_car_current_dropout_record_queue` (`car_ai_tick` points it at `+0x2134`) and
 `car_track_record_key` (§6a) removes, the last one per call; the damage queue the records of §8.
 
-**The other array fields.** `prev_pos`, `fuel_dummy_pos`, `boarding_driver_pos`,
+**The other array fields.** `prev_pos`, `boarding_driver_pos`,
 `lane_cross_sphere_pos`, `playback_prev_pos`, `net_pos`, `net_velocity`, `net_correction`,
-`net_previous_velocity`, `net_received_velocity` and `net_correction_velocity` are one 3D vector each, x, y, z; `tank_dummy_pos` is an `S_vector`.
+`net_previous_velocity`, `net_received_velocity` and `net_correction_velocity` are one 3D vector each, x, y, z; `fuel_dummy_pos` and `tank_dummy_pos` are `S_vector`s.
 `net_quat[4]` is one quaternion, the body orientation. `net_velocity_change_rate[3]` has one entry per axis:
 `car_apply_net_event_msg` copies `net_velocity` into `net_previous_velocity` and stores the message's velocity, then
 sets each entry to `(net_previous_velocity - net_velocity)` divided by the seconds since the last message, times 0.12
@@ -254,7 +254,7 @@ typedef struct C_car_vtbl {                 // 41 slots, table `0x0063bc08`
     /* +0x8c */ C_actor_vt_get_program *get_program;                             // [H] slot 35, the C_actor slot
     /* +0x90 */ C_actor_vt_coll_tester *coll_tester;                             // [H] slot 36, the C_actor slot
     /* +0x94 */ C_actor_vt_sounds_change *sounds_change;                         // [H] slot 37, the C_actor slot
-    /* +0x98 */ C_actor_vt_slot_38 *slot_38;                                     // [H] slot 38, the C_actor slot
+    /* +0x98 */ C_actor_vt_slot_38 *apply_net_event_msg;                         // [H] slot 38, the C_actor slot
     /* +0x9c */ C_car_vt_net_snapshot_state *net_snapshot_state;                 // [H] slot 39, `car_net_snapshot_state`
     /* +0xa0 */ C_car_vt_clear_collision_damage_records *clear_collision_damage_records; // [H] slot 40, `thunk_car_clear_collision_damage_records`
 } C_car_vtbl;
@@ -338,8 +338,8 @@ the field's address. The band is reached only by `car_*` code and the named exte
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x0000 | actor | H | `car_ctor` (`actor_ctor`) | `box_ai_tick`, `box_solve_impulse_vs_car`, `game_car_gun_tick`, `event_msg_car_damage_serialize`, `ai_fight_manager_tick`, `ai_follow_manager_load`, `camera_begin_mode`, `camera_end_mode`, `camera_tick`, `garage_destroy_car`, `hud_render_all`, `net_session_handle_event_msg`, `net_session_partition_peers_by_relevance`, `opponent_do_recover`, `opponent_end_overtake`, `opponent_game_init`, `opponent_overtake`, `opponent_recover`, `opponent_test_node_vs_cars`, `opponent_tick`, `opponent_tick_overtake`, `pumper_choose_next_action`, `pumper_save_game_load`, `pumper_save_game_save`, `racing_do_gates`, `racing_game_init`, `racing_remove_opponent_at`, `racing_tick`, `vehicle_game_init`; `police_manager_acquire_from_pool_by_name`; `police_manager_deploy_vehicle_from_pool`; `police_manager_free_temp_car`; `police_manager_game_done`; `police_manager_register_actor`; `police_manager_vehicle_pool_pop_random`; `traffic_car_ai`, `police_manager_tick`, `police_manager_try_dispatch_pursuit_for_target` (address), `police_manager_spawn_patrol_car_reinforcements_at_radius` (address), `entity_dispatch_event`, `police_board_release_all_group_vehicles`, `pursuit_event_dispatch_pursuit_vehicle`, `pursuit_event_save_game_save`, `racing_predict_car_collision`, `traffic_car_game_done`, `traffic_car_hit`, `traffic_car_is_possible_coll`, `traffic_car_registry_set_hidden`, `entity_action_tick`, `game_scratch_add`, `wagon_ai`, `car_react_to_collision`, `game_tick_car_sound_manager`, `ai_action_new_kick_driver`, `entity_save_action_man`, `pedestrian_manager_try_send_pedestrian_to_parked_car`, `entity_ai`, `human_find_blocking_drawbridge`, `player_ai`, `player_update_controls`, `player_do_action_button_in_car`, `player_start_car_break_in`, `program_process_command` | the base; `structs/actor.md` |
-| +0x0070 | vehicle | H | `car_ctor` (the `C_Vehicle` ctor), `player_do_action_button_in_car` | `box_solve_impulse_vs_car`, `game_car_gun_tick`, `event_msg_car_damage_deserialize`, `ai_fight_followship_must_car_hunt`, `event_msg_car_damage_serialize`, `opponent_tick_overtake`, `player_do_action_button_in_car`, `ai_fight_manager_tick`, `camera_apply_desired_pos_car`, `camera_begin_mode`, `camera_tick`, `human_death`, `opponent_do_recover`, `opponent_game_init`, `opponent_overtake`, `opponent_test_node_vs_cars`, `opponent_tick`, `opponent_tick_recover`, `pumper_ai`, `pumper_choose_next_action`, `pumper_end_pump_fuel`, `racing_tick`; `traffic_car_ai`, `police_manager_acquire_from_pool_by_name`, `police_manager_tick`, `police_manager_try_dispatch_pursuit_for_target`, `police_manager_spawn_patrol_car_reinforcements_at_radius`, `ai_groups_tick` (by address), `game_init` (by address), `mission_active_actor_take` (by address), `player_update_controls` (by address), `wagon_ai` (by address), `ai_path_find_spec_node_from_coll_list`, `ai_path_find_spec_node_from_plane`, `ai_path_find_spec_node_from_positions` (a car blocker's `vehicle.dyn_coll_record.radius`), `opponent_create_driver_path`, `racing_get_segment_bank_for_car`, `engine_new_mission`, `traffic_car_registry_set_hidden`, `traffic_car_seat_pedestrian_as_driver`, `game_scratch_add`, `game_tick`, `game_tick_car_sound_manager`, `human_save_game_load`, `player_ai`, `player_ai_drive`, `player_start_car_break_in`, `program_process_command` | the embedded sub-object; `structs/vehicle.md` and §4a |
+| +0x0000 | actor | H | `car_ctor` (`actor_ctor`) | `box_ai_tick`, `box_solve_impulse_vs_car`, `game_car_gun_tick`, `event_msg_car_damage_serialize`, `ai_fight_manager_tick`, `ai_follow_manager_load`, `camera_begin_mode`, `camera_end_mode`, `camera_tick`, `garage_destroy_car`, `hud_render_all`, `net_session_handle_event_msg`, `net_session_partition_peers_by_relevance`, `opponent_do_recover`, `opponent_end_overtake`, `opponent_game_init`, `opponent_overtake`, `opponent_recover`, `opponent_test_node_vs_cars`, `opponent_tick`, `opponent_tick_overtake`, `pumper_choose_next_action`, `pumper_save_game_load`, `pumper_save_game_save`, `racing_do_gates`, `racing_game_init`, `racing_remove_opponent_at`, `racing_tick`, `vehicle_game_init`; `police_manager_acquire_from_pool_by_name`; `police_manager_deploy_vehicle_from_pool`; `police_manager_free_temp_car`; `police_manager_game_done`; `police_manager_register_actor`; `police_manager_vehicle_pool_pop_random`; `traffic_car_ai`, `police_manager_tick`, `police_manager_try_dispatch_pursuit_for_target` (address), `police_manager_spawn_patrol_car_reinforcements_at_radius` (address), `entity_dispatch_event`, `police_board_release_all_group_vehicles`, `pursuit_event_dispatch_pursuit_vehicle`, `pursuit_event_save_game_save`, `racing_predict_car_collision`, `traffic_car_game_done`, `traffic_car_hit`, `traffic_car_is_possible_coll`, `traffic_car_registry_set_hidden`, `entity_action_tick`, `game_scratch_add`, `wagon_ai`, `car_react_to_collision`, `game_tick_car_sound_manager`, `ai_action_new_kick_driver`, `entity_save_action_man`, `pedestrian_manager_try_send_pedestrian_to_parked_car`, `entity_ai`, `human_find_blocking_drawbridge`, `player_ai`, `player_update_controls`, `player_do_action_button_in_car`, `player_start_car_break_in`, `program_process_command`, `game_init`, `game_invalidate_actor`, `game_box_recompile_for_car`, `game_box_count_group_on_car`, `game_box_place_at_dest`, `pumper_start_refuel`, `pumper_can_pump` | the base; `structs/actor.md` |
+| +0x0070 | vehicle | H | `car_ctor` (the `C_Vehicle` ctor), `player_do_action_button_in_car` | `box_solve_impulse_vs_car`, `game_car_gun_tick`, `event_msg_car_damage_deserialize`, `ai_fight_followship_must_car_hunt`, `event_msg_car_damage_serialize`, `opponent_tick_overtake`, `player_do_action_button_in_car`, `ai_fight_manager_tick`, `camera_apply_desired_pos_car`, `camera_begin_mode`, `camera_tick`, `human_death`, `opponent_do_recover`, `opponent_game_init`, `opponent_overtake`, `opponent_test_node_vs_cars`, `opponent_tick`, `opponent_tick_recover`, `pumper_ai`, `pumper_choose_next_action`, `pumper_end_pump_fuel`, `racing_tick`; `traffic_car_ai`, `police_manager_acquire_from_pool_by_name`, `police_manager_tick`, `police_manager_try_dispatch_pursuit_for_target`, `police_manager_spawn_patrol_car_reinforcements_at_radius`, `ai_groups_tick` (by address), `game_init` (by address), `mission_active_actor_take` (by address), `player_update_controls` (by address), `wagon_ai` (by address), `ai_path_find_spec_node_from_coll_list`, `ai_path_find_spec_node_from_plane`, `ai_path_find_spec_node_from_positions` (a car blocker's `vehicle.dyn_coll_record.radius`), `opponent_create_driver_path`, `racing_get_segment_bank_for_car`, `engine_new_mission`, `traffic_car_registry_set_hidden`, `traffic_car_seat_pedestrian_as_driver`, `game_scratch_add`, `game_tick`, `game_tick_car_sound_manager`, `human_save_game_load`, `player_ai`, `player_ai_drive`, `player_start_car_break_in`, `program_process_command`, `mission_actor_cache_take`, `game_box_place_at_dest`, `pumper_start_refuel`, `pumper_can_pump` | the embedded sub-object; `structs/vehicle.md` and §4a |
 | +0x1fb8 | occupant_damage_sum | H | `car_update` | `car_extended_update`, `car_update` | zeroed each frame, then the sum of the pending occupant damage (seat `+0x9c`) `car_update` hands to the occupants (vtable `+0x7c`, hit type 5); `car_extended_update` passes it on, above 0.1, to every passenger in `+0x2248` (`structs/car_extended.md`) |
 | +0x1fbc | shadow_on | H | `car_game_init`, `car_set_shadow_enabled` | `car_set_shadow_enabled` | - |
 | +0x1fc0 | ai_probe_local | H | `car_init` | `car_get_ai_probe_point` (address), `car_get_navigation_corners`, `car_is_possible_collision` (address), `opponent_game_init`, `traffic_car_activate_elements` | §1 ¹ |
@@ -535,7 +535,7 @@ that together make a car non-solid, non-enterable and still visible.
 | +0x8c | get_program | H | the table at `0x0063bc08` | not attributed per slot | the `C_actor` slot 35 |
 | +0x90 | coll_tester | H | the table at `0x0063bc08` | not attributed per slot | the `C_actor` slot 36 |
 | +0x94 | sounds_change | H | the table at `0x0063bc08` | not attributed per slot | the `C_actor` slot 37 |
-| +0x98 | slot_38 | H | the table at `0x0063bc08` | not attributed per slot | the `C_actor` slot 38 |
+| +0x98 | apply_net_event_msg | H | the table at `0x0063bc08` | not attributed per slot | the `C_actor` slot 38; `car_apply_net_event_msg` |
 | +0x9c | net_snapshot_state | H | the table at `0x0063bc08` | `car_game_init` | `car_net_snapshot_state` |
 | +0xa0 | clear_collision_damage_records | H | the table at `0x0063bc08` | `car_game_done` | `thunk_car_clear_collision_damage_records` |
 
@@ -688,7 +688,7 @@ are PC-only.
 | 0x00470c50 | `car_set_enter_protect1` | `SetEnterProtect1__5C_carFib` | 0x0013e880 | CONFIRMED | Seat-claimed guard — one door at a time |
 | 0x00470c90 | `car_get_wheel_coll` | `GetCarWheelColl__5C_carFPbi` | 0x0013e8c0 | CONFIRMED | Reads `(contact+0x120 >> 3) & 1` into an out bool array for `min(count, car+0x5b0)` contacts (array `car+0xd24` = PS2 `+0xf8c`, flag `+0x120` = PS2 `+0x1fc` bit 8) |
 | 0x00470ce0 | `car_set_wheel_coll` | `SetCarWheelColl__5C_carFPbi` | 0x0013e950 | CONFIRMED | Sets or clears bit 8 of `contact+0x120` per an in bool array, the same loop as `GetCarWheelColl` |
-| 0x00470d30 | `car_is_usable` | `IsCarUsable__5C_carFUi` | 0x0013ea10 | CONFIRMED | `(mask & 1)` → three `float > 0` tests (fuel `+0xd1c` included) + two byte flags + a `0x40000000` contact-array loop. Body-exact. Harvested from `Update`'s callee set |
+| 0x00470d30 | `car_is_usable` | `IsCarUsable__5C_carFUi` | 0x0013ea10 | CONFIRMED | tests the car by the bits of `E_car_usable`, all chosen ones must hold: `CAR_USABLE_CAN_DRIVE` (1) engine and gearbox pool and fuel above 0, not dead, driver alive, no wheel lost; `CAR_USABLE_ON_WHEELS` (2) below speed 1.0 at least 3 wheels in contact; `CAR_USABLE_WHEEL_CONTACT` (4) a whole wheel in contact among the even and among the odd wheel indices. The script command passes all bits |
 | 0x00470ea0 | `car_get_navigation_corners` | `GetNavigationPoints__5C_carFfR8S_vectorR8S_vectorR8S_vectorR8S_vector` | 0x0013ec60 | CONFIRMED | The four footprint corners from the bbox fields `+0x254` / `+0x25c` / `+0x26c` / `+0x274` inflated by the margin argument, at the AI ground height `+0x1fc4`. 5-parameter signature exact. 192 vs 180 B |
 | 0x00470f60 | `car_on_act_state_changed` | `ChangeState__5C_carFv` | 0x0013ed20 | CONFIRMED | Three-way dispatch on the act state `+0x1c` (PS2 `+0x5c`): state 2 teardown, state 1 installs `car_wake_up` in the WU callback slot, state 0 re-enables sounds and clears it. 304 vs 448 B |
 | 0x00471090 | `car_set_shadow_enabled` | `ShadowCarOn__5C_carFb` | 0x0013eee0 | CONFIRMED | Idempotent through the cached flag `+0x1fbc`; `game_add` / `del_frame_for_shadow` around the shadow object at `+0x2118`. 176 vs 224 B |
@@ -745,7 +745,7 @@ the shared container helpers of the unit that the class's methods call (§5b).
 | 0x00474590 | `car_seat_vector_insert_n` | - | - | - | `std::vector<seat>::insert`, stride `0xa0`. ONE callsite, `car_init`, receiver `lea ecx,[ebp+0x2108]` — the header of the seat vector whose records live at `car+0x210c` |
 | 0x004748a0 | `car_tyre_surface_vector_insert_n` | - | - | - | `std::vector<S_TYRE_SURFACE>::insert`, stride `0x5c` (`structs/vehicle.md` §1m). ONE callsite, `car_load_tyre_surfaces`; the stride is corroborated independently by `car_convert_tyre_surface` writing that record out to `+0x58` |
 | 0x00474bd0 | `stl_uninit_copy_stride_0x1c` | - | - | - | a shared container helper of the unit (§5b) |
-| 0x00474c10 | `stl_copy_back_stride_0x18` | - | - | - | a shared container helper of the unit (§5b) |
+| 0x00474c10 | `stl_fill_n_stride_0x18` | - | - | - | a shared container helper of the unit (§5b) |
 | 0x00474c40 | `car_carinit_vector_copy` | - | - | - | CARINIT level-vector helper, one owner, class-specific stride |
 | 0x00474c80 | `car_carinit_vector_copy_back` | - | - | - | CARINIT level-vector helper, one owner, class-specific stride |
 
@@ -871,7 +871,7 @@ literally `1` at every one, disassembled rather than inferred. The chase AI read
 string helper class linked into this cluster (`structs/string.md`); they shift the ranks an
 order-alignment comparison computes. Also `collision_earliest_contact_between_spheres`
 (`0x00470880`), `i3d_frame_match_deform_roof` (`0x00473f90`), and the shared STL helpers
-`stl_uninit_copy_stride_0x1c` (27 callsites across ≥10 owners), `stl_copy_back_stride_0x18` (10
+`stl_uninit_copy_stride_0x1c` (27 callsites across ≥10 owners), `stl_fill_n_stride_0x18` (10
 across 7), `vec_count_stride_0x4/0x8/0x18` and `vector_erase_range_dwords`, which §3d lists because
 the class's methods call them.
 
@@ -988,6 +988,7 @@ user-parameter string and appends one zone per recognised tag:
 
 The counts come from the 446 shipped `.4ds` models that carry any `[DEFORM ...]` tag. Two frames
 spell the tag `DEFORMGLASS` without the space and are not recognised, so they get no zone.
+The nine types are the enum `E_deform_zone_type` (`DEFORM_ZONE_BODY` 1 .. `DEFORM_ZONE_ROOF` 9, 0 = no tag found).
 
 | Zone offset | Type | Meaning |
 |---|---|---|

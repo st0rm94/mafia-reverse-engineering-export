@@ -1,6 +1,6 @@
 # The Win32 bootstrap translation unit — `winmain`, the host helpers and the CD check
 
-**Created** 2026-08-23 11:15 +0200 · **Modified** 2026-12-22 08:41 +0100
+**Created** 2026-08-23 11:15 +0200 · **Modified** 2026-12-27 20:18 +0100
 
 This file documents **translation units, not a class.** Every function of its own unit is a free function, with no `this`,
 no vtable and no receiver, so there is no `C_*` type to reconstruct and no vtable coverage table to keep. It is the PC's Win32
@@ -30,12 +30,12 @@ and CRT rows are listed here, and rows a class owns stay in that class's doc as 
 | `g_load_progress_last_reported` | `0x006f91d8` | the last fraction reported, the throttle of `load_progress_callback` | `load_progress_callback` | `load_progress_callback` |
 | `g_joy_device_list` | `0x006f92d0` | the joystick vector of `Main.cpp`'s initializer block, whose allocator byte `g_joy_device_list_alloc` is the object at `0x006f92cc` | `joy_device_list_static_ctor`, `joy_device_list_static_dtor`, `joy_devices_init` | 10 functions |
 | `g_engine` | `0x006f9528` | the `IGraph` object `LS3DF.dll`'s `GetIGraph()` returns (§6a) | `engine_init`, `engine_shutdown` | 76 functions |
-| `g_ls3d_setup` | `0x006f952c` | the persisted settings block, §1a; each field has its own symbol, so this row counts the block's own uses | - | `engine_igraph_error_callback`, `engine_init`, `engine_main`, `ls3d_setup_static_init`, `thunk_ls3d_setup_static_init` |
+| `g_ls3d_setup` | `0x006f952c` | the persisted settings block, one `S_ls3d_setup` (§1a) | `ls3d_setup_static_init`, `thunk_ls3d_setup_static_init`, `engine_main`, `engine_igraph_error_callback` | `engine_init`, `engine_main`, `engine_igraph_error_callback`, `engine_set_wbuffer`, `game_media_create` |
 
 ### 1a. `S_ls3d_setup` — the persisted engine settings block, `0x3f` bytes
 
 `0x006f952c`, packed, written to and read from the registry value `LS3D_setup` under `HKLM\Software\Illusion Softworks\Mafia`. The
-fields are the globals `g_ls3d_setup_<field>`; the name is the game's own name for the block, and `display_` is taken by the
+global is `g_ls3d_setup`, the game's own name for the block; `display_` is taken by the
 `C_mission + 0x90` sub-object. The **bold** words of §2a are the captions of the setup program's dialog (§9). The block holds no array.
 
 ```c
@@ -106,36 +106,36 @@ block copy at `0x005f9ab2` (15 dwords, a word and a byte), and `engine_main` (`0
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x0 | `version_tag` | H | `ls3d_setup_static_init` | `engine_main` | the `0x14` test is on this global, not on the registry copy (§9) |
-| +0x1 | `adapter_index` | H | `ls3d_setup_static_init` | `engine_init` | copied into `IGRAPH_INIT_DESC.adapter_index` (`structs/ls3d_engine.md` §1g) |
-| +0x2 | `width` | H | `ls3d_setup_static_init` | `engine_init` | the RIGHT member of `IGRAPH_INIT_DESC.window_rect` and `child_window_rect` (`SetRect`) |
-| +0x6 | `height` | H | `ls3d_setup_static_init` | `engine_init` | the BOTTOM member of the same two rectangles |
-| +0xa | `bpp` | H | `ls3d_setup_static_init` | `engine_init` | its low byte goes to `IGRAPH_INIT_DESC.bits_per_pixel` |
-| +0xe | `refresh_rate` | H | `ls3d_setup_static_init` | `engine_init` | the **refresh rate** list; its low byte goes to `IGRAPH_INIT_DESC.refresh_rate`, beside `bits_per_pixel` |
-| +0x12 | `antialiasing` | H | `ls3d_setup_static_init` | `engine_init` | the **fullscene antialiasing** list; compared with 4 and 2 -> mode bits `0x2000` / `0x1000` ¹ |
-| +0x13 | `multipass_rendering` | H | `ls3d_setup_static_init` | `engine_init` | **Multipass rendering** ¹ |
-| +0x14 | `clip_always` | H | `ls3d_setup_static_init` | `engine_init` | **Clip always** ¹ |
-| +0x15 | `fullscreen` | H | `ls3d_setup_static_init` | `engine_init` | **Fullscreen** ¹ |
-| +0x16 | `hw_transform_lighting` | H | `ls3d_setup_static_init` | `engine_init` | **Hardware Transform & Lighting** ¹ |
-| +0x17 | `vsync` | H | `ls3d_setup_static_init` | `engine_init` | **Vertical synchronization** ¹ |
-| +0x18 | `low_detail_textures` | H | `ls3d_setup_static_init` | `engine_init` | **Low detail** textures |
-| +0x19 | `triple_buffering` | H | `ls3d_setup_static_init` | `engine_init` | **Triple buffering** ¹ |
-| +0x1a | `truecolor_lightmaps` | H | `ls3d_setup_static_init` | `engine_init` | **Truecolor** lightmaps |
-| +0x1b | `compressed_textures` | H | `ls3d_setup_static_init` | `engine_init` | **Compressed** textures |
-| +0x1c | `truecolor_textures` | H | `engine_igraph_error_callback`, `ls3d_setup_static_init` | `engine_init` | **Truecolor** textures ² |
-| +0x1d | `sound_disabled` | H | `ls3d_setup_static_init` | `engine_init`, `game_media_create` | the **Sound** check box: `engine_init` calls `ISndGetDriver()` only when it is 0, and `game_media_create` reads it too |
-| +0x1e | `eax_disabled` | H | `ls3d_setup_static_init` | `engine_init` | **Disable EAX** |
-| +0x1f | `suspend_when_inactive` | H | `ls3d_setup_static_init` | `engine_init` | **Suspend when inactive** ¹ |
-| +0x20 | `software_mixing_only` | H | `ls3d_setup_static_init` | `engine_init` | **Software mixing only** |
-| +0x21 | `speaker_config` | H | `ls3d_setup_static_init` | - | the **speaker configuration** list; a scan of `.text` for `0x006f954d` finds only the default filler's store, so `Game.exe` never reads it; `Setup.exe`'s dialog reads and writes it (§9) |
-| +0x22 | `language` | H | `ls3d_setup_static_init` | - | the **language** list; the same scan for `0x006f954e..0x006f9551` finds only the default filler's store; `engine_init` takes the language from `tables\version.txt`, not from this field; `Setup.exe` reads and writes it (§9) |
-| +0x26 | `wbuffer_enabled` | H | `ls3d_setup_static_init` | `engine_set_wbuffer` | the **W Buffer** check box ³ |
-| +0x27 | `details_scale` | H | `engine_main`, `ls3d_setup_static_init` | `engine_main` | `structs/mission.md` §1a; restored through `mission_settings_set_details_scale` |
-| +0x2b | `draw_distance_scale` | H | `engine_main`, `ls3d_setup_static_init` | `engine_main` | restored through `mission_settings_set_draw_distance_scale` |
-| +0x2f | `effects_quality` | H | `engine_main`, `ls3d_setup_static_init` | `engine_main` | restored through `mission_settings_set_effects_quality` |
-| +0x33 | `sounds_quality` | H | `engine_main`, `ls3d_setup_static_init` | `engine_main` | restored through `mission_settings_set_sounds_quality` |
-| +0x37 | `shadow_quality_idx` | H | `engine_main`, `ls3d_setup_static_init` | `engine_main` | restored through `mission_settings_set_shadow_quality` |
-| +0x3b | `particles_quality` | H | `engine_main`, `ls3d_setup_static_init` | `engine_main` | restored through `mission_settings_set_particles_quality` |
+| +0x0 | `version_tag` | H | `ls3d_setup_static_init`, `ls3d_setup_set_defaults` | `engine_main`, `engine_igraph_error_callback` | the `0x14` test is on this global, not on the registry copy (§9) |
+| +0x1 | `adapter_index` | H | `ls3d_setup_static_init`, `ls3d_setup_set_defaults` | `engine_init` | copied into `IGRAPH_INIT_DESC.adapter_index` (`structs/ls3d_engine.md` §1g) |
+| +0x2 | `width` | H | `ls3d_setup_static_init`, `ls3d_setup_set_defaults` | `engine_init` | the RIGHT member of `IGRAPH_INIT_DESC.window_rect` and `child_window_rect` (`SetRect`) |
+| +0x6 | `height` | H | `ls3d_setup_static_init`, `ls3d_setup_set_defaults` | `engine_init` | the BOTTOM member of the same two rectangles |
+| +0xa | `bpp` | H | `ls3d_setup_static_init`, `ls3d_setup_set_defaults` | `engine_init` | its low byte goes to `IGRAPH_INIT_DESC.bits_per_pixel` |
+| +0xe | `refresh_rate` | H | `ls3d_setup_static_init`, `ls3d_setup_set_defaults` | `engine_init` | the **refresh rate** list; its low byte goes to `IGRAPH_INIT_DESC.refresh_rate`, beside `bits_per_pixel` |
+| +0x12 | `antialiasing` | H | `ls3d_setup_static_init`, `ls3d_setup_set_defaults` | `engine_init` | the **fullscene antialiasing** list; compared with 4 and 2 -> mode bits `0x2000` / `0x1000` ¹ |
+| +0x13 | `multipass_rendering` | H | `ls3d_setup_static_init`, `ls3d_setup_set_defaults` | `engine_init` | **Multipass rendering** ¹ |
+| +0x14 | `clip_always` | H | `ls3d_setup_static_init`, `ls3d_setup_set_defaults` | `engine_init` | **Clip always** ¹ |
+| +0x15 | `fullscreen` | H | `ls3d_setup_static_init`, `ls3d_setup_set_defaults` | `engine_init` | **Fullscreen** ¹ |
+| +0x16 | `hw_transform_lighting` | H | `ls3d_setup_static_init`, `ls3d_setup_set_defaults` | `engine_init` | **Hardware Transform & Lighting** ¹ |
+| +0x17 | `vsync` | H | `ls3d_setup_static_init`, `ls3d_setup_set_defaults` | `engine_init` | **Vertical synchronization** ¹ |
+| +0x18 | `low_detail_textures` | H | `ls3d_setup_static_init`, `ls3d_setup_set_defaults` | `engine_init` | **Low detail** textures |
+| +0x19 | `triple_buffering` | H | `ls3d_setup_static_init`, `ls3d_setup_set_defaults` | `engine_init` | **Triple buffering** ¹ |
+| +0x1a | `truecolor_lightmaps` | H | `ls3d_setup_static_init`, `ls3d_setup_set_defaults` | `engine_init` | **Truecolor** lightmaps |
+| +0x1b | `compressed_textures` | H | `ls3d_setup_static_init`, `ls3d_setup_set_defaults` | `engine_init` | **Compressed** textures |
+| +0x1c | `truecolor_textures` | H | `engine_igraph_error_callback`, `ls3d_setup_static_init`, `ls3d_setup_set_defaults` | `engine_init` | **Truecolor** textures ² |
+| +0x1d | `sound_disabled` | H | `ls3d_setup_static_init`, `ls3d_setup_set_defaults` | `engine_init`, `game_media_create` | the **Sound** check box: `engine_init` calls `ISndGetDriver()` only when it is 0, and `game_media_create` reads it too |
+| +0x1e | `eax_disabled` | H | `ls3d_setup_static_init`, `ls3d_setup_set_defaults` | `engine_init` | **Disable EAX** |
+| +0x1f | `suspend_when_inactive` | H | `ls3d_setup_static_init`, `ls3d_setup_set_defaults` | `engine_init` | **Suspend when inactive** ¹ |
+| +0x20 | `software_mixing_only` | H | `ls3d_setup_static_init`, `ls3d_setup_set_defaults` | `engine_init` | **Software mixing only** |
+| +0x21 | `speaker_config` | H | `ls3d_setup_static_init`, `ls3d_setup_set_defaults` | - | the **speaker configuration** list; a scan of `.text` for `0x006f954d` finds only the default filler's store, so `Game.exe` never reads it; `Setup.exe`'s dialog reads and writes it (§9) |
+| +0x22 | `language` | H | `ls3d_setup_static_init`, `ls3d_setup_set_defaults` | - | the **language** list; the same scan for `0x006f954e..0x006f9551` finds only the default filler's store; `engine_init` takes the language from `tables\version.txt`, not from this field; `Setup.exe` reads and writes it (§9) |
+| +0x26 | `wbuffer_enabled` | H | `ls3d_setup_static_init`, `ls3d_setup_set_defaults` | `engine_set_wbuffer` | the **W Buffer** check box ³ |
+| +0x27 | `details_scale` | H | `engine_main`, `ls3d_setup_static_init`, `ls3d_setup_set_defaults` | `engine_main` | `structs/mission.md` §1a; restored through `mission_settings_set_details_scale` |
+| +0x2b | `draw_distance_scale` | H | `engine_main`, `ls3d_setup_static_init`, `ls3d_setup_set_defaults` | `engine_main` | restored through `mission_settings_set_draw_distance_scale` |
+| +0x2f | `effects_quality` | H | `engine_main`, `ls3d_setup_static_init`, `ls3d_setup_set_defaults` | `engine_main` | restored through `mission_settings_set_effects_quality` |
+| +0x33 | `sounds_quality` | H | `engine_main`, `ls3d_setup_static_init`, `ls3d_setup_set_defaults` | `engine_main` | restored through `mission_settings_set_sounds_quality` |
+| +0x37 | `shadow_quality_idx` | H | `engine_main`, `ls3d_setup_static_init`, `ls3d_setup_set_defaults` | `engine_main` | restored through `mission_settings_set_shadow_quality` |
+| +0x3b | `particles_quality` | H | `engine_main`, `ls3d_setup_static_init`, `ls3d_setup_set_defaults` | `engine_main` | restored through `mission_settings_set_particles_quality` |
 
 ¹ The mode word `IGRAPH_INIT_DESC.flags` that `engine_init` assembles: `antialiasing` vs 4 and 2 -> `0x2000` / `0x1000`, `multipass_rendering` -> `0x4000`,
 `clip_always` -> `0x8000`, `fullscreen` -> `2`, `hw_transform_lighting` -> `0x10`, `vsync` -> `0x100`, `triple_buffering` -> `4`,
@@ -273,20 +273,20 @@ These units have no function with a receiver; `engine_init`'s two registers are 
 
 | PC VA | PC name | PS2 twin | PS2 VA | Status | Role |
 |---|---|---|---|---|---|
-| 0x005f7a00 | `load_progress_callback` | `cbLoadScene__F21LS3D_CALLBACK_MESSAGEUiUiPv` | 0x00372e40 | CONFIRMED | The LS3D load callback: creates the screen in phase 0, reports the fraction with a `0.02` throttle in phase 1, destroys it in phase 2 |
-| - | - | `InitProgressScreen__Fv` | 0x00372dc0 | inlined | inlined into `load_progress_callback`'s phase-0 arm, which allocates and presents the screen |
-| 0x005f83b0 | `engine_set_wbuffer` | `SetWBuffer__Fb` | 0x00372fc0 | CONFIRMED | I3D render state 4, gated by the persisted setting |
-| 0x005f83e0 | `joy_devices_init` | - | - | - | `ijoy.dll` bring-up; fills `g_joy_device_list` |
+| 0x005f7a00 | `load_progress_callback` | `cbLoadScene__F21LS3D_CALLBACK_MESSAGEUiUiPv` | 0x00372e40 | CONFIRMED | The LS3D load callback: creates the screen in `LOAD_PHASE_BEGIN`, reports the fraction with a `0.02` throttle in `LOAD_PHASE_UPDATE`, destroys it in `LOAD_PHASE_END` (§6c) |
+| - | - | `InitProgressScreen__Fv` | 0x00372dc0 | inlined | inlined into the `LOAD_PHASE_BEGIN` arm of `load_progress_callback`, which allocates and presents the screen |
+| 0x005f83b0 | `engine_set_wbuffer` | `SetWBuffer__Fb` | 0x00372fc0 | CONFIRMED | driver state 4, gated by the persisted setting: the DLL sets the depth buffer of Direct3D to W for 1 and to Z for 0 |
+| 0x005f83e0 | `joy_devices_init` | - | - | - | `ijoy.dll` bring-up; takes the module instance and fills `g_joy_device_list` |
 | 0x005f8660 | `joy_devices_done` | - | - | - | releases them |
-| 0x005f86c0 | `engine_draw_overlay_callback` | `cbScene__F20SCN_CALLBACK_MESSAGEUiUi` | 0x00373020 | CONFIRMED | scene callback **id 6** |
+| 0x005f86c0 | `engine_draw_overlay_callback` | `cbScene__F20SCN_CALLBACK_MESSAGEUiUi` | 0x00373020 | CONFIRMED | callback of the mission scene, installed with the mask 6 (messages 1 and 2); it draws lines, HUD, menu and console on message 2 |
 | 0x005f8700 | `engine_new_mission` | `InternMissionInit__Fv` | 0x00374250 | CONFIRMED | the queued mission change; `structs/mission.md` §7 |
-| 0x005f9540 | `engine_game_loop` | `GameLoopSingle__Fv` | 0x00375090 | CONFIRMED | the single-player in-game loop |
+| 0x005f9540 | `engine_game_loop` | `GameLoopSingle__Fv` | 0x00375090 | CONFIRMED | the single-player in-game loop; `basic/artifacts/game-loop.md` §3 |
 | 0x005f98e0 | `engine_igraph_error_callback` | - | - | - | IGraph error hook, out-of-memory only ¹ |
-| 0x005f99b0 | `engine_main` | - | - | - | the real main; called by `winmain` (§9) |
-| 0x005fa2a0 | `ls3d_setup_set_defaults` | - | - | - | writes the defaults into the stack buffer the registry value then overwrites |
-| 0x005fa320 | `engine_init` | `InitSystem__FPvRb` | 0x00375780 | CONFIRMED | dta archives, IGraph, sound, I3D driver, mission, joysticks, the three cache directories, tables, language, network session, logos, load-save init (§10) |
-| 0x005fb330 | `engine_show_init_error` | `InitErrorMessageBox__F11LS3D_RESULTi` | 0x00375510 | CONFIRMED | the 21-arm `LS3D_RESULT` message box (§2d) |
-| 0x005fb4f0 | `engine_shutdown` | `CloseSystem__Fv` | 0x00376df0 | CONFIRMED | the mirror of `engine_init` |
+| 0x005f99b0 | `engine_main` | `main` | 0x00377340 | CONFIRMED | the real main, one argument, the module instance; called by `winmain` (§9) |
+| 0x005fa2a0 | `ls3d_setup_set_defaults` | - | - | - | writes the same defaults as `ls3d_setup_static_init` into the block on the stack of `engine_main` that the registry value then overwrites |
+| 0x005fa320 | `engine_init` | `InitSystem__FPvRb` | 0x00375780 | CONFIRMED | dta archives, IGraph, sound, I3D driver, mission, joysticks, the texture folder and the three cache folders, tables, language, network session, logos, load-save init (§10) |
+| 0x005fb330 | `engine_show_init_error` | `InitErrorMessageBox__F11LS3D_RESULTi` | 0x00375510 | CONFIRMED | the 21-arm `LS3D_RESULT` message box (§2d); it prints the low half of the code plus a base per start step: 4200 IGraph, 8810 sound driver, 5630 I3D driver |
+| 0x005fb4f0 | `engine_shutdown` | `CloseSystem__Fv` | 0x00376df0 | CONFIRMED | releases what `engine_init` made (§10) |
 | 0x00623e40 | `winmain` | - | - | - | `GetModuleFileNameA`, strips the file name, `crt_chdir`, `engine_main`; called by `crt_startup` |
 | 0x00623ed0 | `win_message_box` | - | - | - | modal message box with a mapped button code and a normalized result; 1 callsite (§6) |
 | 0x00623f80 | `win_load_string_resource` | - | - | - | `LoadStringA` forwarder; 1 callsite |
@@ -385,7 +385,8 @@ the install: the two logo videos, the intro video, and one archive.
 **`win_message_box`** maps an internal button-set code to a Win32 type — `0`/default `MB_OK`,
 `1`→`MB_YESNO`, `2`→`MB_YESNOCANCEL`, `3`→`MB_RETRYCANCEL`, `4`→`MB_OKCANCEL` — takes its parent HWND
 from `g_engine` slot `+0x10`, the main-window handle (NULL when `g_engine` is null), and normalizes the result:
-`IDRETRY`/`IDYES` → 1, `IDNO` → 0, `IDCANCEL` → 2, anything else → -1. Its single caller reports a
+`IDRETRY`/`IDYES` → 1, `IDNO` → 0, `IDCANCEL` → 2, anything else → -1; the OK button (`IDOK`) gives -1 too.
+Its single caller reports a
 sound error (`"Sound type I3DSOUND_VOLUME not exist."` / `"ConstructSound"`). `cd_require_disc` does
 **not** use it — it calls `MessageBoxA` directly with a literal `0x15`.
 
@@ -420,6 +421,32 @@ From `.rsrc`, which is **byte-identical in retail and in both cracked builds**:
 | `STRING/#1/#1029` id 2 | `Mafia` |
 | **`STRING/#1/#1029` id 3** | **`Mafia`** — what `win_load_string_resource` fetches |
 | `ICON/#1/#1029` | the icon `win_set_app_icon` installs |
+
+### 6c. The load messages
+
+The engine reports a load through a callback `(message, value, phase, context)`; the game sends its own
+progress through the same function. `load_progress_callback`, `scene_load_progress_callback` and
+`i3d_open_notify_forward_cb` (`structs/i3d_cache.md` §1d) take the message as `E_ls3d_callback_message`:
+
+| Value | Name | Sent by | Meaning |
+|---|---|---|---|
+| 8 | `LS3D_MSG_OPEN_PROGRESS` | the engine while it opens `scene.i3d` | the first half of the bar |
+| `0x10` | `LS3D_MSG_TEXT` | the engine | the value is a text; `i3d_open_notify_forward_cb` hands it to the caller's callback |
+| `0x20` | `LS3D_MSG_UNKNOWN_20` | not located | `scene_load_progress_callback` drops it with `0x10` |
+| 10000 | `LS3D_MSG_GAME_PROGRESS` | `scene_load_report_progress`, `mission_open` | the game reads its own scene files: the second half of the bar |
+
+The phase is an `E_load_phase`: `LOAD_PHASE_BEGIN` 0, `LOAD_PHASE_UPDATE` 1, `LOAD_PHASE_END` 2; the
+engine sends other values too, which do nothing. For message 8 an end counts as an update, so the
+screen stays until the game's own end message.
+
+`g_scene_load_progress_phase` (`0x006f9580`), an `E_scene_load_progress_phase`, says how
+`scene_load_report_progress` scales the position in the file it is asked about; `mission_open` writes it:
+
+| Value | Name | When | Scale |
+|---|---|---|---|
+| 0 | `SCENE_LOAD_WHOLE_BAR` | the mission has no `cache.bin` | 0 .. 100 % |
+| 1 | `SCENE_LOAD_BEFORE_CITY_CACHE` | `scene2.bin` of a mission with a `cache.bin` | 0 .. 20 % |
+| 2 | `SCENE_LOAD_CITY_CACHE` | `cache.bin` | 20 .. 100 % |
 
 ## 7. Strings
 
@@ -472,6 +499,9 @@ ends while the setup program runs. In game, deleting the value and starting the 
 has set to `0x14`; the registry value is in the stack buffer at `[esp + 0x34]` at that point. So the test always passes, and the block copy
 then overwrites the global with whatever tag the value holds (Open item 2).
 
+**When the block is saved.** `engine_main` writes it only when the menu loop ends (`0x005fa18b`). A mission that cannot be opened jumps
+past the write to `engine_shutdown` (`0x005fa243`), so settings changed in the options are lost then.
+
 ## 10. The `engine_*` free-function family
 
 `Main.cpp`'s code half `[0x005f83b0, 0x005fb6e0)` holds twelve free functions. `engine_` is a
@@ -479,8 +509,15 @@ then overwrites the global with whatever tag the value holds (Open item 2).
 `ls3d_setup_` (2), and this file's own `win_` / `cd_`. None of them is a `C_game` or `C_mission`
 member.
 
-`engine_init` is `__fastcall`: ECX = the instance handle, EDX = a flag set when the load-save init fails, on which `engine_main` goes straight to
-`engine_shutdown`. `engine_game_loop` is a `do { } while (true)` loop.
+`engine_init` is `__fastcall`: ECX = the instance handle, EDX = a flag that is 1 when the player leaves the
+profile screen (`loadsave_init` false), on which `engine_main` goes straight to `engine_shutdown`, and 0 on success. When an archive is
+missing or IGraph or the I3D driver does not start, `engine_init` shows a message, returns false, releases nothing and does not write the
+flag (`0x005fa6b4`, `0x005fa6f0`, `0x005fa834`). A sound driver that does not start is no failure: the game goes on without sound.
+
+`engine_shutdown` releases the parts in nearly the reverse order: `loadsave_close`, the animation index, the car tables and the console font,
+`mission_uninit`, what is left in the three caches, the animation tracks, the network session, the I3D driver, the joysticks, the sound driver,
+`g_engine`, the 12 data archives, the sound tables. The driver, engine and archive pointers become NULL, `g_net_session` keeps its old value.
+The folder lists of the caches and `g_input` go with the static destructors at exit. `engine_game_loop` is a `do { } while (true)` loop.
 
 ## 11. PC vs PS2
 
@@ -524,7 +561,7 @@ the initializer block, in order:
 **`g_ls3d_setup` `+0x1c`.** The PS2's `InitSystem` writes I3D driver state `0x11` from its own
 settings block too, alongside `0x15` / `0x19` / `0x22` fed by the `+0x18` group.
 
-**`engine_draw_overlay_callback`** is scene callback id 6 on both builds.
+**`engine_draw_overlay_callback`** is installed with the mask 6 on both builds.
 
 **`engine_init` and `engine_shutdown` are ordered callee locksteps.** `InitSystem__FPvRb` makes
 the same calls in the same order as `engine_init` (archives, the two rects, `GetIGraph`, the I3D

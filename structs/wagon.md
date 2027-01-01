@@ -1,6 +1,6 @@
 # `C_wagon` — entity kind `0x1e`, the scriptable rail wagon
 
-**Created** 2026-08-18 21:09 +0200 · **Modified** 2026-12-25 19:42 +0100
+**Created** 2026-08-18 21:09 +0200 · **Modified** 2027-01-01 00:04 +0100
 
 A `C_actor` that drives itself along the rail web graph, brakes for stop nodes, waits and departs, and can
 raise a script event. `basic/artifacts/actor_kind.md` §3 separates it from the tram system `C_railway`.
@@ -27,7 +27,7 @@ savegame GUID `+0x18`, the cached position `+0x24` and forward row `+0x30`, and 
 typedef struct C_wagon {                      // : C_actor, 0x1a8 bytes; base +0x00..+0x70
     /* +0x70 */ S_vector direction;           // [H] front bogie to the target node; the node-passed test, persisted
     /* +0x7c */ uint8_t  back_alloc;          // [H] allocator byte of the back path
-    /* +0x80 */ uint32_t *back_begin;         // [H] back path: node indices behind the wagon
+    /* +0x80 */ uint32_t *back_begin;         // [H] back path: [0] the node ahead, then the nodes behind
     /* +0x84 */ uint32_t *back_end;           // [H] one past the last back node
     /* +0x88 */ uint32_t *back_cap;           // [H] end of the back path's storage
     /* +0x8c */ float    back_path_radius;    // [H] how far the back path reaches
@@ -61,10 +61,10 @@ typedef struct C_wagon {                      // : C_actor, 0x1a8 bytes; base +0
     /* +0x18c */ float   cruise_speed;        // [H] the target speed a departure restores
     /* +0x190 */ float   deceleration;        // [H] the a of the braking distance
     /* +0x194 */ I3D_sound *running_sound;    // [H] nadzemka.wav
-    /* +0x198 */ C_program *event_program;    // [H] script raised when the linked actor finishes
+    /* +0x198 */ C_program *event_program;    // [H] the script in which the wagon raises its event
     /* +0x19c */ uint32_t event_id;           // [H] the event raised
     /* +0x1a0 */ int32_t path_clear_countdown; // [H] frames until the forward path is emptied
-    /* +0x1a4 */ C_actor *linked_actor;       // [H] the actor the wagon waits for
+    /* +0x1a4 */ C_actor *linked_actor;       // [H] the wagon that it touched and waits for
 } C_wagon;
 ```
 
@@ -78,10 +78,10 @@ non-zero writer, so all of this runs with zero vagons.
 
 **The two delta arrays.** `wagon_ai` stores the body's position `+0x24` and forward row `+0x30` into entry 0 of `position_deltas` / `direction_deltas` and each vagon's position and direction into entry i + 1, runs `wagon_apply_spring_sway`, then stores new minus old; while halted it zeroes both arrays. They hold the change in the last `wagon_ai`, and nothing reads them (a `.text` scan of `+0xc8` / `+0xcc` finds `C_wagon` loads only in `wagon_ai`, `wagon_game_init` and `wagon_game_done`).
 
-**The wheel vector has no constant count either:** one entry per frame whose name ends in `kolo` after its last
-dot. The 4-character literal `s_wagon_wheel_frame_tag` (`0x0064c9b8`) is Czech for *wheel*, and that is what
-makes `+0x170` a wheel vector; `wagon_update` spins each entry by a quaternion scaled with
-`wheel_inverse_radius`.
+**The wheel vector has no constant count either:** one entry per frame whose name, behind its last dot, STARTS with
+`kolo` (only four letters are compared, any case, so `kolo01` fits; a name without a dot is taken whole). The literal
+`s_wagon_wheel_frame_tag` (`0x0064c9b8`) is Czech for *wheel*, and that is what makes `+0x170` a wheel vector;
+`wagon_update` spins each entry by a quaternion scaled with `wheel_inverse_radius`.
 
 **Both paths are capped at 100 entries** (§6).
 
@@ -94,16 +94,16 @@ they are dropped from those rows.
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
 | +0x70 | direction | H | `wagon_ai`, `wagon_game_init`, `wagon_save_game_load` | `wagon_ai`, `wagon_save_game_load`, `wagon_save_game_save` | the vector from the front bogie to the target node: `wagon_ai` seeds it when its length is under 1e-16, rewrites it when a node is passed, and tests `S_vector::AngleTo` against the fresh to-node vector, 90 degrees or more or closer than 0.1 meaning passed; persisted (§7) |
-| +0x7c | back_alloc | H | `wagon_ctor` | - | allocator byte |
-| +0x80 | back_begin | H | `wagon_ctor`, `wagon_dtor` | `wagon_ai`, `wagon_distance_to_next_stop`, `wagon_dtor`, `wagon_extend_back_node_path`, `wagon_find_point_on_back_path`, `wagon_game_done`, `wagon_get_target_node_id`, `wagon_save_game_get_size`, `wagon_save_game_load`, `wagon_save_game_save` | §6 |
-| +0x84 | back_end | H | `wagon_ctor`, `wagon_dtor`, `wagon_game_done` | `wagon_ai`, `wagon_distance_to_next_stop`, `wagon_extend_back_node_path`, `wagon_find_point_on_back_path`, `wagon_game_done`, `wagon_get_target_node_id`, `wagon_save_game_get_size`, `wagon_save_game_save` | - |
+| +0x7c | back_alloc | H | `wagon_ctor` | `wagon_save_game_load`, `wagon_extend_back_node_path`, `wagon_ai` | allocator byte |
+| +0x80 | back_begin | H | `wagon_ctor`, `wagon_dtor` | `wagon_ai`, `wagon_distance_to_next_stop`, `wagon_dtor`, `wagon_extend_back_node_path`, `wagon_find_point_on_back_path`, `wagon_game_done`, `wagon_get_target_node_id`, `wagon_save_game_get_size`, `wagon_save_game_load`, `wagon_save_game_save`, `wagon_game_init`, `wagon_rebuild_all_forward_paths` | §6 |
+| +0x84 | back_end | H | `wagon_ctor`, `wagon_dtor`, `wagon_game_done` | `wagon_ai`, `wagon_distance_to_next_stop`, `wagon_extend_back_node_path`, `wagon_find_point_on_back_path`, `wagon_game_done`, `wagon_get_target_node_id`, `wagon_save_game_get_size`, `wagon_save_game_save`, `wagon_save_game_load`, `wagon_game_init` | - |
 | +0x88 | back_cap | H | `wagon_ctor`, `wagon_dtor` | - | - |
 | +0x8c | back_path_radius | H | `wagon_game_init` | `wagon_ai`, `wagon_extend_back_node_path` | `(vagon_count + 1) × vagon_length + 30`; the stop condition of `wagon_extend_back_node_path` |
 | +0x90 | front_position | H | `wagon_ai`, `wagon_game_init`, `wagon_save_game_load` | `wagon_ai`, `wagon_distance_to_next_stop`, `wagon_game_init`, `wagon_save_game_load`, `wagon_save_game_save` | `+0x24 + forward × bogie_spacing / 2`; `wagon_distance_to_next_stop` measures from it |
 | +0x9c | rear_position | H | `wagon_ai`, `wagon_game_init`, `wagon_save_game_load` | `wagon_ai`, `wagon_game_init`, `wagon_save_game_load`, `wagon_save_game_save` | `+0x24 - forward × bogie_spacing / 2`; each frame the point `bogie_spacing` back along the path |
-| +0xa8 | forward_alloc | H | `wagon_ctor` | - | allocator byte |
-| +0xac | forward_begin | H | `wagon_ctor`, `wagon_dtor` | `wagon_ai`, `wagon_build_forward_node_path`, `wagon_distance_to_next_stop`, `wagon_dtor`, `wagon_game_done`, `wagon_game_init`, `wagon_save_game_get_size`, `wagon_save_game_load`, `wagon_save_game_save`, `wagon_update` | §6 |
-| +0xb0 | forward_end | H | `wagon_ctor`, `wagon_dtor`, `wagon_game_done` | `wagon_ai`, `wagon_distance_to_next_stop`, `wagon_game_done`, `wagon_game_init`, `wagon_save_game_get_size`, `wagon_save_game_load`, `wagon_save_game_save`, `wagon_update` | - |
+| +0xa8 | forward_alloc | H | `wagon_ctor` | `wagon_save_game_load`, `wagon_build_forward_node_path` | allocator byte |
+| +0xac | forward_begin | H | `wagon_ctor`, `wagon_dtor` | `wagon_ai`, `wagon_build_forward_node_path`, `wagon_distance_to_next_stop`, `wagon_dtor`, `wagon_game_done`, `wagon_game_init`, `wagon_save_game_get_size`, `wagon_save_game_load`, `wagon_save_game_save`, `wagon_update`, `wagon_rebuild_all_forward_paths` | §6 |
+| +0xb0 | forward_end | H | `wagon_ctor`, `wagon_dtor`, `wagon_game_done` | `wagon_ai`, `wagon_distance_to_next_stop`, `wagon_game_done`, `wagon_game_init`, `wagon_save_game_get_size`, `wagon_save_game_load`, `wagon_save_game_save`, `wagon_update`, `wagon_build_forward_node_path`, `wagon_rebuild_all_forward_paths` | - |
 | +0xb4 | forward_cap | H | `wagon_ctor`, `wagon_dtor` | - | - |
 | +0xb8 | spring_phases | H | `wagon_game_init` | `wagon_apply_spring_sway`, `wagon_game_done`, `wagon_game_init` | `vagon_count + 1` floats; entry 0 is this body, random start × π |
 | +0xbc | vagon_positions | H | `wagon_game_init` | `wagon_ai`, `wagon_game_done`, `wagon_game_init`, `wagon_update` | `vagon_count` `S_vector`s |
@@ -115,12 +115,12 @@ they are dropped from those rows.
 | +0xd4 | speed | H | `wagon_ai`, `wagon_game_init`, `wagon_save_game_load` | `wagon_ai`, `wagon_apply_spring_sway`, `wagon_rebuild_all_forward_paths`, `wagon_save_game_save`, `wagon_update` | numerator of the braking distance; restarts from 0 on departure |
 | +0xd8 | halted | H | `wagon_ai`, `wagon_game_init`, `wagon_save_game_load` | `wagon_ai`, `wagon_save_game_save`, `wagon_update` | while set, `wagon_ai` counts `halt_ms` and departs after 10 000 ms |
 | +0xdc | halt_ms | H | `wagon_ai`, `wagon_game_init`, `wagon_save_game_load` | `wagon_ai`, `wagon_save_game_save` | - |
-| +0xe0 | coll | H | `wagon_game_init`, `wagon_update` | `wagon_ai`, `wagon_collect_wheel_frames`, `wagon_ctor`, `wagon_game_init`, `wagon_save_game_load`, `wagon_update` | type `0x40`; `collision_dyn_insert` / `collision_dyn_erase` |
+| +0xe0 | coll | H | `wagon_game_init`, `wagon_update` | `wagon_ai`, `wagon_collect_wheel_frames`, `wagon_ctor`, `wagon_game_init`, `wagon_save_game_load`, `wagon_update`, `wagon_game_done` | type `0x40`; `collision_dyn_insert` / `collision_dyn_erase` |
 | +0x128 | inverse_world | H | `wagon_game_init`, `wagon_save_game_load`, `wagon_update` (by address, `S_matrix::Inverse`) | `wagon_game_init`, `wagon_save_game_load`, `wagon_update` | the frame's world matrix inverted |
 | +0x168 | forward_path_open | H | `wagon_build_forward_node_path`, `wagon_game_init`, `wagon_save_game_load` | `wagon_ai`, `wagon_build_forward_node_path`, `wagon_save_game_save` | `wagon_build_forward_node_path` clears it before each step, sets it when the node has an onward link that is not the way back, and returns when it stayed 0 (a dead end); `wagon_ai` extends the forward path only while it is set; `wagon_game_init` seeds 1 |
-| +0x16c | wheels_alloc | H | `wagon_ctor` | - | allocator byte |
+| +0x16c | wheels_alloc | H | `wagon_ctor` | `wagon_game_init` | allocator byte |
 | +0x170 | wheels_begin | H | `wagon_collect_wheel_frames`, `wagon_ctor`, `wagon_dtor` | `wagon_dtor`, `wagon_game_init`, `wagon_update` | the `kolo` frames, filled by `wagon_collect_wheel_frames` |
-| +0x174 | wheels_end | H | `wagon_collect_wheel_frames`, `wagon_ctor`, `wagon_dtor` | `wagon_update` | - |
+| +0x174 | wheels_end | H | `wagon_collect_wheel_frames`, `wagon_ctor`, `wagon_dtor` | `wagon_update`, `wagon_game_init` | - |
 | +0x178 | wheels_cap | H | `wagon_collect_wheel_frames`, `wagon_ctor`, `wagon_dtor` | - | - |
 | +0x17c | wheel_inverse_radius | H | `wagon_game_init` | `wagon_update` | `1 / (bound height of the first wheel / 2)` |
 | +0x180 | vagon_count | H | `wagon_ctor` | `wagon_ai`, `wagon_game_done`, `wagon_game_init`, `wagon_update` | the ctor's 0 is its **only** writer, by a scan of every `[reg + 0x180]` store in `.text`; Open item 1 |
@@ -146,7 +146,7 @@ unit's CRT pair, the scalar deleting destructor, and the two script members `wag
 |---|---|---|---|---|---|---|
 | 0x0053c280 | `crt_static_init_guard_0053c280` | the translation unit | - | - | - | the unit's `.CRT$XCU` initializer |
 | 0x0053c2a0 | `crt_atexit_register_0053c2a0` | the translation unit | - | - | - | registers the shared no-op static destructor |
-| 0x0053c2b0 | `wagon_ctor` | instance | `__ct__7C_wagonFv` | 0x0026f2d0 | CONFIRMED | `actor_ctor`, the three vectors, zeroes `coll`, vtable, kind `0x1e`, the five seeds of §1; caller `mission_create_actor` |
+| 0x0053c2b0 | `wagon_ctor` | instance | `__ct__7C_wagonFv` | 0x0026f2d0 | CONFIRMED | `actor_ctor`, the three vectors, zeroes `coll`, vtable, kind `0x1e`, the five constants `vagon_count`, `vagon_length`, `bogie_spacing`, `cruise_speed`, `deceleration`; caller `mission_create_actor` |
 | 0x0053c360 | `wagon_scalar_deleting_dtor` | instance | - | - | STRUCTURAL | slot 16; MSVC-only |
 | 0x0053c380 | `wagon_dtor` | instance | `__dt__7C_wagonFv` | 0x0026f3c0 | CONFIRMED | frees the three vectors, `actor_dtor` |
 
@@ -169,14 +169,14 @@ unit's CRT pair, the scalar deleting destructor, and the two script members `wag
 | 0x0053c420 | `wagon_save_game_get_size` | `SaveGameGetSize__7C_wagonFv` | 0x0026f4c0 | CONFIRMED | slot 22; base + `0x5f` + 4 per node of both paths |
 | 0x0053c470 | `wagon_save_game_save` | `SaveGameSave__7C_wagonFPPv` | 0x0026f500 | CONFIRMED | slot 23; §7 |
 | 0x0053c630 | `wagon_save_game_load` | `SaveGameLoad__7C_wagonFPPv` | 0x0026f6e0 | CONFIRMED | slot 24; §7 |
-| 0x0053ca50 | `wagon_extend_back_node_path` | `CreateBackVector__7C_wagonFR8S_vector` | 0x0026fab0 | CONFIRMED | extends the back path up to `back_path_radius` |
-| 0x0053cc40 | `wagon_build_forward_node_path` | `CreateForwardVector__7C_wagonFUif` | 0x0026fd70 | CONFIRMED | fills the forward path over a given distance |
-| 0x0053d070 | `wagon_distance_to_next_stop` | `MustStop__7C_wagonFv` | 0x002702c0 | CONFIRMED | distance from `front_position` to the next stop node |
-| 0x0053d2d0 | `wagon_find_point_on_back_path` | `FindBackPos__7C_wagonFR8S_vectorfPi` | 0x002705e0 | CONFIRMED | the point a given distance back along the back path |
-| 0x0053d890 | `wagon_apply_spring_sway` | `SpringProcess__7C_wagonFUiiR8S_vectorR8S_vectorR8S_vectorR8S_vector` | 0x00270d30 | CONFIRMED | the sinusoidal suspension sway of one body (§8) |
+| 0x0053ca50 | `wagon_extend_back_node_path` | `CreateBackVector__7C_wagonFR8S_vector` | 0x0026fab0 | CONFIRMED | appends nodes at the end of the back path, each one that leads to the present last node, until three of them were farther from the front bogie than `back_path_radius`, no way leads on, or the path has 100 nodes |
+| 0x0053cc40 | `wagon_build_forward_node_path` | `CreateForwardVector__7C_wagonFUif` | 0x0026fd70 | CONFIRMED | appends open connections to the forward path until it is longer than a given length, the track ends or the path has 100 nodes |
+| 0x0053d070 | `wagon_distance_to_next_stop` | `MustStop__7C_wagonFv` | 0x002702c0 | CONFIRMED | the way from `front_position` to the next stop: straight to the node ahead (`back_begin[0]`), then along the forward path; -1 when no node of it is a stop |
+| 0x0053d2d0 | `wagon_find_point_on_back_path` | `FindBackPos__7C_wagonFR8S_vectorfPi` | 0x002705e0 | CONFIRMED | the point at a given distance behind a position: tests each node's straight distance, adds nothing up (§6) |
+| 0x0053d890 | `wagon_apply_spring_sway` | `SpringProcess__7C_wagonFUiiR8S_vectorR8S_vectorR8S_vectorR8S_vector` | 0x00270d30 | CONFIRMED | places a body between its two bogies and turns it a little from side to side (§8) |
 | 0x0053dca0 | `wagon_ai` | `AI__7C_wagonFUi` | 0x00271140 | CONFIRMED | slot 13; §8 |
-| 0x0053f360 | `wagon_update` | `Update__7C_wagonFUi` | 0x00272620 | CONFIRMED | slot 14; places the frames, spins the wheels, runs the countdown |
-| 0x0053f7d0 | `wagon_game_init` | `GameInit__7C_wagonFv` | 0x00272b60 | CONFIRMED | slot 25; allocates the vagon arrays, builds both paths, the sound and the collision record |
+| 0x0053f360 | `wagon_update` | `Update__7C_wagonFUi` | 0x00272620 | CONFIRMED | slot 14; nothing while `halted` or linked; else places the frames where `wagon_ai` put them, moves `coll`, runs the countdown, turns the wheels |
+| 0x0053f7d0 | `wagon_game_init` | `GameInit__7C_wagonFv` | 0x00272b60 | CONFIRMED | slot 25; allocates the vagon arrays, empties both paths, makes the sound and the collision record, appends the wheels (§8c) |
 | 0x00540590 | `wagon_collect_wheel_frames` | `cbEnumFrame__Q27C_wagon21S_hlp$3866C_wagon_cppFP9I3D_frameRQ23std50vector<P9I3D_frame,Q23std22allocator<P9I3D_frame>>` | 0x00274010 | CONFIRMED | walks the frame tree and appends every `kolo` frame to the wheel vector |
 | 0x00540620 | `wagon_game_done` | `GameDone__7C_wagonFv` | 0x00274200 | CONFIRMED | slot 26; empties the paths, releases the sound and the vagons' frames, `collision_dyn_erase` |
 | 0x005c8cc0 | `wagon_get_target_node_id` | - | - | - | the id of the node ahead, the first back-path entry through the mission's road-node table: the `wagon_getlastnode` command, from `program_process_command` |
@@ -185,7 +185,7 @@ unit's CRT pair, the scalar deleting destructor, and the two script members `wag
 
 | PC VA | PC name | PS2 twin | PS2 VA | Status | Role |
 |---|---|---|---|---|---|
-| 0x0053d040 | `wagon_node_is_stop_point` | `IsStopPoint__7C_wagonFUi` | 0x00270290 | CONFIRMED | bit 3 of the node's flags; no receiver in use |
+| 0x0053d040 | `wagon_node_is_stop_point` | `IsStopPoint__7C_wagonFUi` | 0x00270290 | CONFIRMED | bit 3 of the node's `category`; no receiver in use |
 | 0x00540770 | `wagon_rebuild_all_forward_paths` | `RecompileNewPath__7C_wagonFv` | 0x00274380 | CONFIRMED | the global re-plan of §8; its `this` is unused; caller `railway_switch_ai` |
 
 `wagon_node_is_stop_point` and `wagon_rebuild_all_forward_paths` are member functions on the PS2 whose bodies do
@@ -224,25 +224,41 @@ pinned both vectors at once:
 
 | Role | PC |
 |---|---|
-| **back path** (behind the wagon; `wagon_find_point_on_back_path` walks it) | `+0x80` / `+0x84` |
+| **back path** (the node ahead, then the nodes behind; `wagon_find_point_on_back_path` walks it) | `+0x80` / `+0x84` |
 | **forward path** (look-ahead; rebuilt over the braking distance) | `+0xac` / `+0xb0` |
 
-Both are capped at **100 entries**. The FIRST entry of the back path is the wagon's last stop, which is why
-`wagon_get_target_node_id` and `wagon_rebuild_all_forward_paths` read only its first node.
+Both hold **array indices** of the web's nodes, no node ids, and are capped at **100 entries**.
+
+**The first entry of the back path is the node AHEAD**, the one that the wagon drives to: `wagon_ai` measures `direction`
+to it, and when the node is passed it inserts the first forward node in front of it. The nodes behind the wagon follow,
+the oldest at the end; the forward path goes on after `back_begin[0]`. So `wagon_get_target_node_id`,
+`wagon_rebuild_all_forward_paths` and `wagon_distance_to_next_stop` read only that first entry.
+
+**How the paths grow.** Both builders try the connections of a node from the last to the first.
+`wagon_build_forward_node_path` takes the first one that is open in its direction; it leaves out the way back only when the
+path has two nodes or more, so on a rail that is open both ways the first steps could lead back (static reading; no shipped
+rail is open both ways). `wagon_extend_back_node_path` takes the first one that is closed in its direction and does not
+lead to the node before: a wagon can have come from there. It counts three appended nodes outside the radius in all.
+
+**The point behind** (`wagon_find_point_on_back_path`). From the entry of the cursor on it looks for the first node whose
+straight distance is more than `distance` + 0.001. If that is the first node tested, the point lies `distance` away on the
+straight line to it. Otherwise it lies between that node and the one before, at the part
+`(distance - near) / (far - near)`, linear in the two distances, and the cursor moves to the node. The loop bound is `<=`:
+it can read the entry behind the last node (static reading; the shipped paths do not reach it).
 
 The node records live in the rail web-node table hanging off `g_act_mission+0x2c`, stride **`0x1e`**:
 
 | Offset | Field |
 |---|---|
 | `+0x00`..`+0x08` | position (3 floats) |
-| `+0x0c` | flags; **bit 3 = this node is a stop** |
+| `+0x0c` | `category`; **bit 3 = this node is a stop** (`structs/web_node.md` §2a) |
 | `+0x0e` | node id (read by `wagon_get_target_node_id`) |
-| `+0x18` | edge array (8-byte entries; the flag byte at `+2` marks a reverse edge) |
-| `+0x1d` | edge count |
+| `+0x18` | `connections` (8-byte entries; bit `0x80` of `flags` at `+2`, `WEB_CONN_ONE_WAY`: closed in this direction) |
+| `+0x1d` | `conn_count` |
 
 ## 7. The persisted record
 
-`wagon_save_game_save` writes, after the `C_actor` block, a `0x5f`-byte header and then the node ids of both
+`wagon_save_game_save` writes, after the `C_actor` block, a `0x5f`-byte header and then the node indices of both
 paths:
 
 | Record offset | Size | Content |
@@ -263,7 +279,13 @@ paths:
 | `+0x4f` | 2 | forward-path node count |
 | `+0x51` | 2 | back-path node count |
 | `+0x53` | 0x0c | `direction` |
-| `+0x5f` | 4 per node | the forward-path node ids, then the back-path node ids |
+| `+0x5f` | 4 per node | the forward-path node indices, then the back-path node indices |
+
+`wagon_save_game_load` refuses any other version. It keeps `linked_actor` only when the actor is a wagon, and
+`event_program` only when its owner is a `C_detector` (the program at `+0x70`) or a `C_entity` (`+0xa9c`); an owner of another
+kind loses its event. Both paths are emptied, resized to the saved counts and filled. Then the frame goes to
+`cached_world_pos` in the direction `cached_forward`, `inverse_world` is made new and the centre of `coll` moves with it.
+Not in the record: `spring_phases`, the two delta arrays, the wheel angles and the volume of `running_sound`.
 
 ## 8. Behaviour
 
@@ -273,12 +295,48 @@ The wagon drives itself along the rail web graph. Each frame `wagon_ai`:
 * asks `wagon_distance_to_next_stop` how far the next stop-point node is and brakes when it is inside that
   distance;
 * places the trailing bogie with `wagon_find_point_on_back_path`;
-* applies a sinusoidal suspension sway to both ends with `wagon_apply_spring_sway` (phase advanced by
-  `speed / cruise_speed`, wrapped at 2π, offset `cos(phase) × 0.01`);
-* resolves collisions; in the **kind-4 arm** (it hit a `C_car`) the PC has `C_Vehicle::DoCollisionStatic`
-  **inlined**, which is marked in the decomp;
+* lets the body sway with `wagon_apply_spring_sway`: the phase goes on by 12 rad per second times
+  `speed / cruise_speed`, wrapped at 2π; the X axis of the body's frame times
+  `cos(phase) × 0.01 × speed / cruise_speed` is added to the front end and taken from the rear end, so the body turns a
+  little to the left and right and its middle stays. Below a speed of 1e-08 it does nothing and writes no result;
+* tests a sphere of radius 1.0 in front of the wagon, `(vagon_length - bogie_spacing) / 2` ahead of the front bogie, and
+  treats what it hits (table below);
 * halts at a stop: after 10 000 ms halted it departs, `target_speed` becomes `cruise_speed`, `speed` restarts from
   0 and `running_sound` is restarted.
+
+In the one shipped mission with wagons, `MISE15-PRISTAV`, no rail node has the stop bit (47 rail nodes, by their `category` in
+`check.bin`), so `wagon_distance_to_next_stop` always gives -1 there.
+
+**The states of the motion.** None has a number; the condition is what the code tests:
+
+| State | Condition | Entered | Left |
+|---|---|---|---|
+| not on the rails | the back path is empty | `wagon_ctor`, `wagon_game_done` | the first `wagon_ai` |
+| at rest | `act_state` 1 | `wagon_update`, two ticks after `wagon_game_init` | a script: `act_setstate xx, active` |
+| rolling | none of the others | - | - |
+| braking for a stop | `target_speed` below `speed` | a stop within the braking distance, or a passed stop | speed 0 |
+| halted | `halted` 1 | `speed` and `target_speed` both 0 | `halt_ms` above 10 000 |
+| waiting for a wagon | `linked_actor` not 0 | it touched another wagon | that wagon is active: the link goes; it is off: event, off |
+| off, event raised | `act_state` 2 | the three causes below | a script only |
+
+**The event.** `wagon_ai` raises `event_id` in `event_program` and switches the wagon off when
+
+1. the wagon that it waits for is switched off (`0x0053dcec`);
+2. it hits an object without an owner, or a wagon that is off (`0x0053e85e`);
+3. it has passed the last node of its track (`0x0053ede4`).
+
+In `MISE15-PRISTAV` both detector scripts register event 1 and compare `wagon_getlastnode` with 7 or 35, two dead ends of the
+rails: the third cause is the expected one. `event_program` stays set.
+
+**What a hit does** (static reading):
+
+| Hit | Wagon | The other one |
+|---|---|---|
+| no dynamic object | - | - |
+| object without an owner, wagon that is off | off, event | - |
+| another wagon | back to the contact, speed 0, waits | - |
+| `C_car` | rolls on | its slot `collision` with the impulse of `C_Vehicle::DoCollisionStatic`, inlined here; the wagon counts as a mass of 40000 |
+| any other actor with a frame | rolls on | its slot `collision` with a velocity of 5.0 to the side of the rails where it stands, whatever the wagon's speed; above the 3.0 from which `human_collision` hits a human |
 
 `wagon_rebuild_all_forward_paths` is the global re-plan: when a `C_turnout` is thrown, every wagon in the world
 rebuilds its look-ahead path (`structs/railway_switch.md` §5).
@@ -287,7 +345,7 @@ rebuilds its look-ahead path (`structs/railway_switch.md` §5).
 
 | PC | What |
 |---|---|
-| `wagon_set_event` (`0x005c8ca0`) | the `wagon_setevent` command |
+| `wagon_set_event` (`0x005c8ca0`) | the `wagon_setevent` command: stores the calling program and the number of the event |
 | `wagon_get_target_node_id` (`0x005c8cc0`) | the `wagon_getlastnode` command: the first element of `back_begin`, indexed into the mission road-node table (stride `0x1e`, id at `+0xe`) |
 
 ### 8b. Code shared with `C_railway`
@@ -298,6 +356,26 @@ Two members are compiled from the same source as their `C_railway` namesakes (`s
 |---|---|---|
 | `wagon_apply_spring_sway` (1040 B) | `railway_spring_process` (1040 B) | the same 289 instructions; the only differences are the speed field (`+0x18c` here, `+0x1b4` there) and the sway amplitude constant (0.01 here, 0.03 there) |
 | `wagon_find_point_on_back_path` (1472 B) | `railway_find_back_pos` (1424 B) | the instruction sequences agree to 92 % |
+
+### 8c. What is made and what is freed
+
+| What | Made | Freed |
+|---|---|---|
+| back path, forward path | empty in `wagon_ctor`; filled by `wagon_ai` and the two builders | `wagon_dtor`; `wagon_game_done` only empties them |
+| wheel vector | `wagon_game_init`, through `wagon_collect_wheel_frames` | `wagon_dtor`; `wagon_game_done` does not empty it |
+| `spring_phases`, `position_deltas`, `direction_deltas` | `wagon_game_init`, always | `wagon_game_done`, only when `vagon_frames` is not 0 |
+| `vagon_frames`, `vagon_positions`, `vagon_directions` | `wagon_game_init`, only with vagons | `wagon_game_done`, the same test |
+| `running_sound` | `wagon_game_init` | `wagon_game_done` |
+| `coll` | `wagon_game_init` (`collision_dyn_insert`) | `wagon_game_done` (`collision_dyn_erase`) |
+
+`event_id` is not written by `wagon_game_init` and keeps its old value; nothing reads it while `event_program` is 0.
+
+Two consequences (static reading, not confirmed in game):
+
+* `vagon_count` is always 0, so the three small arrays are lost once per wagon at each `wagon_game_done`.
+* A load inside the running mission runs `wagon_game_done` and `wagon_game_init` on the same object. The wheel frames are
+  appended a second time and `wagon_update` turns every entry, so each wheel turns twice as fast, after a second load three
+  times. Speed, path and collision do not use the wheels.
 
 ## 9. Off-family finds from this unit
 
@@ -323,7 +401,7 @@ Two members are compiled from the same source as their `C_railway` namesakes (`s
 
 | Role | PC | PS2 |
 |---|---|---|
-| back path | `+0x80` / `+0x84` | `+0x104` / `+0x108` (the last-stop reader uses `+0x100` / `+0x104`) |
+| back path | `+0x80` / `+0x84` | `+0x104` / `+0x108` (the reader of the first entry uses `+0x100` / `+0x104`) |
 | forward path | `+0xac` / `+0xb0` | `+0x114` / `+0x118` |
 | script event | `+0x198` / `+0x19c` | `+0x1cc` / `+0x1d0` |
 | rail web-node stride | `0x1e` | `0x20` |
@@ -342,3 +420,4 @@ global re-plan) · `structs/vehicle.md` §8 (the cluster map that ends at this c
 | 1. `vagon_count` (`+0x180`) | the constructor's 0 is the only store a `[reg + 0x180]` scan of `.text` finds for this class, and `SaveData` / `LoadData` are stubs, so the six per-vagon arrays hold no vagon; a store through another register form or from scene data would change this |
 | 2. in game: end stop | ride a wagon to an end stop and watch whether it reverses in place (`wagon_node_is_stop_point` / `wagon_distance_to_next_stop` / `wagon_extend_back_node_path`) |
 | 3. in game: switch | throw a switch: every wagon should re-plan at once |
+| 4. in game: wheels after a load | load a savegame of `MISE15-PRISTAV` inside that mission and watch the wheels of a rolling wagon (§8c) |

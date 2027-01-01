@@ -1,6 +1,6 @@
 # `C_grenade` — the thrown grenade AND the Molotov (kind `0xe`)
 
-**Created** 2026-08-13 20:11 +0200 · **Modified** 2026-12-25 19:42 +0100
+**Created** 2026-08-13 20:11 +0200 · **Modified** 2026-12-31 15:19 +0100
 
 A thrown explosive projectile. `C_bottle` supplies the physics (the arc, the bounce, the settle);
 this class adds an impact sound keyed to the ground surface, a fuse with two independent trigger
@@ -51,7 +51,7 @@ Measured by a census of every `this+N` access in the `grenade_*` functions and b
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x000 | base | H | `grenade_ctor` (`bottle_ctor`, vtable `g_grenade_vt`, kind `+0x10` = `0xe`, `may_broadcast` `+0x6d` = 1), `grenade_game_init` (`bottle_game_init`, then `C_bottle+0x84` = 0) | the `C_bottle` methods of `structs/bottle.md`; `grenade_ai_tick`, `grenade_on_collision`, `grenade_hit` (§4b), `grenade_save_game_get_size`, `net_session_handle_event_msg` | the inherited band |
+| +0x000 | base | H | `grenade_ctor` (`bottle_ctor`, vtable `g_grenade_vt`, kind `+0x10` = `0xe`, `may_broadcast` `+0x6d` = 1), `grenade_game_init` (`bottle_game_init`, then `C_bottle+0x84` = 0) | the `C_bottle` methods of `structs/bottle.md`; `grenade_ai_tick`, `grenade_on_collision`, `grenade_hit` (§4b), `grenade_save_game_get_size`, `net_session_handle_event_msg`, `game_new_grenade`, `grenade_dtor`, `grenade_game_done`, `grenade_apply_net_event_msg`, `grenade_net_apply_remote_state` | the inherited band |
 | +0x138 | fuse_timed_armed | H | `game_new_grenade` (types 0 and 2), `grenade_game_init` (= 0), `grenade_save_game_load` | `grenade_ai_tick`, `grenade_save_game_save` | byte 1 of the save record, after the version byte |
 | +0x13c | fuse_ms_remaining | H | `game_new_grenade` (5000), `grenade_ai_tick`, `grenade_save_game_load` | `grenade_ai_tick`, `grenade_save_game_save` | `grenade_ai_tick` subtracts its frame-delta argument while `+0x138` is set |
 | +0x140 | fuse_on_impact | H | `game_new_grenade` (types 1 and 3), `grenade_game_init` (= 0), `grenade_save_game_load` | `grenade_ai_tick`, `grenade_on_collision`, `grenade_hit`, `grenade_save_game_save` | while set, every collision and hit adds 1 to `C_bottle+0x100` (`bounce_count`), and `grenade_ai_tick` fires once it is above 0 |

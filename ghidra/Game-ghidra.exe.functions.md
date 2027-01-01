@@ -2,7 +2,7 @@
 
 Every function definition in `Game-ghidra.exe.readable.c`, recovered from the definitions themselves (the PC binary has no symbol table). 5097 function definitions (5097 named, 0 still `FUN_`; 5097 with a recovered VA). The compiler-generated EH glue (~1290 `Unwind_*` funclets and 385 `EHHandler_*` __ehhandler$ thunks) is neither listed nor in the decomp; `Catch_005cac89` is listed without a body for the same reason.
 
-`Group`: `game` is the game's own code; every other group stands in the appendix at the end of the decomp. `Reviewed`: `yes` = the function was read and checked in full, with its types, local names and docblock (1,036 of 5,098); `no` = names, types and comments can still be wrong.
+`Group`: `game` is the game's own code; every other group stands in the appendix at the end of the decomp. `Reviewed`: `yes` = the function was read and checked in full, with its types, local names and docblock (2,281 of 5,098); `no` = names, types and comments can still be wrong.
 
 `PS2 twin` = the PS2 (`SLUS_206.71`) developer symbol identified as this function's counterpart, demangled to `class::method` (a free function shows just the method) and resolved against `SLUS_206.71.functions.md`. Most rows also carry it as a `PS2 twin:` line in the function's docblock. Blank when no twin is identified.
 
@@ -33,20 +33,20 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 21 | 0x00402290 | crt_static_init_guard_00402290 |  | start-up | no |
 | 22 | 0x004022b0 | crt_atexit_register_004022b0 |  | start-up | no |
 | 23 | 0x004022c0 | ai_check_builder_test_space_8dir | ai_check_builder::TestSpace8RExt | game | yes |
-| 24 | 0x004025c0 | vec3_rotate_by_angle_in_place | ai_check_builder::RotateVect | game | no |
+| 24 | 0x004025c0 | ai_check_builder_rotate_vect | ai_check_builder::RotateVect | game | yes |
 | 25 | 0x00402620 | ai_check_builder_get_dir8_index | ai_check_builder::GetOrientation | game | yes |
-| 26 | 0x004026c0 | vec3_set_xyz |  | game | no |
-| 27 | 0x004026e0 | vec3_sub |  | game | no |
-| 28 | 0x00402710 | vec3_make_scaled |  | game | no |
+| 26 | 0x004026c0 | vec3_set_xyz |  | game | yes |
+| 27 | 0x004026e0 | vec3_sub |  | game | yes |
+| 28 | 0x00402710 | vec3_make_scaled |  | game | yes |
 | 29 | 0x00402740 | crt_static_init_guard_00402740 |  | start-up | no |
 | 30 | 0x00402760 | crt_atexit_register_00402760 |  | start-up | no |
-| 31 | 0x00402770 | thunk_dir8_table_normalized_static_init |  | start-up | no |
-| 32 | 0x00402780 | dir8_table_normalized_static_init |  | start-up | no |
-| 33 | 0x00402880 | thunk_dir8_table_static_init |  | start-up | no |
-| 34 | 0x00402890 | dir8_table_static_init |  | start-up | no |
-| 35 | 0x00402990 | thunk_vec_up_00655198_static_init |  | start-up | no |
-| 36 | 0x004029a0 | vec_up_00655198_static_init |  | start-up | no |
-| 37 | 0x004029c0 | i3d_frame_get_bound_points_2d | GetBoundPoints2D | game | no |
+| 31 | 0x00402770 | thunk_dir8_unit_xz_006550d8_static_init |  | start-up | yes |
+| 32 | 0x00402780 | dir8_unit_xz_006550d8_static_init |  | start-up | yes |
+| 33 | 0x00402880 | thunk_dir8_square_xz_00655138_static_init |  | start-up | yes |
+| 34 | 0x00402890 | dir8_square_xz_00655138_static_init |  | start-up | yes |
+| 35 | 0x00402990 | thunk_vec_up_00655198_static_init |  | start-up | yes |
+| 36 | 0x004029a0 | vec_up_00655198_static_init |  | start-up | yes |
+| 37 | 0x004029c0 | i3d_frame_get_bound_points_2d | GetBoundPoints2D | game | yes |
 | 38 | 0x00402cd4 | thunk_jmp_via_retaddr_plus_0x953b |  | crack | no |
 | 39 | 0x00402ce0 | ai_wayfind_cb_corner_edge_cost | fxForwardShortest | game | yes |
 | 40 | 0x00402dd0 | ai_wayfind_cb_flee_goal_beyond_radius | fxRunawayEndFuncV1 | game | yes |
@@ -57,8 +57,8 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 45 | 0x00403570 | ai_check_desc_unpack_ranges | ai_check_desc::UNPACKRANGES | game | yes |
 | 46 | 0x004035e0 | ai_wayfind_build_path_node_from_nodes | ai_wayfind::GetPathNode | game | yes |
 | 47 | 0x00403c30 | ai_wayfind_build_path_node_from_positions | ai_wayfind::GetPathNode | game | yes |
-| 48 | 0x00403e90 | vec3_div_scalar_in_place |  | game | no |
-| 49 | 0x00403ec0 | vec3_dot_product |  | game | no |
+| 48 | 0x00403e90 | vec3_div_scalar_in_place |  | game | yes |
+| 49 | 0x00403ec0 | vec3_dot_product |  | game | yes |
 | 50 | 0x00403ee0 | ai_wayfind_build_optimal_path | ai_wayfind::GetOptimalPath | game | yes |
 | 51 | 0x00405510 | ai_wayfind_resolve_start_node | ai_wayfind::FindStartCheckpoint | game | yes |
 | 52 | 0x004059d0 | ai_wayfind_resolve_end_node | ai_wayfind::FindEndCheckpoint | game | yes |
@@ -100,20 +100,20 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 88 | 0x0040ee50 | ai_path_is_turning_at_normal_waypoint | ai_path::isTurningNormalNode | game | yes |
 | 89 | 0x0040efe0 | crt_vec_ctor |  | library | no |
 | 90 | 0x0040f010 | web_node_get_connection |  | game | yes |
-| 91 | 0x0040f040 | vec3_copy_to |  | game | no |
+| 91 | 0x0040f040 | vec3_copy_to |  | game | yes |
 | 92 | 0x0040f060 | std_vector3c_insert_at |  | library | no |
-| 93 | 0x0040f280 | vec_count_stride_0x3c |  | game | no |
+| 93 | 0x0040f280 | vec_count_stride_0x3c |  | game | yes |
 | 94 | 0x0040f2b0 | std_vector3c_erase_at |  | library | no |
 | 95 | 0x0040f300 | std_vector18_erase_at |  | library | no |
 | 96 | 0x0040f350 | std_vector3c_insert_n |  | library | no |
-| 97 | 0x0040f650 | uninit_copy_range_stride_0x3c |  | game | no |
-| 98 | 0x0040f690 | uninit_fill_n_stride_0x3c |  | game | no |
+| 97 | 0x0040f650 | uninit_copy_range_stride_0x3c |  | game | yes |
+| 98 | 0x0040f690 | uninit_fill_n_stride_0x3c |  | game | yes |
 | 99 | 0x0040f6c0 | ai_path_node_construct_copy | ai_path_node::{ctor} | game | yes |
-| 100 | 0x0040f6e0 | copy_elem_stride_0x18 |  | game | no |
+| 100 | 0x0040f6e0 | copy_elem_stride_0x18 |  | game | yes |
 | 101 | 0x0040f700 | crt_static_init_guard_0040f700 |  | start-up | no |
 | 102 | 0x0040f720 | crt_atexit_register_0040f720 |  | start-up | no |
-| 103 | 0x0040f730 | thunk_vec_up_00655208_static_init |  | start-up | no |
-| 104 | 0x0040f740 | vec_up_00655208_static_init |  | start-up | no |
+| 103 | 0x0040f730 | thunk_vec_up_00655208_static_init |  | start-up | yes |
+| 104 | 0x0040f740 | vec_up_00655208_static_init |  | start-up | yes |
 | 105 | 0x0040f760 | ai_sensors_find_visual_contact | ai_sensors::hasVisualCon | game | yes |
 | 106 | 0x0040f790 | ai_sensors_find_sound_contact | ai_sensors::hasSoundCon | game | yes |
 | 107 | 0x0040f7f0 | ai_sensors_find_smell_contact | ai_sensors::hasSmellCon | game | yes |
@@ -160,32 +160,32 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 148 | 0x004145f0 | entity_action_tick | C_entity::actionTick | game | yes |
 | 149 | 0x00424e20 | hud_show_element |  | game | no |
 | 150 | 0x00424e40 | hud_set_police_symbol_and_alpha |  | game | no |
-| 151 | 0x00424e80 | vec2_set_xy |  | game | no |
-| 152 | 0x00424ea0 | vec2_length_sq |  | game | no |
-| 153 | 0x00424ec0 | vec2_normalize_in_place |  | game | no |
-| 154 | 0x00424f00 | vec2_signed_distance_to_line |  | game | no |
-| 155 | 0x00424f60 | vec3_scale_to_by_ptr |  | game | no |
-| 156 | 0x00424f90 | vec3_scale_in_place |  | game | no |
-| 157 | 0x00424fb0 | vec3_negate_to |  | game | no |
-| 158 | 0x00424fd0 | vec3_add_to |  | game | no |
-| 159 | 0x00425000 | vec3_add_in_place |  | game | no |
-| 160 | 0x00425030 | vec3_sub_in_place |  | game | no |
-| 161 | 0x00425060 | vec3_clear |  | game | no |
-| 162 | 0x00425070 | vec3_length | S_vector::Magnitude | game | no |
-| 163 | 0x004250f0 | vec3_length_sq |  | game | no |
-| 164 | 0x00425110 | vec3_cross_to |  | game | no |
-| 165 | 0x00425150 | vec3_cross_up_with |  | game | no |
-| 166 | 0x004251a0 | vec3_cross_with_up |  | game | no |
-| 167 | 0x004251f0 | i3d_frame_get_local_position_ptr |  | game | no |
-| 168 | 0x00425200 | i3d_frame_get_world_position_ptr |  | game | no |
-| 169 | 0x00425220 | i3d_frame_get_forward_normalized |  | game | no |
-| 170 | 0x00425390 | mission_get_game |  | game | no |
-| 171 | 0x004253a0 | folded_get_dword_0x10 |  | game | no |
+| 151 | 0x00424e80 | vec2_set_xy |  | game | yes |
+| 152 | 0x00424ea0 | vec2_length_sq |  | game | yes |
+| 153 | 0x00424ec0 | vec2_normalize_in_place |  | game | yes |
+| 154 | 0x00424f00 | vec2_signed_distance_to_line |  | game | yes |
+| 155 | 0x00424f60 | vec3_scale_to_by_ptr |  | game | yes |
+| 156 | 0x00424f90 | vec3_scale_in_place |  | game | yes |
+| 157 | 0x00424fb0 | vec3_negate_to |  | game | yes |
+| 158 | 0x00424fd0 | vec3_add_to |  | game | yes |
+| 159 | 0x00425000 | vec3_add_in_place |  | game | yes |
+| 160 | 0x00425030 | vec3_sub_in_place |  | game | yes |
+| 161 | 0x00425060 | vec3_clear |  | game | yes |
+| 162 | 0x00425070 | vec3_length | S_vector::Magnitude | game | yes |
+| 163 | 0x004250f0 | vec3_length_sq |  | game | yes |
+| 164 | 0x00425110 | vec3_cross_to |  | game | yes |
+| 165 | 0x00425150 | vec3_cross_up_with |  | game | yes |
+| 166 | 0x004251a0 | vec3_cross_with_up |  | game | yes |
+| 167 | 0x004251f0 | i3d_frame_get_local_position_ptr |  | game | yes |
+| 168 | 0x00425200 | i3d_frame_get_world_position_ptr |  | game | yes |
+| 169 | 0x00425220 | i3d_frame_get_forward_normalized |  | game | yes |
+| 170 | 0x00425390 | mission_get_game |  | game | yes |
+| 171 | 0x004253a0 | folded_get_dword_0x10 |  | game | yes |
 | 172 | 0x004253b0 | actor_release | C_actor::Release | game | yes |
 | 173 | 0x004253d0 | actor_get_cached_world_pos |  | game | yes |
 | 174 | 0x004253f0 | actor_set_direction |  | game | yes |
-| 175 | 0x00425410 | folded_get_dword_0x68 | C_actor::GetFrame | game | no |
-| 176 | 0x00425420 | stub_ret0_args4_00425420 |  | empty | no |
+| 175 | 0x00425410 | folded_get_dword_0x68 | C_actor::GetFrame | game | yes |
+| 176 | 0x00425420 | stub_ret0_args4_00425420 |  | empty | yes |
 | 177 | 0x00425430 | actor_is_alive |  | game | yes |
 | 178 | 0x00425440 | vehicle_get_speed |  | game | no |
 | 179 | 0x00425450 | vehicle_get_velocity_ptr |  | game | no |
@@ -193,25 +193,25 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 181 | 0x00425490 | vehicle_get_right_axis_ptr |  | game | no |
 | 182 | 0x004254a0 | car_get_fuel_tank_world_pos |  | game | no |
 | 183 | 0x004254e0 | traffic_car_get_registry_header_addr |  | game | no |
-| 184 | 0x004254f0 | ambient_ai_set_suspended |  | game | no |
+| 184 | 0x004254f0 | railway_set_suspended |  | game | yes |
 | 185 | 0x00425500 | police_manager_set_busted_cutscene_lock |  | game | yes |
-| 186 | 0x00425510 | game_get_camera |  | game | no |
-| 187 | 0x00425520 | game_get_active_actor_list |  | game | no |
-| 188 | 0x00425530 | game_get_player_actor |  | game | no |
-| 189 | 0x00425540 | game_get_frame_time_ms |  | game | no |
-| 190 | 0x00425550 | game_get_sound_arena |  | game | no |
-| 191 | 0x00425560 | game_get_police_manager |  | game | no |
-| 192 | 0x00425570 | game_get_telephone_list |  | game | no |
-| 193 | 0x00425580 | game_freeride_score_get |  | game | no |
-| 194 | 0x00425590 | thunk_dir8_table_normalized_006551a8_static_init |  | start-up | no |
-| 195 | 0x004255a0 | dir8_table_normalized_006551a8_static_init |  | start-up | no |
+| 186 | 0x00425510 | game_get_camera |  | game | yes |
+| 187 | 0x00425520 | game_get_active_actor_list |  | game | yes |
+| 188 | 0x00425530 | game_get_player_actor |  | game | yes |
+| 189 | 0x00425540 | game_get_frame_time_ms |  | game | yes |
+| 190 | 0x00425550 | game_get_sound_arena |  | game | yes |
+| 191 | 0x00425560 | game_get_police_manager |  | game | yes |
+| 192 | 0x00425570 | game_get_telephone_list |  | game | yes |
+| 193 | 0x00425580 | game_freeride_score_get |  | game | yes |
+| 194 | 0x00425590 | thunk_dir8_unit_xz_006551a8_static_init |  | start-up | yes |
+| 195 | 0x004255a0 | dir8_unit_xz_006551a8_static_init |  | start-up | yes |
 | 196 | 0x004256a0 | ai_path_is_invalidated |  | game | yes |
 | 197 | 0x004256b0 | ai_path_is_abandoned |  | game | yes |
 | 198 | 0x004256c0 | ai_path_has_blocked_con |  | game | yes |
 | 199 | 0x004256d0 | ai_path_get_state |  | game | yes |
 | 200 | 0x004256e0 | ai_wayfind_set_blocked_cons |  | game | yes |
 | 201 | 0x004256f0 | ai_wayfind_clear_blocked_cons |  | game | yes |
-| 202 | 0x00425700 | door_get_state |  | game | no |
+| 202 | 0x00425700 | door_get_state |  | game | yes |
 | 203 | 0x00425710 | human_get_actor_speed | C_human::GetActorSpeed | game | yes |
 | 204 | 0x00425730 | actor_get_vehicle |  | game | yes |
 | 205 | 0x00425740 | entity_is_tickable |  | game | yes |
@@ -232,11 +232,11 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 220 | 0x00425bb0 | entity_update | C_entity::Update | game | yes |
 | 221 | 0x00425cb0 | entity_death | C_entity::Death | game | yes |
 | 222 | 0x00425d30 | entity_script_decode_params | C_entity::DecodeParams | game | yes |
-| 223 | 0x00427650 | free_ptr_pair_and_clear |  | game | no |
+| 223 | 0x00427650 | text_guard_dtor |  | game | yes |
 | 224 | 0x00427690 | entity_script_decode_instruction | C_entity::DecodeInstruction | game | yes |
 | 225 | 0x00429ca0 | entity_script_format_command | C_entity::DecompileCommand | game | yes |
 | 226 | 0x0042a660 | entity_process_command | C_entity::Process | game | yes |
-| 227 | 0x0042dc90 | vec3_dot_product_free |  | game | no |
+| 227 | 0x0042dc90 | vec3_dot_product_free |  | game | yes |
 | 228 | 0x0042dcb0 | ai_group_add_car |  | game | yes |
 | 229 | 0x0042de60 | entity_script_tick | C_entity::scriptTick | game | yes |
 | 230 | 0x0042e530 | entity_get_sight_range | C_entity::GetVisibleRange | game | yes |
@@ -397,12 +397,12 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 385 | 0x0043a850 | entity_suspend_ai_and_hide | C_entity::SedniNaPrdelASledujKino | game | yes |
 | 386 | 0x0043a8e0 | entity_resume_ai_and_show | C_entity::VzbudSeUzSouTitulky | game | yes |
 | 387 | 0x0043a980 | entity_add_blocked_con | C_entity::AddBlockedCon | game | yes |
-| 388 | 0x0043abe0 | dword_vec_copy_ctor |  | game | no |
-| 389 | 0x0043ac50 | game_telephone_at |  | game | no |
+| 388 | 0x0043abe0 | dword_vec_copy_ctor |  | game | yes |
+| 389 | 0x0043ac50 | telephone_vector_at |  | game | yes |
 | 390 | 0x0043ac60 | ai_path_normal_waypoint_at |  | game | yes |
-| 391 | 0x0043ac80 | blocked_con_vector_at |  | game | no |
+| 391 | 0x0043ac80 | blocked_con_vector_at |  | game | yes |
 | 392 | 0x0043ac90 | std_vector10_insert_n |  | library | no |
-| 393 | 0x0043afa0 | uint_ptr_min |  | game | no |
+| 393 | 0x0043afa0 | uint_ptr_min |  | game | yes |
 | 394 | 0x0043afb0 | ai_character_log_copy_range |  | game | yes |
 | 395 | 0x0043afe0 | stl_construct_stride_0x1c |  | library | no |
 | 396 | 0x0043b000 | crt_static_init_guard_0043b000 |  | start-up | no |
@@ -441,7 +441,7 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 429 | 0x0043dcd0 | ai_follow_manager_get_car_seat_for_follower | ai_follow_manager::GetCarSeat | game | yes |
 | 430 | 0x0043de20 | ai_follow_manager_invalidate_actor | ai_follow_manager::Invalidate | game | yes |
 | 431 | 0x0043df40 | ai_follow_manager_event | ai_follow_manager::Event | game | yes |
-| 432 | 0x0043e0a0 | stub_retfalse_args4_0043e0a0 |  | empty | no |
+| 432 | 0x0043e0a0 | ai_follow_manager_must_enter | ai_follow_manager::mustEnter | game | yes |
 | 433 | 0x0043e0b0 | ai_follow_manager_must_follower_leave_vehicle | ai_follow_manager::mustLeave | game | yes |
 | 434 | 0x0043e150 | ai_follow_manager_get_save_size | ai_follow_manager::GetSize | game | yes |
 | 435 | 0x0043e1c0 | ai_follow_manager_save | ai_follow_manager::Save | game | yes |
@@ -462,7 +462,7 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 450 | 0x0043fb90 | ai_fight_manager_destroy | ai_fight_manager::Destroy | game | yes |
 | 451 | 0x0043fce0 | ai_fight_manager_tick | ai_fight_manager::Tick | game | yes |
 | 452 | 0x00440e10 | ai_fight_manager_invalidate_actor | ai_fight_manager::Invalidate | game | yes |
-| 453 | 0x00441070 | vec_count_stride_0x14 |  | game | no |
+| 453 | 0x00441070 | vec_count_stride_0x14 |  | game | yes |
 | 454 | 0x004410a0 | ai_group_destroy_range |  | game | yes |
 | 455 | 0x004410d0 | ai_fight_followship_vector_insert_at |  | game | yes |
 | 456 | 0x004412a0 | ai_fight_followship_vector_count |  | game | yes |
@@ -471,7 +471,7 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 459 | 0x00441620 | ai_follow_group_vector_insert_n |  | game | yes |
 | 460 | 0x00441950 | std_vector20_insert |  | library | no |
 | 461 | 0x00441c50 | ai_fight_followship_vector_insert_n |  | game | yes |
-| 462 | 0x00441f90 | fill_n_stride_0x14 |  | game | no |
+| 462 | 0x00441f90 | fill_n_stride_0x14 |  | game | yes |
 | 463 | 0x00441fc0 | ai_fight_followship_uninit_copy_range |  | game | yes |
 | 464 | 0x00442000 | ai_fight_followship_uninit_fill_n |  | game | yes |
 | 465 | 0x00442030 | ai_fight_followship_fill_range |  | game | yes |
@@ -479,7 +479,7 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 467 | 0x004424e0 | ai_group_copy_ctor | ai_group::{ctor} | game | yes |
 | 468 | 0x004426c0 | stl_copy_dwords |  | library | no |
 | 469 | 0x004426f0 | ai_follow_group_copy_ctor | ai_follow_group::{ctor} | game | yes |
-| 470 | 0x004427d0 | copy_element_stride_0x14 |  | game | no |
+| 470 | 0x004427d0 | copy_element_stride_0x14 |  | game | yes |
 | 471 | 0x004427f0 | ai_fight_followship_copy_ctor | ai_fight_followship::{ctor} | game | yes |
 | 472 | 0x00442910 | ai_group_copy_assign |  | game | yes |
 | 473 | 0x00442b30 | ai_follow_group_copy_assign |  | game | yes |
@@ -505,7 +505,7 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 493 | 0x00443b00 | std_vector_construct_empty |  | library | no |
 | 494 | 0x00443b20 | ai_group_vector_destroy |  | game | yes |
 | 495 | 0x00443b60 | police_action_destroy_range |  | game | yes |
-| 496 | 0x00443b90 | vec_owner_scalar_deleting_dtor |  | game | no |
+| 496 | 0x00443b90 | vec_owner_scalar_deleting_dtor |  | game | yes |
 | 497 | 0x00443bb0 | crt_static_init_guard_00443bb0 |  | start-up | no |
 | 498 | 0x00443bd0 | crt_atexit_register_00443bd0 |  | start-up | no |
 | 499 | 0x00443be0 | police_action_disband | ai_police_action::HosiKoncime | game | yes |
@@ -545,29 +545,29 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 533 | 0x00448680 | police_board_set_taxi_passenger | ai_police_nastenka::TuMasZakaznika | game | yes |
 | 534 | 0x00448690 | police_board_end_all_pursuits | ai_police_nastenka::KonecSmeny | game | yes |
 | 535 | 0x004486f0 | police_board_release_all_group_vehicles | ai_police_nastenka::ZastavMotorizovaneJednotky | game | yes |
-| 536 | 0x004487f0 | thunk_ai_animitem_manager_clear | ai_police_nastenka::SrackyPryc | jump stub | yes |
+| 536 | 0x004487f0 | police_board_clear_anim_items | ai_police_nastenka::SrackyPryc | game | yes |
 | 537 | 0x00448800 | ai_animitem_manager_clear | ai_animitem_manager::Clear | game | yes |
 | 538 | 0x00448900 | ai_animitem_manager_init | ai_animitem_manager::Init | game | yes |
-| 539 | 0x00448940 | i3d_cache_model_open | C_I3D_cache<9I3D_model>::Open | game | no |
-| 540 | 0x00448db0 | string_base_init |  | game | no |
-| 541 | 0x00448df0 | string_base_release |  | game | no |
+| 539 | 0x00448940 | i3d_cache_model_open | C_I3D_cache<9I3D_model>::Open | game | yes |
+| 540 | 0x00448db0 | string_base_init |  | game | yes |
+| 541 | 0x00448df0 | string_base_release |  | game | yes |
 | 542 | 0x00448e00 | crt_operator_delete_thunk_00448e00 |  | library | no |
-| 543 | 0x00448e10 | string_dtor | C_string::{dtor} | game | no |
-| 544 | 0x00448e30 | string_get_data | C_string::C_str_base::GetData | game | no |
-| 545 | 0x00448e40 | string_concat_cstr |  | game | no |
-| 546 | 0x00448fc0 | ascii_toupper |  | game | no |
-| 547 | 0x00448fe0 | string_format | C_fstring::{ctor} | game | no |
+| 543 | 0x00448e10 | string_dtor | C_string::{dtor} | game | yes |
+| 544 | 0x00448e30 | string_get_data | C_string::C_str_base::GetData | game | yes |
+| 545 | 0x00448e40 | string_concat_cstr |  | game | yes |
+| 546 | 0x00448fc0 | ascii_toupper |  | game | yes |
+| 547 | 0x00448fe0 | string_format | C_fstring::{ctor} | game | yes |
 | 548 | 0x004490b0 | police_action_vector_count |  | game | yes |
-| 549 | 0x004490e0 | police_action_vector_insert_at | gif::vector<16ai_police_action,8>::reserve | game | yes |
+| 549 | 0x004490e0 | police_action_vector_insert_at |  | game | yes |
 | 550 | 0x004493a0 | police_action_uninit_copy_range |  | game | yes |
 | 551 | 0x004493e0 | police_action_uninit_fill_n |  | game | yes |
-| 552 | 0x00449410 | i3d_cache_items_uninit_copy_range |  | game | no |
+| 552 | 0x00449410 | i3d_cache_items_uninit_copy_range |  | game | yes |
 | 553 | 0x00449450 | police_action_copy_assign_range |  | game | yes |
 | 554 | 0x00449620 | police_action_copy_backward_range |  | game | yes |
 | 555 | 0x00449800 | police_action_copy_ctor | ai_police_action::{ctor} | game | yes |
-| 556 | 0x00449930 | i3d_cache_items_copy_construct_one |  | game | no |
+| 556 | 0x00449930 | i3d_cache_items_copy_construct_one |  | game | yes |
 | 557 | 0x00449970 | police_action_assign | ai_police_action::operator= | game | yes |
-| 558 | 0x00449b60 | i3d_cache_items_copy_assign_one |  | game | no |
+| 558 | 0x00449b60 | i3d_cache_items_copy_assign_one |  | game | yes |
 | 559 | 0x00449ba0 | crt_static_init_guard_00449ba0 |  | start-up | no |
 | 560 | 0x00449bc0 | crt_atexit_register_00449bc0 |  | start-up | no |
 | 561 | 0x00449bd0 | check_seg_has_index | check_seg::existIndex | game | yes |
@@ -580,7 +580,7 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 568 | 0x00449e00 | check_seg_clusters_add_segment | check_seg_clusters::AddSegment | game | yes |
 | 569 | 0x0044a0f0 | check_seg_cluster_ctor | check_seg_cluster::{ctor} | game | yes |
 | 570 | 0x0044a110 | check_seg_cluster_dtor | check_seg_cluster::{dtor} | game | yes |
-| 571 | 0x0044a120 | folded_vector_ctor_at_0x04_0044a120 |  | game | no |
+| 571 | 0x0044a120 | folded_vector_ctor_at_0x04_0044a120 |  | game | yes |
 | 572 | 0x0044a140 | check_seg_clusters_init | check_seg_clusters::Init | game | yes |
 | 573 | 0x0044a200 | check_seg_clusters_clear | check_seg_clusters::Clear | game | yes |
 | 574 | 0x0044a330 | check_seg_clusters_load | check_seg_clusters::Load | game | yes |
@@ -589,7 +589,7 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 577 | 0x0044a650 | actor_track_create |  | game | yes |
 | 578 | 0x0044a670 | actor_shot_track_create |  | game | yes |
 | 579 | 0x0044a690 | actor_shot_track_apply_key_effects |  | game | yes |
-| 580 | 0x0044a780 | stub_retminus1_args4_0044a780 |  | empty | no |
+| 580 | 0x0044a780 | stub_retminus1_args4_0044a780 |  | empty | yes |
 | 581 | 0x0044a790 | actor_track_apply_key_texture_anim |  | game | yes |
 | 582 | 0x0044a860 | actor_track_apply_pose_at_clock |  | game | yes |
 | 583 | 0x0044ad10 | actor_track_apply_pose_at_time |  | game | yes |
@@ -622,7 +622,7 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 610 | 0x0044c750 | actor_set_act_state | C_actor::SetActState | game | yes |
 | 611 | 0x0044c820 | actor_rebirth | C_actor::Rebirth | game | yes |
 | 612 | 0x0044c840 | actor_is_possible_coll_all | C_actor::IsPossibleCollAll | game | yes |
-| 613 | 0x0044cf90 | stub_retfalse_args40_0044cf90 |  | empty | no |
+| 613 | 0x0044cf90 | stub_retfalse_args40_0044cf90 |  | empty | yes |
 | 614 | 0x0044cfa0 | actor_get_bound_points_2d | C_actor::GetBoundPoints2D | game | yes |
 | 615 | 0x0044d6d0 | actor_debustize_frame | C_actor::DebustizeFrame | game | yes |
 | 616 | 0x0044d710 | actor_no_shadow_frame | C_actor::NoShadowFrame | game | yes |
@@ -633,23 +633,23 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 621 | 0x0044da40 | actor_get_forward_normalized | C_actor::GetWorldDir | game | yes |
 | 622 | 0x0044dbd0 | actor_add_frame_for_possible_coll | C_actor::AddFrameForPossibleColl | game | yes |
 | 623 | 0x0044dde0 | actor_del_frame_for_possible_coll | C_actor::DelFrameForPossibleColl | game | yes |
-| 624 | 0x0044de50 | rand_range | rnd | game | no |
-| 625 | 0x0044de70 | rand_float | rnd | game | no |
-| 626 | 0x0044de90 | vec2_signed_angle_diff | AngleTo2 | game | no |
-| 627 | 0x0044ded0 | vec3_rotate_around_y_xz_unit_in_place |  | game | no |
-| 628 | 0x0044e030 | vec3_rotate_around_y_in_place |  | game | no |
-| 629 | 0x0044e090 | compare_anim_index | compare_anim_index | game | no |
+| 624 | 0x0044de50 | rand_range | rnd | game | yes |
+| 625 | 0x0044de70 | rand_float | rnd | game | yes |
+| 626 | 0x0044de90 | vec2_signed_angle_diff | AngleTo2 | game | yes |
+| 627 | 0x0044ded0 | vec3_rotate_around_y_xz_unit_in_place |  | game | yes |
+| 628 | 0x0044e030 | vec3_rotate_around_y_in_place |  | game | yes |
+| 629 | 0x0044e090 | compare_anim_index | compare_anim_index | game | yes |
 | 630 | 0x0044e0b0 | anim_index_init | InitAnimIndex | game | yes |
 | 631 | 0x0044e150 | anim_index_free | DoneAnimIndex | game | yes |
 | 632 | 0x0044e160 | anim_index_of_id | GetAnimIndex | game | yes |
 | 633 | 0x0044e1b0 | actor_post_hit_event |  | game | yes |
 | 634 | 0x0044e300 | actor_post_collision_event |  | game | yes |
-| 635 | 0x0044e440 | i3d_cache_sound_open | C_I3D_cache<9I3D_sound>::Open | game | no |
-| 636 | 0x0044e880 | i3d_cache_items_destroy_one |  | game | no |
+| 635 | 0x0044e440 | i3d_cache_sound_open | C_I3D_cache<9I3D_sound>::Open | game | yes |
+| 636 | 0x0044e880 | i3d_cache_items_destroy_one |  | game | yes |
 | 637 | 0x0044e8a0 | actor_get_actor_speed | C_actor::GetActorSpeed | game | yes |
-| 638 | 0x0044e8c0 | i3d_cache_items_destroy_range |  | game | no |
-| 639 | 0x0044e8f0 | i3d_cache_items_uninit_fill_n |  | game | no |
-| 640 | 0x0044e920 | i3d_cache_items_fill_range |  | game | no |
+| 638 | 0x0044e8c0 | i3d_cache_items_destroy_range |  | game | yes |
+| 639 | 0x0044e8f0 | i3d_cache_items_uninit_fill_n |  | game | yes |
+| 640 | 0x0044e920 | i3d_cache_items_fill_range |  | game | yes |
 | 641 | 0x0044e970 | crt_static_init_guard_0044e970 |  | start-up | no |
 | 642 | 0x0044e990 | crt_atexit_register_0044e990 |  | start-up | no |
 | 643 | 0x0044e9a0 | actor_shot_ctor | C_actor_shot::{ctor} | game | yes |
@@ -662,61 +662,61 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 650 | 0x0044ee90 | actor_shot_set_weapon | C_actor_shot::SetWeapon | game | yes |
 | 651 | 0x0044ef20 | crt_static_init_guard_0044ef20 |  | start-up | no |
 | 652 | 0x0044ef40 | crt_atexit_register_0044ef40 |  | start-up | no |
-| 653 | 0x0044ef50 | airplane_ctor | C_airplane::{ctor} | game | no |
-| 654 | 0x0044f0c0 | airplane_scalar_deleting_dtor |  | game | no |
-| 655 | 0x0044f0e0 | airplane_dtor | C_airplane::{dtor} | game | no |
-| 656 | 0x0044f140 | airplane_save_data | C_airplane::SaveData | game | no |
-| 657 | 0x0044f380 | airplane_load_data | C_airplane::LoadData | game | no |
-| 658 | 0x0044f600 | airplane_duplicate_from | C_airplane::DuplicateFrom | game | no |
-| 659 | 0x0044f6c0 | airplane_game_init | C_airplane::GameInit | game | no |
-| 660 | 0x004503c0 | airplane_game_done | C_airplane::GameDone | game | no |
-| 661 | 0x004504a0 | airplane_pick_next_web_node | C_airplane::NextNode | game | no |
-| 662 | 0x00450990 | airplane_fly_along_route | C_airplane::AI_fly | game | no |
-| 663 | 0x00451540 | airplane_spin_propellers | C_airplane::Vrtule | game | no |
-| 664 | 0x004516e0 | airplane_ai_tick | C_airplane::AI | game | no |
-| 665 | 0x00451990 | airplane_update | C_airplane::Update | game | no |
-| 666 | 0x00452000 | quat_multiply |  | game | no |
-| 667 | 0x004520e0 | airplane_start_ground_run | C_airplane::Start | game | no |
-| 668 | 0x004522c0 | airplane_begin_takeoff | C_airplane::Start2 | game | no |
-| 669 | 0x004522e0 | airplane_apply_propeller_visibility | C_airplane::InitVrtule | game | no |
-| 670 | 0x00452350 | airplane_hit | C_airplane::Hit | game | no |
-| 671 | 0x004525d0 | airplane_update_engine_particles | C_airplane::UpdateParticles | game | no |
-| 672 | 0x00452810 | airplane_get_engines_pos | C_airplane::GetEnginesPos | game | no |
-| 673 | 0x00452e70 | airplane_get_engine_local_offsets |  | game | no |
-| 674 | 0x00453090 | airplane_create_sounds | C_airplane::InitSounds | game | no |
-| 675 | 0x00453150 | airplane_destroy_sounds | C_airplane::ReleaseSounds | game | no |
-| 676 | 0x00453190 | airplane_is_destroyed | C_airplane::IsDestroyed | game | no |
-| 677 | 0x004531c0 | airplane_save_game_get_size | C_airplane::SaveGameGetSize | game | no |
-| 678 | 0x004531d0 | airplane_save_game_save | C_airplane::SaveGameSave | game | no |
-| 679 | 0x00453300 | airplane_save_game_load | C_airplane::SaveGameLoad | game | no |
-| 680 | 0x00453450 | airplane_play_sound | C_airplane::PlaySound | game | no |
-| 681 | 0x004534c0 | airplane_tick_sounds | C_airplane::TickSounds | game | no |
-| 682 | 0x004537c0 | airplane_on_act_state_changed | C_airplane::ChangeState | game | no |
-| 683 | 0x004538b0 | airplane_hud_damage_toggle | C_airplane::ShowDamageIndicator | game | no |
-| 684 | 0x00453900 | i3d_frame_build_scaled_rot_matrix |  | game | no |
-| 685 | 0x00453a10 | airplane_get_material_id | C_airplane::GetMaterialID | game | no |
+| 653 | 0x0044ef50 | airplane_ctor | C_airplane::{ctor} | game | yes |
+| 654 | 0x0044f0c0 | airplane_scalar_deleting_dtor |  | game | yes |
+| 655 | 0x0044f0e0 | airplane_dtor | C_airplane::{dtor} | game | yes |
+| 656 | 0x0044f140 | airplane_save_data | C_airplane::SaveData | game | yes |
+| 657 | 0x0044f380 | airplane_load_data | C_airplane::LoadData | game | yes |
+| 658 | 0x0044f600 | airplane_duplicate_from | C_airplane::DuplicateFrom | game | yes |
+| 659 | 0x0044f6c0 | airplane_game_init | C_airplane::GameInit | game | yes |
+| 660 | 0x004503c0 | airplane_game_done | C_airplane::GameDone | game | yes |
+| 661 | 0x004504a0 | airplane_pick_next_web_node | C_airplane::NextNode | game | yes |
+| 662 | 0x00450990 | airplane_fly_along_route | C_airplane::AI_fly | game | yes |
+| 663 | 0x00451540 | airplane_spin_propellers | C_airplane::Vrtule | game | yes |
+| 664 | 0x004516e0 | airplane_ai_tick | C_airplane::AI | game | yes |
+| 665 | 0x00451990 | airplane_update | C_airplane::Update | game | yes |
+| 666 | 0x00452000 | quat_multiply |  | game | yes |
+| 667 | 0x004520e0 | airplane_start_ground_run | C_airplane::Start | game | yes |
+| 668 | 0x004522c0 | airplane_begin_takeoff | C_airplane::Start2 | game | yes |
+| 669 | 0x004522e0 | airplane_apply_propeller_visibility | C_airplane::InitVrtule | game | yes |
+| 670 | 0x00452350 | airplane_hit | C_airplane::Hit | game | yes |
+| 671 | 0x004525d0 | airplane_update_engine_particles | C_airplane::UpdateParticles | game | yes |
+| 672 | 0x00452810 | airplane_get_engines_pos | C_airplane::GetEnginesPos | game | yes |
+| 673 | 0x00452e70 | airplane_get_engine_local_offsets |  | game | yes |
+| 674 | 0x00453090 | airplane_create_sounds | C_airplane::InitSounds | game | yes |
+| 675 | 0x00453150 | airplane_destroy_sounds | C_airplane::ReleaseSounds | game | yes |
+| 676 | 0x00453190 | airplane_is_destroyed | C_airplane::IsDestroyed | game | yes |
+| 677 | 0x004531c0 | airplane_save_game_get_size | C_airplane::SaveGameGetSize | game | yes |
+| 678 | 0x004531d0 | airplane_save_game_save | C_airplane::SaveGameSave | game | yes |
+| 679 | 0x00453300 | airplane_save_game_load | C_airplane::SaveGameLoad | game | yes |
+| 680 | 0x00453450 | airplane_play_sound | C_airplane::PlaySound | game | yes |
+| 681 | 0x004534c0 | airplane_tick_sounds | C_airplane::TickSounds | game | yes |
+| 682 | 0x004537c0 | airplane_on_act_state_changed | C_airplane::ChangeState | game | yes |
+| 683 | 0x004538b0 | airplane_hud_damage_toggle | C_airplane::ShowDamageIndicator | game | yes |
+| 684 | 0x00453900 | i3d_frame_build_scaled_rot_matrix |  | game | yes |
+| 685 | 0x00453a10 | airplane_get_material_id | C_airplane::GetMaterialID | game | yes |
 | 686 | 0x00453a20 | crt_static_init_guard_00453a20 |  | start-up | no |
 | 687 | 0x00453a40 | crt_atexit_register_00453a40 |  | start-up | no |
-| 688 | 0x00453a50 | chunk_read | C_chunk::Read | game | no |
-| 689 | 0x00453ad0 | bottle_ctor | C_bottle::{ctor} | game | no |
-| 690 | 0x00453b10 | bottle_scalar_deleting_dtor |  | game | no |
-| 691 | 0x00453b30 | bottle_dtor | C_bottle::{dtor} | game | no |
-| 692 | 0x00453b40 | bottle_init | C_bottle::Init | game | no |
-| 693 | 0x00453b70 | bottle_ai_tick | C_bottle::AI | game | no |
-| 694 | 0x00454840 | bottle_update | C_bottle::Update | game | no |
-| 695 | 0x00454920 | bottle_net_apply_remote_state | C_bottle::NetDirect | game | no |
-| 696 | 0x00455160 | bottle_game_init | C_bottle::GameInit | game | no |
-| 697 | 0x00455480 | vec3_div_scalar |  | game | no |
-| 698 | 0x004554b0 | bottle_game_done | C_bottle::GameDone | game | no |
-| 699 | 0x004554e0 | bottle_save_game_get_size | C_bottle::SaveGameGetSize | game | no |
-| 700 | 0x004554f0 | bottle_save_game_save | C_bottle::SaveGameSave | game | no |
-| 701 | 0x004555d0 | bottle_save_game_load | C_bottle::SaveGameLoad | game | no |
-| 702 | 0x00455710 | bottle_set_flight_impulse | C_bottle::AbsoluteImpulse | game | no |
-| 703 | 0x004558d0 | bottle_on_collision | C_bottle::Collision | game | no |
-| 704 | 0x00455bc0 | bottle_hit | C_bottle::Hit | game | no |
-| 705 | 0x00455eb0 | bottle_apply_net_event_msg |  | game | no |
-| 706 | 0x00456200 | bottle_post_state_net_event_msg |  | game | no |
-| 707 | 0x00456310 | bottle_post_collision_net_event_msg |  | game | no |
+| 688 | 0x00453a50 | chunk_read | C_chunk::Read | game | yes |
+| 689 | 0x00453ad0 | bottle_ctor | C_bottle::{ctor} | game | yes |
+| 690 | 0x00453b10 | bottle_scalar_deleting_dtor |  | game | yes |
+| 691 | 0x00453b30 | bottle_dtor | C_bottle::{dtor} | game | yes |
+| 692 | 0x00453b40 | bottle_init | C_bottle::Init | game | yes |
+| 693 | 0x00453b70 | bottle_ai_tick | C_bottle::AI | game | yes |
+| 694 | 0x00454840 | bottle_update | C_bottle::Update | game | yes |
+| 695 | 0x00454920 | bottle_net_apply_remote_state | C_bottle::NetDirect | game | yes |
+| 696 | 0x00455160 | bottle_game_init | C_bottle::GameInit | game | yes |
+| 697 | 0x00455480 | vec3_div_scalar |  | game | yes |
+| 698 | 0x004554b0 | bottle_game_done | C_bottle::GameDone | game | yes |
+| 699 | 0x004554e0 | bottle_save_game_get_size | C_bottle::SaveGameGetSize | game | yes |
+| 700 | 0x004554f0 | bottle_save_game_save | C_bottle::SaveGameSave | game | yes |
+| 701 | 0x004555d0 | bottle_save_game_load | C_bottle::SaveGameLoad | game | yes |
+| 702 | 0x00455710 | bottle_set_flight_impulse | C_bottle::AbsoluteImpulse | game | yes |
+| 703 | 0x004558d0 | bottle_on_collision | C_bottle::Collision | game | yes |
+| 704 | 0x00455bc0 | bottle_hit | C_bottle::Hit | game | yes |
+| 705 | 0x00455eb0 | bottle_apply_net_event_msg |  | game | yes |
+| 706 | 0x00456200 | bottle_post_state_net_event_msg |  | game | yes |
+| 707 | 0x00456310 | bottle_post_collision_net_event_msg |  | game | yes |
 | 708 | 0x00456460 | crt_static_init_guard_00456460 |  | start-up | no |
 | 709 | 0x00456480 | crt_atexit_register_00456480 |  | start-up | no |
 | 710 | 0x00456490 | thunk_box_static_init_gravity |  | start-up | no |
@@ -730,27 +730,27 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 718 | 0x00456fb0 | box_on_collision |  | game | no |
 | 719 | 0x00457350 | box_hit |  | game | no |
 | 720 | 0x00457540 | box_accumulate_forces |  | game | no |
-| 721 | 0x00458000 | vec3_mul_componentwise |  | game | no |
-| 722 | 0x00458030 | matrix3_rotate_by_angular_velocity |  | game | no |
-| 723 | 0x004580a0 | matrix4_from_transposed_basis |  | game | no |
-| 724 | 0x00458130 | matrix3_orthonormalize |  | game | no |
+| 721 | 0x00458000 | vec3_mul_componentwise |  | game | yes |
+| 722 | 0x00458030 | matrix3_rotate_by_angular_velocity |  | game | yes |
+| 723 | 0x004580a0 | matrix4_from_transposed_basis |  | game | yes |
+| 724 | 0x00458130 | matrix3_orthonormalize |  | game | yes |
 | 725 | 0x004585b0 | box_integrate_state |  | game | no |
 | 726 | 0x00458830 | box_solve_impulse_vs_static |  | game | no |
 | 727 | 0x00458a60 | box_contact_slot_acquire |  | game | no |
 | 728 | 0x00458bc0 | box_contact_slot_release |  | game | no |
-| 729 | 0x00458c30 | thunk_stub_noop_cdecl_00458c40 |  | jump stub | no |
-| 730 | 0x00458c40 | stub_noop_cdecl_00458c40 |  | empty | no |
-| 731 | 0x00458c50 | thunk_stub_noop_cdecl_00458c60 |  | jump stub | no |
-| 732 | 0x00458c60 | stub_noop_cdecl_00458c60 |  | empty | no |
+| 729 | 0x00458c30 | thunk_stub_noop_cdecl_00458c40 |  | jump stub | yes |
+| 730 | 0x00458c40 | stub_noop_cdecl_00458c40 |  | empty | yes |
+| 731 | 0x00458c50 | thunk_stub_noop_cdecl_00458c60 |  | jump stub | yes |
+| 732 | 0x00458c60 | stub_noop_cdecl_00458c60 |  | empty | yes |
 | 733 | 0x00458c70 | box_intersect_segment_side_faces |  | game | no |
-| 734 | 0x004592f0 | obb_vs_obb_separating_axis_test |  | game | no |
+| 734 | 0x004592f0 | obb_vs_obb_separating_axis_test |  | game | yes |
 | 735 | 0x00459820 | box_generate_contacts_vs_box |  | game | no |
-| 736 | 0x00459cf0 | vec3_equals |  | game | no |
+| 736 | 0x00459cf0 | vec3_equals |  | game | yes |
 | 737 | 0x00459d30 | box_collect_contacts |  | game | no |
 | 738 | 0x0045a8c0 | box_resolve_contacts |  | game | no |
 | 739 | 0x0045ae00 | box_ctor |  | game | no |
 | 740 | 0x0045ae80 | box_scalar_deleting_dtor |  | game | no |
-| 741 | 0x0045aea0 | identity_thunk |  | game | no |
+| 741 | 0x0045aea0 | identity_thunk |  | game | yes |
 | 742 | 0x0045aeb0 | box_init |  | game | no |
 | 743 | 0x0045afb0 | box_recompute_dimensions_from_frame |  | game | no |
 | 744 | 0x0045b300 | box_dtor |  | game | no |
@@ -767,11 +767,11 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 755 | 0x0045e220 | box_post_state_net_event_msg |  | game | no |
 | 756 | 0x0045e280 | box_apply_net_event_msg |  | game | no |
 | 757 | 0x0045e5a0 | box_net_apply_remote_state |  | game | no |
-| 758 | 0x0045f000 | i3d_frame_set_position |  | game | no |
-| 759 | 0x0045f040 | i3d_frame_set_orientation |  | game | no |
-| 760 | 0x0045f090 | i3d_frame_get_scale |  | game | no |
-| 761 | 0x0045f0f0 | stub_zero_vec3_out |  | game | no |
-| 762 | 0x0045f110 | stub_zero_quat_out |  | game | no |
+| 758 | 0x0045f000 | i3d_frame_set_position |  | game | yes |
+| 759 | 0x0045f040 | i3d_frame_set_orientation |  | game | yes |
+| 760 | 0x0045f090 | i3d_frame_get_world_scale |  | game | yes |
+| 761 | 0x0045f0f0 | stub_zero_vec3_out |  | game | yes |
+| 762 | 0x0045f110 | stub_zero_quat_out |  | game | yes |
 | 763 | 0x0045f130 | crt_static_init_guard_0045f130 |  | start-up | no |
 | 764 | 0x0045f150 | crt_atexit_register_0045f150 |  | start-up | no |
 | 765 | 0x0045f160 | box_new_ctor | C_box_new::{ctor} | game | no |
@@ -779,7 +779,7 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 767 | 0x0045f1a0 | box_new_dtor | C_box_new::{dtor} | game | no |
 | 768 | 0x0045f1b0 | box_new_init | C_box_new::Init | game | no |
 | 769 | 0x0045f2c0 | box_new_game_init | C_box_new::GameInit | game | no |
-| 770 | 0x0045f390 | thunk_physical_object_game_done | C_box_new::GameDone | jump stub | no |
+| 770 | 0x0045f390 | box_new_game_done | C_box_new::GameDone | game | no |
 | 771 | 0x0045f3a0 | box_new_load_data | C_box_new::LoadData | game | no |
 | 772 | 0x0045f720 | box_new_save_data | C_box_new::SaveData | game | no |
 | 773 | 0x0045f890 | box_new_duplicate_from | C_box_new::DuplicateFrom | game | no |
@@ -787,27 +787,27 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 775 | 0x0045f910 | box_new_hit | C_box_new::Hit | game | no |
 | 776 | 0x0045f930 | crt_static_init_guard_0045f930 |  | start-up | no |
 | 777 | 0x0045f950 | crt_atexit_register_0045f950 |  | start-up | no |
-| 778 | 0x0045f960 | thunk_stub_noop_cdecl_0045f970 |  | jump stub | no |
-| 779 | 0x0045f970 | stub_noop_cdecl_0045f970 |  | empty | no |
-| 780 | 0x0045f980 | bridge_ctor | C_bridge::{ctor} | game | no |
-| 781 | 0x0045fa70 | bridge_scalar_deleting_dtor |  | game | no |
-| 782 | 0x0045fa90 | bridge_dtor | C_bridge::{dtor} | game | no |
-| 783 | 0x0045fae0 | bridge_init | C_bridge::Init | game | no |
-| 784 | 0x0045fc20 | bridge_ai | C_bridge::AI | game | no |
-| 785 | 0x004601b0 | bridge_update | C_bridge::Update | game | no |
-| 786 | 0x00461180 | stub_noop_args4_00461180 |  | empty | no |
-| 787 | 0x00461190 | bridge_game_init | C_bridge::GameInit | game | no |
-| 788 | 0x00462280 | bridge_game_done | C_bridge::GameDone | game | no |
-| 789 | 0x00462330 | stub_rettrue_args4_00462330 |  | empty | no |
-| 790 | 0x00462340 | bridge_load_data | C_bridge::LoadData | game | no |
-| 791 | 0x00462420 | stub_ret0_args0_00462420 |  | empty | no |
-| 792 | 0x00462430 | bridge_save_game_save | C_bridge::SaveGameSave | game | no |
-| 793 | 0x00462450 | bridge_shut_down | C_bridge::ShutDown | game | no |
-| 794 | 0x00462480 | bridge_collision | C_bridge::Collision | game | no |
-| 795 | 0x004624e0 | bridge_set_steamboat_figures |  | game | no |
-| 796 | 0x004626b0 | string_assign_cstr | C_str::operator= | game | no |
-| 797 | 0x00462730 | bridge_col_vector_insert_n |  | game | no |
-| 798 | 0x00462a60 | bridge_col_vector_copy |  | game | no |
+| 778 | 0x0045f960 | thunk_stub_noop_cdecl_0045f970 |  | jump stub | yes |
+| 779 | 0x0045f970 | stub_noop_cdecl_0045f970 |  | empty | yes |
+| 780 | 0x0045f980 | bridge_ctor | C_bridge::{ctor} | game | yes |
+| 781 | 0x0045fa70 | bridge_scalar_deleting_dtor |  | game | yes |
+| 782 | 0x0045fa90 | bridge_dtor | C_bridge::{dtor} | game | yes |
+| 783 | 0x0045fae0 | bridge_init | C_bridge::Init | game | yes |
+| 784 | 0x0045fc20 | bridge_ai | C_bridge::AI | game | yes |
+| 785 | 0x004601b0 | bridge_update | C_bridge::Update | game | yes |
+| 786 | 0x00461180 | stub_noop_args4_00461180 |  | empty | yes |
+| 787 | 0x00461190 | bridge_game_init | C_bridge::GameInit | game | yes |
+| 788 | 0x00462280 | bridge_game_done | C_bridge::GameDone | game | yes |
+| 789 | 0x00462330 | stub_rettrue_args4_00462330 |  | empty | yes |
+| 790 | 0x00462340 | bridge_load_data | C_bridge::LoadData | game | yes |
+| 791 | 0x00462420 | stub_ret0_args0_00462420 |  | empty | yes |
+| 792 | 0x00462430 | bridge_save_game_save | C_bridge::SaveGameSave | game | yes |
+| 793 | 0x00462450 | bridge_shut_down | C_bridge::ShutDown | game | yes |
+| 794 | 0x00462480 | bridge_collision | C_bridge::Collision | game | yes |
+| 795 | 0x004624e0 | bridge_set_steamboat_figures |  | game | yes |
+| 796 | 0x004626b0 | string_assign_cstr | C_str::operator= | game | yes |
+| 797 | 0x00462730 | bridge_col_vector_insert_n |  | game | yes |
+| 798 | 0x00462a60 | bridge_col_vector_copy |  | game | yes |
 | 799 | 0x00462a90 | crt_static_init_guard_00462a90 |  | start-up | no |
 | 800 | 0x00462ab0 | crt_atexit_register_00462ab0 |  | start-up | no |
 | 801 | 0x00462ac0 | thunk_car_static_state_init |  | start-up | no |
@@ -824,7 +824,7 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 812 | 0x00464430 | car_load_tyre_surfaces | C_car::LoadTyres | game | no |
 | 813 | 0x00464720 | car_convert_tyre_surface | C_car::ConvertTyres | game | no |
 | 814 | 0x004647c0 | car_set_owner | C_car::SetOwner | game | no |
-| 815 | 0x00464bd0 | string_ctor_from_cstr |  | game | no |
+| 815 | 0x00464bd0 | string_ctor_from_cstr |  | game | yes |
 | 816 | 0x00464c50 | car_get_seat_property | C_car::GetSeatProperty | game | no |
 | 817 | 0x00464ee0 | car_get_owner | C_car::GetOwner | game | no |
 | 818 | 0x00464f40 | car_set_has_driver | C_car::SetDriver | game | no |
@@ -832,7 +832,7 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 820 | 0x00464fa0 | car_save_data_chunk | C_car::SaveData | game | no |
 | 821 | 0x00465090 | car_load_data_chunk | C_car::LoadData | game | no |
 | 822 | 0x00465290 | car_load_model_level_tables | C_car::LoadLevelTables | game | no |
-| 823 | 0x004656b0 | string_wildcard_match |  | game | no |
+| 823 | 0x004656b0 | string_wildcard_match |  | game | yes |
 | 824 | 0x00465760 | car_repair_position_on_ground | C_car::_RepairPosition | game | no |
 | 825 | 0x00465a80 | car_set_is_traffic_car | C_car::SetTrafficCar | game | no |
 | 826 | 0x00465a90 | car_get_model_level_count | C_car::GetLevelsCount | game | no |
@@ -905,17 +905,17 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 893 | 0x00473b20 | car_track_create |  | game | no |
 | 894 | 0x00473b40 | car_track_apply_pose_at_time |  | game | no |
 | 895 | 0x00473e40 | car_track_get_pos_at_time |  | game | no |
-| 896 | 0x00473f90 | i3d_frame_match_deform_roof |  | game | no |
+| 896 | 0x00473f90 | i3d_frame_match_deform_roof |  | game | yes |
 | 897 | 0x004741d0 | car_carinit_vector_count |  | game | no |
-| 898 | 0x00474200 | vec_count_stride_0x8 |  | game | no |
-| 899 | 0x00474220 | vec_count_stride_0x4 |  | game | no |
-| 900 | 0x00474240 | vec_count_stride_0x18 |  | game | no |
-| 901 | 0x00474270 | vector_erase_range_dwords |  | game | no |
+| 898 | 0x00474200 | vec_count_stride_0x8 |  | game | yes |
+| 899 | 0x00474220 | vec_count_stride_0x4 |  | game | yes |
+| 900 | 0x00474240 | vec_count_stride_0x18 |  | game | yes |
+| 901 | 0x00474270 | vector_erase_range_dwords |  | game | yes |
 | 902 | 0x004742a0 | car_material_vector_insert_n |  | game | no |
 | 903 | 0x00474590 | car_seat_vector_insert_n |  | game | no |
 | 904 | 0x004748a0 | car_tyre_surface_vector_insert_n |  | game | no |
 | 905 | 0x00474bd0 | stl_uninit_copy_stride_0x1c |  | library | no |
-| 906 | 0x00474c10 | stl_copy_back_stride_0x18 |  | library | no |
+| 906 | 0x00474c10 | stl_fill_n_stride_0x18 |  | library | no |
 | 907 | 0x00474c40 | car_carinit_vector_copy |  | game | no |
 | 908 | 0x00474c80 | car_carinit_vector_copy_back |  | game | no |
 | 909 | 0x00474cc0 | crt_static_init_guard_00474cc0 |  | start-up | no |
@@ -929,7 +929,7 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 917 | 0x004758e0 | car_extended_game_done | C_car_ex::GameDone | game | no |
 | 918 | 0x00475bc0 | car_extended_load_data_chunk | C_car_ex::LoadData | game | no |
 | 919 | 0x00475be0 | car_extended_save_data_chunk | C_car_ex::SaveData | game | no |
-| 920 | 0x00475c00 | thunk_car_copy_carinit_from_actor | C_car_ex::DuplicateFrom | jump stub | no |
+| 920 | 0x00475c00 | car_extended_duplicate_from | C_car_ex::DuplicateFrom | game | no |
 | 921 | 0x00475c10 | car_extended_add_carried_person | C_car_ex::DCAddPerson | game | no |
 | 922 | 0x00475dd0 | car_extended_remove_carried_person | C_car_ex::DCDelPerson | game | no |
 | 923 | 0x00475e40 | car_extended_update | C_car_ex::Update | game | no |
@@ -938,29 +938,29 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 926 | 0x00476f20 | car_extended_exhaust_part_vector_copy |  | game | no |
 | 927 | 0x00476f50 | crt_static_init_guard_00476f50 |  | start-up | no |
 | 928 | 0x00476f70 | crt_atexit_register_00476f70 |  | start-up | no |
-| 929 | 0x00476f80 | cartridge_ctor |  | game | no |
-| 930 | 0x00476fb0 | cartridge_scalar_deleting_dtor |  | game | no |
-| 931 | 0x00476fd0 | cartridge_dtor |  | game | no |
-| 932 | 0x00476fe0 | cartridge_ai_tick |  | game | no |
-| 933 | 0x004771f0 | thunk_bottle_update |  | jump stub | no |
-| 934 | 0x00477200 | cartridge_game_init |  | game | no |
-| 935 | 0x00477260 | cartridge_game_done |  | game | no |
-| 936 | 0x004772e0 | cartridge_set_shotgun_shell |  | game | no |
+| 929 | 0x00476f80 | cartridge_ctor |  | game | yes |
+| 930 | 0x00476fb0 | cartridge_scalar_deleting_dtor |  | game | yes |
+| 931 | 0x00476fd0 | cartridge_dtor |  | game | yes |
+| 932 | 0x00476fe0 | cartridge_ai_tick |  | game | yes |
+| 933 | 0x004771f0 | thunk_bottle_update |  | jump stub | yes |
+| 934 | 0x00477200 | cartridge_game_init |  | game | yes |
+| 935 | 0x00477260 | cartridge_game_done |  | game | yes |
+| 936 | 0x004772e0 | cartridge_set_shotgun_shell |  | game | yes |
 | 937 | 0x00477300 | crt_static_init_guard_00477300 |  | start-up | no |
 | 938 | 0x00477320 | crt_atexit_register_00477320 |  | start-up | no |
-| 939 | 0x00477330 | clock_ctor | C_clock::{ctor} | game | no |
-| 940 | 0x00477350 | clock_scalar_deleting_dtor | C_clock::{dtor} | game | no |
-| 941 | 0x00477370 | clock_dtor | C_clock::{dtor} | game | no |
-| 942 | 0x00477380 | clock_init | C_clock::Init | game | no |
-| 943 | 0x004773f0 | thunk_stub_noop_args4_00461180 |  | jump stub | no |
-| 944 | 0x00477400 | clock_game_init | C_clock::GameInit | game | no |
-| 945 | 0x00477540 | thunk_actor_game_done | C_clock::GameDone | jump stub | yes |
-| 946 | 0x00477550 | clock_ai_tick | C_clock::AI | game | no |
+| 939 | 0x00477330 | clock_ctor | C_clock::{ctor} | game | yes |
+| 940 | 0x00477350 | clock_scalar_deleting_dtor | C_clock::{dtor} | game | yes |
+| 941 | 0x00477370 | clock_dtor | C_clock::{dtor} | game | yes |
+| 942 | 0x00477380 | clock_init | C_clock::Init | game | yes |
+| 943 | 0x004773f0 | thunk_stub_noop_args4_00461180 |  | jump stub | yes |
+| 944 | 0x00477400 | clock_game_init | C_clock::GameInit | game | yes |
+| 945 | 0x00477540 | clock_game_done | C_clock::GameDone | game | yes |
+| 946 | 0x00477550 | clock_ai_tick | C_clock::AI | game | yes |
 | 947 | 0x004776c0 | crt_static_init_guard_004776c0 |  | start-up | no |
 | 948 | 0x004776e0 | crt_atexit_register_004776e0 |  | start-up | no |
-| 949 | 0x004776f0 | stub_noop_args4_004776f0 |  | empty | no |
-| 950 | 0x00477700 | stub_ret0_args0_00477700 |  | empty | no |
-| 951 | 0x00477710 | stub_rettrue_args4_00477710 |  | empty | no |
+| 949 | 0x004776f0 | stub_noop_args4_004776f0 |  | empty | yes |
+| 950 | 0x00477700 | stub_ret0_args0_00477700 |  | empty | yes |
+| 951 | 0x00477710 | stub_rettrue_args4_00477710 |  | empty | yes |
 | 952 | 0x00477720 | thunk_crash_obj_disable_frame_colls |  | jump stub | no |
 | 953 | 0x00477730 | crash_obj_disable_frame_colls |  | game | no |
 | 954 | 0x004777d0 | crash_obj_create_crash_actors | CreateCrashActors | game | no |
@@ -971,7 +971,7 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 959 | 0x00478730 | crash_obj_scalar_deleting_dtor |  | game | no |
 | 960 | 0x00478750 | crash_obj_dtor | C_crash_obj::{dtor} | game | no |
 | 961 | 0x00478760 | crash_obj_ai | C_crash_obj::AI | game | no |
-| 962 | 0x00478c10 | thunk_actor_save_game_get_size | C_crash_obj::SaveGameGetSize | jump stub | yes |
+| 962 | 0x00478c10 | crash_obj_save_game_get_size | C_crash_obj::SaveGameGetSize | game | yes |
 | 963 | 0x00478c20 | crash_obj_save_game_save | C_crash_obj::SaveGameSave | game | no |
 | 964 | 0x00478c40 | crash_obj_save_game_load | C_crash_obj::SaveGameLoad | game | no |
 | 965 | 0x00478c60 | crash_obj_init | C_crash_obj::Init | game | no |
@@ -984,107 +984,107 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 972 | 0x00479370 | crt_static_init_guard_00479370 |  | start-up | no |
 | 973 | 0x00479390 | crt_atexit_register_00479390 |  | start-up | no |
 | 974 | 0x004793a0 | crash_obj_get_material_id | C_crash_obj::GetMaterialID | game | no |
-| 975 | 0x004793b0 | detector_ctor | C_detector::{ctor} | game | no |
-| 976 | 0x00479440 | detector_scalar_deleting_dtor |  | game | no |
-| 977 | 0x00479460 | detector_dtor | C_detector::{dtor} | game | no |
-| 978 | 0x004794c0 | detector_init | C_detector::Init | game | no |
-| 979 | 0x004794f0 | detector_duplicate_from | C_detector::DuplicateFrom | game | no |
-| 980 | 0x00479530 | detector_game_init | C_detector::GameInit | game | no |
-| 981 | 0x004795b0 | detector_game_done | C_detector::GameDone | game | no |
-| 982 | 0x004795f0 | detector_save_data | C_detector::SaveData | game | no |
-| 983 | 0x00479650 | detector_load_data | C_detector::LoadData | game | no |
-| 984 | 0x00479740 | detector_save_game_get_size | C_detector::SaveGameGetSize | game | no |
-| 985 | 0x00479760 | detector_save_game_save | C_detector::SaveGameSave | game | no |
-| 986 | 0x004797d0 | detector_save_game_load | C_detector::SaveGameLoad | game | no |
-| 987 | 0x004798a0 | detector_ai | C_detector::AI | game | no |
-| 988 | 0x004798e0 | detector_update | C_detector::Update | game | no |
-| 989 | 0x00479b50 | detector_hit | C_detector::Hit | game | no |
-| 990 | 0x00479be0 | detector_create_colls | C_detector::CreateColls | game | no |
-| 991 | 0x0047a150 | detector_count_dynb_frames | C_detector::S_hlp$2205C_detector_cpp::cbDummyCount | game | no |
-| 992 | 0x0047a1a0 | detector_create_dynb_coll | C_detector::S_hlp$2205C_detector_cpp::cbDummyCreate | game | no |
-| 993 | 0x0047a610 | detector_erase_colls | C_detector::EraseColls | game | no |
-| 994 | 0x0047a6b0 | detector_create_using_object | C_detector::CreateUO | game | no |
-| 995 | 0x0047a790 | detector_use | C_detector::UseDetector | game | no |
-| 996 | 0x0047a810 | thunk_program_decode_params | C_detector::DecodeParams | jump stub | yes |
-| 997 | 0x0047a820 | thunk_program_decode_instruction | C_detector::DecodeInstruction | jump stub | yes |
-| 998 | 0x0047a830 | thunk_stub_noop_args8_0060b1a0 | C_detector::DecompileCommand | jump stub | no |
-| 999 | 0x0047a840 | detector_program_process | C_detector::Process | game | no |
+| 975 | 0x004793b0 | detector_ctor | C_detector::{ctor} | game | yes |
+| 976 | 0x00479440 | detector_scalar_deleting_dtor |  | game | yes |
+| 977 | 0x00479460 | detector_dtor | C_detector::{dtor} | game | yes |
+| 978 | 0x004794c0 | detector_init | C_detector::Init | game | yes |
+| 979 | 0x004794f0 | detector_duplicate_from | C_detector::DuplicateFrom | game | yes |
+| 980 | 0x00479530 | detector_game_init | C_detector::GameInit | game | yes |
+| 981 | 0x004795b0 | detector_game_done | C_detector::GameDone | game | yes |
+| 982 | 0x004795f0 | detector_save_data | C_detector::SaveData | game | yes |
+| 983 | 0x00479650 | detector_load_data | C_detector::LoadData | game | yes |
+| 984 | 0x00479740 | detector_save_game_get_size | C_detector::SaveGameGetSize | game | yes |
+| 985 | 0x00479760 | detector_save_game_save | C_detector::SaveGameSave | game | yes |
+| 986 | 0x004797d0 | detector_save_game_load | C_detector::SaveGameLoad | game | yes |
+| 987 | 0x004798a0 | detector_ai | C_detector::AI | game | yes |
+| 988 | 0x004798e0 | detector_update | C_detector::Update | game | yes |
+| 989 | 0x00479b50 | detector_hit | C_detector::Hit | game | yes |
+| 990 | 0x00479be0 | detector_create_colls | C_detector::CreateColls | game | yes |
+| 991 | 0x0047a150 | detector_count_dynb_frames | C_detector::S_hlp$2205C_detector_cpp::cbDummyCount | game | yes |
+| 992 | 0x0047a1a0 | detector_create_dynb_coll | C_detector::S_hlp$2205C_detector_cpp::cbDummyCreate | game | yes |
+| 993 | 0x0047a610 | detector_erase_colls | C_detector::EraseColls | game | yes |
+| 994 | 0x0047a6b0 | detector_create_using_object | C_detector::CreateUO | game | yes |
+| 995 | 0x0047a790 | detector_use | C_detector::UseDetector | game | yes |
+| 996 | 0x0047a810 | detector_program_decode_params | C_detector::DecodeParams | game | yes |
+| 997 | 0x0047a820 | detector_program_decode_instruction | C_detector::DecodeInstruction | game | yes |
+| 998 | 0x0047a830 | detector_program_decompile_command | C_detector::DecompileCommand | game | yes |
+| 999 | 0x0047a840 | detector_program_process | C_detector::Process | game | yes |
 | 1000 | 0x0047aae0 | crt_static_init_guard_0047aae0 |  | start-up | no |
 | 1001 | 0x0047ab00 | crt_atexit_register_0047ab00 |  | start-up | no |
-| 1002 | 0x0047ab10 | thunk_detector_scalar_deleting_dtor | @128@__dt__10C_detectorFv | jump stub | no |
-| 1003 | 0x0047ab20 | thunk_detector_save_game_get_size | C_detector::@128@SaveGameGetSize | jump stub | no |
-| 1004 | 0x0047ab30 | thunk_detector_save_game_save | C_detector::@128@SaveGameSave | jump stub | no |
-| 1005 | 0x0047ab40 | thunk_detector_save_game_load | C_detector::@128@SaveGameLoad | jump stub | no |
-| 1006 | 0x0047ab50 | detector_get_program | C_detector::GetProgram | game | no |
-| 1007 | 0x0047ab60 | dog_ctor | C_dog::{ctor} | game | no |
-| 1008 | 0x0047ad60 | dog_scalar_deleting_dtor |  | game | no |
-| 1009 | 0x0047ad80 | dog_dtor | C_dog::{dtor} | game | no |
-| 1010 | 0x0047ae00 | dog_save_data | C_dog::SaveData | game | no |
-| 1011 | 0x0047af40 | dog_load_data | C_dog::LoadData | game | no |
-| 1012 | 0x0047b160 | dog_duplicate_from | C_dog::DuplicateFrom | game | no |
-| 1013 | 0x0047b1c0 | dog_game_init | C_dog::GameInit | game | no |
-| 1014 | 0x0047b680 | dog_load_tracks | C_dog::LoadTCK | game | no |
-| 1015 | 0x0047b6a0 | dog_game_done | C_dog::GameDone | game | no |
-| 1016 | 0x0047b800 | dog_spawn_severed_head | C_dog::LoseHead | game | no |
-| 1017 | 0x0047bdd0 | dog_hit | C_dog::Hit | game | no |
-| 1018 | 0x0047c190 | dog_death | C_dog::Death | game | no |
-| 1019 | 0x0047c210 | dog_ai | C_dog::AI | game | no |
-| 1020 | 0x0047c990 | dog_follow_path | C_dog::SolvePath | game | no |
-| 1021 | 0x0047d0e0 | dog_move_toward_target | C_dog::AI_walk_run | game | no |
-| 1022 | 0x0047d450 | dog_turn_toward_target | C_dog::AI_turn | game | no |
-| 1023 | 0x0047d7f0 | dog_enter_state | C_dog::ChooseAction | game | no |
-| 1024 | 0x0047dba0 | dog_update | C_dog::Update | game | no |
-| 1025 | 0x0047e0e0 | dog_apply_pending_anim | C_dog::SetAnim | game | no |
-| 1026 | 0x0047e1e0 | dog_test_move_collision | C_dog::TestCollision | game | no |
-| 1027 | 0x0047e480 | dog_choose_next_web_node | C_dog::ChooseNextCheckPoint | game | no |
-| 1028 | 0x0047e740 | dog_is_segment_blocked | C_dog::IsBlocked | game | no |
-| 1029 | 0x0047e7f0 | dog_snap_to_ground | C_dog::ground | game | no |
-| 1030 | 0x0047e900 | dog_frame_notify_callback | dog_notify_callback | game | no |
-| 1031 | 0x0047eaf0 | dog_place_bloody_paw_print | C_dog::BloodStep | game | no |
-| 1032 | 0x0047eda0 | dog_create_all_sounds | C_dog::InitSounds | game | no |
-| 1033 | 0x0047ee10 | dog_create_sound_slot | C_dog::InitSound | game | no |
-| 1034 | 0x0047eeb0 | dog_release_all_sounds | C_dog::ReleaseSounds | game | no |
-| 1035 | 0x0047eee0 | dog_get_sound | C_dog::GetSound | game | no |
-| 1036 | 0x0047ef20 | dog_stop_sound | C_dog::StopSound | game | no |
-| 1037 | 0x0047ef40 | dog_return_to_patrol | C_dog::ReturnFromAttackAI | game | no |
-| 1038 | 0x0047efb0 | dog_acquire_player_target | C_dog::TestEnemy | game | no |
-| 1039 | 0x0047f290 | dog_replan_path | C_dog::UnblockPath | game | no |
-| 1040 | 0x0047f3a0 | dog_set_destination_and_plan | C_dog::UpdatePath | game | no |
-| 1041 | 0x0047f490 | dog_save_game_get_size | C_dog::SaveGameGetSize | game | no |
-| 1042 | 0x0047f4a0 | dog_save_game_save | C_dog::SaveGameSave | game | no |
-| 1043 | 0x0047f680 | dog_save_game_load | C_dog::SaveGameLoad | game | no |
-| 1044 | 0x0047f950 | dog_on_collision | C_dog::Collision | game | no |
-| 1045 | 0x0047f9e0 | dog_arm_bloody_paw_prints | C_dog::cbCollTester | game | no |
-| 1046 | 0x0047fa10 | i3d_cache_anim_create | C_I3D_cache<17I3D_animation_set>::Create | game | no |
-| 1047 | 0x0047fe40 | i3d_open_notify_forward_cb |  | game | no |
-| 1048 | 0x0047fe60 | i3d_cache_items_insert_one |  | game | no |
-| 1049 | 0x0047ffe0 | i3d_cache_items_copy_range |  | game | no |
-| 1050 | 0x00480040 | i3d_cache_items_copy_backward_range |  | game | no |
-| 1051 | 0x004800a0 | i3d_cache_items_scalar_deleting_dtor |  | game | no |
+| 1002 | 0x0047ab10 | program_base_thunk_detector_scalar_deleting_dtor | @128@__dt__10C_detectorFv | game | yes |
+| 1003 | 0x0047ab20 | program_base_thunk_detector_save_game_get_size | C_detector::@128@SaveGameGetSize | game | yes |
+| 1004 | 0x0047ab30 | program_base_thunk_detector_save_game_save | C_detector::@128@SaveGameSave | game | yes |
+| 1005 | 0x0047ab40 | program_base_thunk_detector_save_game_load | C_detector::@128@SaveGameLoad | game | yes |
+| 1006 | 0x0047ab50 | detector_get_program | C_detector::GetProgram | game | yes |
+| 1007 | 0x0047ab60 | dog_ctor | C_dog::{ctor} | game | yes |
+| 1008 | 0x0047ad60 | dog_scalar_deleting_dtor |  | game | yes |
+| 1009 | 0x0047ad80 | dog_dtor | C_dog::{dtor} | game | yes |
+| 1010 | 0x0047ae00 | dog_save_data | C_dog::SaveData | game | yes |
+| 1011 | 0x0047af40 | dog_load_data | C_dog::LoadData | game | yes |
+| 1012 | 0x0047b160 | dog_duplicate_from | C_dog::DuplicateFrom | game | yes |
+| 1013 | 0x0047b1c0 | dog_game_init | C_dog::GameInit | game | yes |
+| 1014 | 0x0047b680 | dog_load_tracks | C_dog::LoadTCK | game | yes |
+| 1015 | 0x0047b6a0 | dog_game_done | C_dog::GameDone | game | yes |
+| 1016 | 0x0047b800 | dog_spawn_severed_head | C_dog::LoseHead | game | yes |
+| 1017 | 0x0047bdd0 | dog_hit | C_dog::Hit | game | yes |
+| 1018 | 0x0047c190 | dog_death | C_dog::Death | game | yes |
+| 1019 | 0x0047c210 | dog_ai | C_dog::AI | game | yes |
+| 1020 | 0x0047c990 | dog_follow_path | C_dog::SolvePath | game | yes |
+| 1021 | 0x0047d0e0 | dog_move_toward_target | C_dog::AI_walk_run | game | yes |
+| 1022 | 0x0047d450 | dog_turn_toward_target | C_dog::AI_turn | game | yes |
+| 1023 | 0x0047d7f0 | dog_enter_state | C_dog::ChooseAction | game | yes |
+| 1024 | 0x0047dba0 | dog_update | C_dog::Update | game | yes |
+| 1025 | 0x0047e0e0 | dog_apply_pending_anim | C_dog::SetAnim | game | yes |
+| 1026 | 0x0047e1e0 | dog_test_move_collision | C_dog::TestCollision | game | yes |
+| 1027 | 0x0047e480 | dog_choose_next_web_node | C_dog::ChooseNextCheckPoint | game | yes |
+| 1028 | 0x0047e740 | dog_is_segment_blocked | C_dog::IsBlocked | game | yes |
+| 1029 | 0x0047e7f0 | dog_snap_to_ground | C_dog::ground | game | yes |
+| 1030 | 0x0047e900 | dog_frame_notify_callback | dog_notify_callback | game | yes |
+| 1031 | 0x0047eaf0 | dog_place_bloody_paw_print | C_dog::BloodStep | game | yes |
+| 1032 | 0x0047eda0 | dog_create_all_sounds | C_dog::InitSounds | game | yes |
+| 1033 | 0x0047ee10 | dog_create_sound_slot | C_dog::InitSound | game | yes |
+| 1034 | 0x0047eeb0 | dog_release_all_sounds | C_dog::ReleaseSounds | game | yes |
+| 1035 | 0x0047eee0 | dog_get_sound | C_dog::GetSound | game | yes |
+| 1036 | 0x0047ef20 | dog_stop_sound | C_dog::StopSound | game | yes |
+| 1037 | 0x0047ef40 | dog_return_to_patrol | C_dog::ReturnFromAttackAI | game | yes |
+| 1038 | 0x0047efb0 | dog_acquire_player_target | C_dog::TestEnemy | game | yes |
+| 1039 | 0x0047f290 | dog_replan_path | C_dog::UnblockPath | game | yes |
+| 1040 | 0x0047f3a0 | dog_set_destination_and_plan | C_dog::UpdatePath | game | yes |
+| 1041 | 0x0047f490 | dog_save_game_get_size | C_dog::SaveGameGetSize | game | yes |
+| 1042 | 0x0047f4a0 | dog_save_game_save | C_dog::SaveGameSave | game | yes |
+| 1043 | 0x0047f680 | dog_save_game_load | C_dog::SaveGameLoad | game | yes |
+| 1044 | 0x0047f950 | dog_on_collision | C_dog::Collision | game | yes |
+| 1045 | 0x0047f9e0 | dog_arm_bloody_paw_prints | C_dog::cbCollTester | game | yes |
+| 1046 | 0x0047fa10 | i3d_cache_anim_create | C_I3D_cache<17I3D_animation_set>::Create | game | yes |
+| 1047 | 0x0047fe40 | i3d_open_notify_forward_cb |  | game | yes |
+| 1048 | 0x0047fe60 | i3d_cache_items_insert_one |  | game | yes |
+| 1049 | 0x0047ffe0 | i3d_cache_items_copy_range |  | game | yes |
+| 1050 | 0x00480040 | i3d_cache_items_copy_backward_range |  | game | yes |
+| 1051 | 0x004800a0 | i3d_cache_items_scalar_deleting_dtor |  | game | yes |
 | 1052 | 0x004800c0 | crt_static_init_guard_004800c0 |  | start-up | no |
 | 1053 | 0x004800e0 | crt_atexit_register_004800e0 |  | start-up | no |
-| 1054 | 0x004800f0 | door_ctor | C_door::{ctor} | game | no |
-| 1055 | 0x004801d0 | door_scalar_deleting_dtor |  | game | no |
-| 1056 | 0x004801f0 | door_dtor | C_door::{dtor} | game | no |
-| 1057 | 0x00480200 | door_duplicate_from | C_door::DuplicateFrom | game | no |
-| 1058 | 0x004802c0 | door_hit | C_door::Hit | game | no |
-| 1059 | 0x00480450 | door_set_state | C_door::SetState | game | no |
-| 1060 | 0x00480880 | door_ai | C_door::AI | game | no |
-| 1061 | 0x00480d50 | door_net_apply_remote_state | C_door::NetDirect | game | no |
-| 1062 | 0x00480d70 | door_game_init | C_door::GameInit | game | no |
-| 1063 | 0x00481c20 | door_game_done | C_door::GameDone | game | no |
-| 1064 | 0x00481c90 | door_enable_using_object | C_door::EnableUsingObject | game | no |
-| 1065 | 0x00481d10 | door_save_data | C_door::SaveData | game | no |
-| 1066 | 0x00481ef0 | door_load_data | C_door::LoadData | game | no |
-| 1067 | 0x004823b0 | door_save_game_get_size | C_door::SaveGameGetSize | game | no |
-| 1068 | 0x004823c0 | door_save_game_save | C_door::SaveGameSave | game | no |
-| 1069 | 0x00482420 | door_save_game_load | C_door::SaveGameLoad | game | no |
-| 1070 | 0x00482690 | stub_retfalse_args24_00482690 |  | empty | no |
-| 1071 | 0x004826a0 | door_set_open_angle | C_door::SetOpenAngle | game | no |
-| 1072 | 0x00482940 | door_get_bound_points_2d | C_door::GetBoundPoints2D | game | no |
-| 1073 | 0x00482b50 | door_apply_net_event_msg |  | game | no |
-| 1074 | 0x00482b80 | door_on_act_state_change | C_door::ChangeState | game | no |
-| 1075 | 0x00482ba0 | i3d_copy_bound_volume |  | game | no |
+| 1054 | 0x004800f0 | door_ctor | C_door::{ctor} | game | yes |
+| 1055 | 0x004801d0 | door_scalar_deleting_dtor |  | game | yes |
+| 1056 | 0x004801f0 | door_dtor | C_door::{dtor} | game | yes |
+| 1057 | 0x00480200 | door_duplicate_from | C_door::DuplicateFrom | game | yes |
+| 1058 | 0x004802c0 | door_hit | C_door::Hit | game | yes |
+| 1059 | 0x00480450 | door_set_state | C_door::SetState | game | yes |
+| 1060 | 0x00480880 | door_ai | C_door::AI | game | yes |
+| 1061 | 0x00480d50 | door_net_direct | C_door::NetDirect | game | yes |
+| 1062 | 0x00480d70 | door_game_init | C_door::GameInit | game | yes |
+| 1063 | 0x00481c20 | door_game_done | C_door::GameDone | game | yes |
+| 1064 | 0x00481c90 | door_enable_using_object | C_door::EnableUsingObject | game | yes |
+| 1065 | 0x00481d10 | door_save_data | C_door::SaveData | game | yes |
+| 1066 | 0x00481ef0 | door_load_data | C_door::LoadData | game | yes |
+| 1067 | 0x004823b0 | door_save_game_get_size | C_door::SaveGameGetSize | game | yes |
+| 1068 | 0x004823c0 | door_save_game_save | C_door::SaveGameSave | game | yes |
+| 1069 | 0x00482420 | door_save_game_load | C_door::SaveGameLoad | game | yes |
+| 1070 | 0x00482690 | stub_retfalse_args24_00482690 |  | empty | yes |
+| 1071 | 0x004826a0 | door_set_open_angle | C_door::SetOpenAngle | game | yes |
+| 1072 | 0x00482940 | door_get_bound_points_2d | C_door::GetBoundPoints2D | game | yes |
+| 1073 | 0x00482b50 | door_apply_net_event_msg |  | game | yes |
+| 1074 | 0x00482b80 | door_on_act_state_change | C_door::ChangeState | game | yes |
+| 1075 | 0x00482ba0 | i3d_copy_bound_volume |  | game | yes |
 | 1076 | 0x00482bd0 | crt_static_init_guard_00482bd0 |  | start-up | no |
 | 1077 | 0x00482bf0 | crt_atexit_register_00482bf0 |  | start-up | no |
 | 1078 | 0x00482c00 | driver_ctor | C_driver::{ctor} | game | no |
@@ -1117,48 +1117,48 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 1105 | 0x0048a080 | std_vector70_construct |  | library | no |
 | 1106 | 0x0048a0a0 | crt_static_init_guard_0048a0a0 |  | start-up | no |
 | 1107 | 0x0048a0c0 | crt_atexit_register_0048a0c0 |  | start-up | no |
-| 1108 | 0x0048a0d0 | drop_in_weapon_ctor | C_drop_in_weapon::{ctor} | game | no |
-| 1109 | 0x0048a140 | drop_in_weapon_scalar_deleting_dtor |  | game | no |
-| 1110 | 0x0048a160 | drop_in_weapon_dtor | C_drop_in_weapon::{dtor} | game | no |
-| 1111 | 0x0048a170 | drop_in_weapon_update | C_drop_in_weapon::Update | game | no |
-| 1112 | 0x0048a1d0 | drop_in_weapon_on_act_state_changed | C_drop_in_weapon::ChangeState | game | no |
-| 1113 | 0x0048a360 | drop_in_weapon_game_init | C_drop_in_weapon::GameInit | game | no |
-| 1114 | 0x0048a440 | drop_in_weapon_game_done | C_drop_in_weapon::GameDone | game | no |
-| 1115 | 0x0048a4f0 | stub_retfalse_args32_0048a4f0 |  | empty | no |
+| 1108 | 0x0048a0d0 | drop_in_weapon_ctor | C_drop_in_weapon::{ctor} | game | yes |
+| 1109 | 0x0048a140 | drop_in_weapon_scalar_deleting_dtor |  | game | yes |
+| 1110 | 0x0048a160 | drop_in_weapon_dtor | C_drop_in_weapon::{dtor} | game | yes |
+| 1111 | 0x0048a170 | drop_in_weapon_update | C_drop_in_weapon::Update | game | yes |
+| 1112 | 0x0048a1d0 | drop_in_weapon_on_act_state_changed | C_drop_in_weapon::ChangeState | game | yes |
+| 1113 | 0x0048a360 | drop_in_weapon_game_init | C_drop_in_weapon::GameInit | game | yes |
+| 1114 | 0x0048a440 | drop_in_weapon_game_done | C_drop_in_weapon::GameDone | game | yes |
+| 1115 | 0x0048a4f0 | stub_retfalse_args32_0048a4f0 |  | empty | yes |
 | 1116 | 0x0048a500 | crt_static_init_guard_0048a500 |  | start-up | no |
 | 1117 | 0x0048a520 | crt_atexit_register_0048a520 |  | start-up | no |
-| 1118 | 0x0048a530 | dropout_ctor | C_DropOut::{ctor} | game | no |
-| 1119 | 0x0048a5d0 | dropout_scalar_deleting_dtor | C_DropOut::{dtor} | game | no |
-| 1120 | 0x0048a5f0 | dropout_dtor | C_DropOut::{dtor} | game | no |
-| 1121 | 0x0048a630 | dropout_init | C_DropOut::Init | game | no |
-| 1122 | 0x0048a810 | dropout_game_init | C_DropOut::GameInit | game | no |
-| 1123 | 0x0048a830 | dropout_game_done | C_DropOut::GameDone | game | no |
-| 1124 | 0x0048a880 | dropout_ai_tick | C_DropOut::AI | game | no |
-| 1125 | 0x0048a8a0 | dropout_update | C_DropOut::Update | game | no |
-| 1126 | 0x0048a8c0 | dropout_on_act_state_changed | C_DropOut::ChangeState | game | no |
-| 1127 | 0x0048aa30 | thunk_physical_object_init_wheel | C_DropOut::InitWheel | jump stub | no |
-| 1128 | 0x0048aa40 | dropout_init_box | C_DropOut::InitBox | game | no |
-| 1129 | 0x0048aa60 | dropout_on_collision | C_DropOut::Collision | game | no |
-| 1130 | 0x0048aaa0 | dropout_hit | C_DropOut::Hit | game | no |
-| 1131 | 0x0048aaf0 | folded_track_apply_rigid_pose_at_clock |  | game | no |
-| 1132 | 0x0048ada0 | dropout_track_create |  | game | no |
-| 1133 | 0x0048adc0 | dropout_track_record_key |  | game | no |
+| 1118 | 0x0048a530 | dropout_ctor | C_DropOut::{ctor} | game | yes |
+| 1119 | 0x0048a5d0 | dropout_scalar_deleting_dtor | C_DropOut::{dtor} | game | yes |
+| 1120 | 0x0048a5f0 | dropout_dtor | C_DropOut::{dtor} | game | yes |
+| 1121 | 0x0048a630 | dropout_init | C_DropOut::Init | game | yes |
+| 1122 | 0x0048a810 | dropout_game_init | C_DropOut::GameInit | game | yes |
+| 1123 | 0x0048a830 | dropout_game_done | C_DropOut::GameDone | game | yes |
+| 1124 | 0x0048a880 | dropout_ai_tick | C_DropOut::AI | game | yes |
+| 1125 | 0x0048a8a0 | dropout_update | C_DropOut::Update | game | yes |
+| 1126 | 0x0048a8c0 | dropout_on_act_state_changed | C_DropOut::ChangeState | game | yes |
+| 1127 | 0x0048aa30 | dropout_init_wheel | C_DropOut::InitWheel | game | no |
+| 1128 | 0x0048aa40 | dropout_init_box | C_DropOut::InitBox | game | yes |
+| 1129 | 0x0048aa60 | dropout_on_collision | C_DropOut::Collision | game | yes |
+| 1130 | 0x0048aaa0 | dropout_hit | C_DropOut::Hit | game | yes |
+| 1131 | 0x0048aaf0 | folded_track_apply_rigid_pose_at_clock |  | game | yes |
+| 1132 | 0x0048ada0 | dropout_track_create |  | game | yes |
+| 1133 | 0x0048adc0 | dropout_track_record_key |  | game | yes |
 | 1134 | 0x0048af00 | crt_static_init_guard_0048af00 |  | start-up | no |
 | 1135 | 0x0048af20 | crt_atexit_register_0048af20 |  | start-up | no |
-| 1136 | 0x0048af30 | grenade_ctor | C_grenade::{ctor} | game | no |
-| 1137 | 0x0048af60 | grenade_scalar_deleting_dtor |  | game | no |
-| 1138 | 0x0048af80 | grenade_dtor | C_grenade::{dtor} | game | no |
-| 1139 | 0x0048af90 | bottle_subclass_init_require_frame | C_grenade::Init | game | no |
-| 1140 | 0x0048afb0 | grenade_ai_tick | C_grenade::AI | game | no |
-| 1141 | 0x0048b310 | grenade_game_init | C_grenade::GameInit | game | no |
-| 1142 | 0x0048b340 | grenade_game_done | C_grenade::GameDone | game | no |
-| 1143 | 0x0048b360 | grenade_save_game_get_size | C_grenade::SaveGameGetSize | game | no |
-| 1144 | 0x0048b370 | grenade_save_game_save | C_grenade::SaveGameSave | game | no |
-| 1145 | 0x0048b400 | grenade_save_game_load | C_grenade::SaveGameLoad | game | no |
-| 1146 | 0x0048b490 | grenade_on_collision | C_grenade::Collision | game | no |
-| 1147 | 0x0048b4c0 | grenade_hit | C_grenade::Hit | game | no |
-| 1148 | 0x0048b510 | grenade_apply_net_event_msg |  | game | no |
-| 1149 | 0x0048b590 | grenade_net_apply_remote_state | C_grenade::NetDirect | game | no |
+| 1136 | 0x0048af30 | grenade_ctor | C_grenade::{ctor} | game | yes |
+| 1137 | 0x0048af60 | grenade_scalar_deleting_dtor |  | game | yes |
+| 1138 | 0x0048af80 | grenade_dtor | C_grenade::{dtor} | game | yes |
+| 1139 | 0x0048af90 | bottle_subclass_init_require_frame | C_grenade::Init | game | yes |
+| 1140 | 0x0048afb0 | grenade_ai_tick | C_grenade::AI | game | yes |
+| 1141 | 0x0048b310 | grenade_game_init | C_grenade::GameInit | game | yes |
+| 1142 | 0x0048b340 | grenade_game_done | C_grenade::GameDone | game | yes |
+| 1143 | 0x0048b360 | grenade_save_game_get_size | C_grenade::SaveGameGetSize | game | yes |
+| 1144 | 0x0048b370 | grenade_save_game_save | C_grenade::SaveGameSave | game | yes |
+| 1145 | 0x0048b400 | grenade_save_game_load | C_grenade::SaveGameLoad | game | yes |
+| 1146 | 0x0048b490 | grenade_on_collision | C_grenade::Collision | game | yes |
+| 1147 | 0x0048b4c0 | grenade_hit | C_grenade::Hit | game | yes |
+| 1148 | 0x0048b510 | grenade_apply_net_event_msg |  | game | yes |
+| 1149 | 0x0048b590 | grenade_net_apply_remote_state | C_grenade::NetDirect | game | yes |
 | 1150 | 0x0048b5b0 | crt_static_init_guard_0048b5b0 |  | start-up | no |
 | 1151 | 0x0048b5d0 | crt_atexit_register_0048b5d0 |  | start-up | no |
 | 1152 | 0x0048b5e0 | human_track_create |  | game | yes |
@@ -1183,7 +1183,7 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 1171 | 0x0048f650 | human_scalar_deleting_dtor |  | game | yes |
 | 1172 | 0x0048f670 | human_dtor | C_human::{dtor} | game | yes |
 | 1173 | 0x0048f790 | inventory_dtor |  | game | yes |
-| 1174 | 0x0048f7b0 | vector_dispose_at_0x24 |  | game | no |
+| 1174 | 0x0048f7b0 | vector_dispose_at_0x24 |  | game | yes |
 | 1175 | 0x0048f7d0 | human_init | C_human::Init | game | yes |
 | 1176 | 0x0048f880 | human_duplicate_from | C_human::DuplicateFrom | game | yes |
 | 1177 | 0x0048f8b0 | human_save_data | C_human::SaveData | game | yes |
@@ -1214,7 +1214,7 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 1202 | 0x00496430 | human_activate_colls | C_human::ActivateColls | game | yes |
 | 1203 | 0x004964b0 | human_update_dyn_coll | C_human::UpdateDynColl | game | yes |
 | 1204 | 0x00496710 | human_hit | C_human::Hit | game | yes |
-| 1205 | 0x00498740 | game_item_ctor |  | game | no |
+| 1205 | 0x00498740 | game_item_ctor |  | game | yes |
 | 1206 | 0x00498760 | human_hit_in_car | C_human::HitInCar | game | yes |
 | 1207 | 0x00498970 | inventory_reset |  | game | yes |
 | 1208 | 0x00498a00 | human_collision | C_human::Collision | game | yes |
@@ -1317,37 +1317,37 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 1305 | 0x004ae460 | human_reset_weapon_effects | C_human::ResetWeaponEffects | game | yes |
 | 1306 | 0x004ae710 | human_show_weapon_slide_back | C_human::FakeWeaponEffect | game | yes |
 | 1307 | 0x004ae770 | human_is_hit_allowed_between_types | C_human::Can_Hit_FilterHumanType | game | yes |
-| 1308 | 0x004ae7f0 | clear1_dword_at_0x04 |  | game | no |
+| 1308 | 0x004ae7f0 | clear1_dword_at_0x04 |  | game | yes |
 | 1309 | 0x004ae800 | crt_static_init_guard_004ae800 |  | start-up | no |
 | 1310 | 0x004ae820 | crt_atexit_register_004ae820 |  | start-up | no |
-| 1311 | 0x004ae830 | spike_strip_ctor | C_irenka::{ctor} | game | no |
-| 1312 | 0x004ae860 | spike_strip_scalar_deleting_dtor | C_irenka::{dtor} | game | no |
-| 1313 | 0x004ae880 | spike_strip_dtor | C_irenka::{dtor} | game | no |
+| 1311 | 0x004ae830 | spike_strip_ctor | C_irenka::{ctor} | game | yes |
+| 1312 | 0x004ae860 | spike_strip_scalar_deleting_dtor | C_irenka::{dtor} | game | yes |
+| 1313 | 0x004ae880 | spike_strip_dtor | C_irenka::{dtor} | game | yes |
 | 1314 | 0x004ae890 | actor_subclass_init_require_frame |  | game | yes |
-| 1315 | 0x004ae8b0 | spike_strip_ai_tick | C_irenka::AI | game | no |
-| 1316 | 0x004ae8c0 | spike_strip_game_init | C_irenka::GameInit | game | no |
-| 1317 | 0x004aeb70 | spike_strip_game_done | C_irenka::GameDone | game | no |
-| 1318 | 0x004aebb0 | spike_strip_deactivate | C_irenka::Deactivate | game | no |
-| 1319 | 0x004aebe0 | spike_strip_activate |  | game | no |
-| 1320 | 0x004aeda0 | spike_strip_test_segment_crossing | C_irenka::ZapichameSi | game | no |
+| 1315 | 0x004ae8b0 | spike_strip_ai_tick | C_irenka::AI | game | yes |
+| 1316 | 0x004ae8c0 | spike_strip_game_init | C_irenka::GameInit | game | yes |
+| 1317 | 0x004aeb70 | spike_strip_game_done | C_irenka::GameDone | game | yes |
+| 1318 | 0x004aebb0 | spike_strip_deactivate | C_irenka::Deactivate | game | yes |
+| 1319 | 0x004aebe0 | spike_strip_activate |  | game | yes |
+| 1320 | 0x004aeda0 | spike_strip_test_segment_crossing | C_irenka::ZapichameSi | game | yes |
 | 1321 | 0x004af000 | crt_static_init_guard_004af000 |  | start-up | no |
 | 1322 | 0x004af020 | crt_atexit_register_004af020 |  | start-up | no |
-| 1323 | 0x004af030 | bendable_plant_ctor |  | game | no |
-| 1324 | 0x004af080 | bendable_plant_scalar_deleting_dtor |  | game | no |
-| 1325 | 0x004af0a0 | bendable_plant_dtor |  | game | no |
-| 1326 | 0x004af0d0 | bendable_plant_init |  | game | no |
-| 1327 | 0x004af100 | bendable_plant_save_data |  | game | no |
-| 1328 | 0x004af150 | bendable_plant_load_data |  | game | no |
-| 1329 | 0x004af230 | bendable_plant_duplicate_from |  | game | no |
-| 1330 | 0x004af270 | bendable_plant_game_init |  | game | no |
-| 1331 | 0x004af6b0 | bendable_plant_game_done |  | game | no |
-| 1332 | 0x004af710 | bendable_plant_push_element |  | game | no |
-| 1333 | 0x004af7b0 | bendable_plant_ai |  | game | no |
+| 1323 | 0x004af030 | bendable_plant_ctor |  | game | yes |
+| 1324 | 0x004af080 | bendable_plant_scalar_deleting_dtor |  | game | yes |
+| 1325 | 0x004af0a0 | bendable_plant_dtor |  | game | yes |
+| 1326 | 0x004af0d0 | bendable_plant_init |  | game | yes |
+| 1327 | 0x004af100 | bendable_plant_save_data |  | game | yes |
+| 1328 | 0x004af150 | bendable_plant_load_data |  | game | yes |
+| 1329 | 0x004af230 | bendable_plant_duplicate_from |  | game | yes |
+| 1330 | 0x004af270 | bendable_plant_game_init |  | game | yes |
+| 1331 | 0x004af6b0 | bendable_plant_game_done |  | game | yes |
+| 1332 | 0x004af710 | bendable_plant_push_element |  | game | yes |
+| 1333 | 0x004af7b0 | bendable_plant_ai |  | game | yes |
 | 1334 | 0x004afa80 | crt_static_init_004afa80 |  | library | no |
-| 1335 | 0x004afa90 | bendable_plant_static_list_ctor |  | game | no |
+| 1335 | 0x004afa90 | bendable_plant_static_list_ctor |  | game | yes |
 | 1336 | 0x004afab0 | crt_atexit_register_004afab0 |  | start-up | no |
-| 1337 | 0x004afac0 | bendable_plant_static_list_free |  | game | no |
-| 1338 | 0x004afae0 | bendable_plant_element_vector_insert |  | game | no |
+| 1337 | 0x004afac0 | bendable_plant_static_list_free |  | game | yes |
+| 1338 | 0x004afae0 | bendable_plant_element_vector_insert |  | game | yes |
 | 1339 | 0x004afe10 | crt_static_init_guard_004afe10 |  | start-up | no |
 | 1340 | 0x004afe30 | crt_atexit_register_004afe30 |  | start-up | no |
 | 1341 | 0x004afe40 | human_look_to | HumanLookTo | game | yes |
@@ -1362,8 +1362,8 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 1350 | 0x004b0dc0 | pedestrian_anim_list_static_ctor | C_traffic_generator::anims | start-up | no |
 | 1351 | 0x004b0de0 | crt_atexit_register_004b0de0 |  | start-up | no |
 | 1352 | 0x004b0df0 | pedestrian_anim_list_static_dtor |  | start-up | no |
-| 1353 | 0x004b0e30 | thunk_stub_noop_cdecl_004b0e40 |  | jump stub | no |
-| 1354 | 0x004b0e40 | stub_noop_cdecl_004b0e40 |  | empty | no |
+| 1353 | 0x004b0e30 | thunk_stub_noop_cdecl_004b0e40 |  | jump stub | yes |
+| 1354 | 0x004b0e40 | stub_noop_cdecl_004b0e40 |  | empty | yes |
 | 1355 | 0x004b0e50 | pedestrian_crowd_ctor | C_don_ocas::{ctor} | game | no |
 | 1356 | 0x004b0e70 | pedestrian_crowd_scalar_deleting_dtor |  | game | no |
 | 1357 | 0x004b0e90 | pedestrian_crowd_dtor | C_don_ocas::{dtor} | game | no |
@@ -1414,8 +1414,8 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 1402 | 0x004b5ab0 | pedestrian_manager_release_pedestrians_from_car | C_traffic_generator::VyfunOdTeMasiny | game | no |
 | 1403 | 0x004b5bb0 | pedestrian_ctor | C_traffic_element::{ctor} | game | no |
 | 1404 | 0x004b5c10 | pedestrian_avoid_obstacle | C_traffic_element::ObejdiTuPicovinu | game | no |
-| 1405 | 0x004b6070 | vec2_length |  | game | no |
-| 1406 | 0x004b6090 | vec2_dot |  | game | no |
+| 1405 | 0x004b6070 | vec2_length |  | game | yes |
+| 1406 | 0x004b6090 | vec2_dot |  | game | yes |
 | 1407 | 0x004b60b0 | pedestrian_advance_to_next_node | C_traffic_element::SetNewNode | game | no |
 | 1408 | 0x004b6840 | pedestrian_wave_at_taxi | C_traffic_element::MavaNaTaxi | game | no |
 | 1409 | 0x004b74f0 | pedestrian_end_taxi_wave | C_traffic_element::EndMavaniNaTaxi | game | no |
@@ -1436,10 +1436,10 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 1424 | 0x004be0d0 | pedestrian_greet_player | C_traffic_element::Karle_hoj | game | no |
 | 1425 | 0x004be250 | pedestrian_drop_umbrella | C_traffic_element::DropUmbrella | game | no |
 | 1426 | 0x004be390 | pedestrian_spawn_gang_on_hit | C_traffic_element::CreateMafianos | game | no |
-| 1427 | 0x004be660 | chunk_vector_allocate |  | game | no |
-| 1428 | 0x004be680 | chunk_ctor |  | game | no |
-| 1429 | 0x004be6b0 | chunk_open_file | C_chunk::OpenFile | game | no |
-| 1430 | 0x004be720 | chunk_dtor |  | game | no |
+| 1427 | 0x004be660 | chunk_vector_allocate |  | game | yes |
+| 1428 | 0x004be680 | chunk_ctor |  | game | yes |
+| 1429 | 0x004be6b0 | chunk_open_file | C_chunk::OpenFile | game | yes |
+| 1430 | 0x004be720 | chunk_dtor |  | game | yes |
 | 1431 | 0x004be810 | crt_static_init_guard_004be810 |  | start-up | no |
 | 1432 | 0x004be830 | crt_atexit_register_004be830 |  | start-up | no |
 | 1433 | 0x004be840 | physical_object_build_world_inertia_tensor |  | game | no |
@@ -1476,7 +1476,7 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 1464 | 0x004c6150 | physical_object_apply_net_event_msg |  | game | no |
 | 1465 | 0x004c6380 | physical_object_net_snapshot_state |  | game | no |
 | 1466 | 0x004c6480 | physical_object_net_apply_remote_state | C_PhThing::NetDirect | game | no |
-| 1467 | 0x004c6b20 | i3d_frame_set_direction |  | game | no |
+| 1467 | 0x004c6b20 | i3d_frame_set_direction |  | game | yes |
 | 1468 | 0x004c6b50 | crt_static_init_guard_004c6b50 |  | start-up | no |
 | 1469 | 0x004c6b70 | crt_atexit_register_004c6b70 |  | start-up | no |
 | 1470 | 0x004c6b80 | player_set_navi_point | SetPlayerNaviPoint | game | yes |
@@ -1484,18 +1484,18 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 1472 | 0x004c6c20 | player_scalar_deleting_dtor |  | game | yes |
 | 1473 | 0x004c6c40 | player_dtor | C_player::{dtor} | game | yes |
 | 1474 | 0x004c6c80 | player_init | C_player::Init | game | yes |
-| 1475 | 0x004c6cb0 | thunk_human_duplicate_from | C_player::DuplicateFrom | jump stub | yes |
+| 1475 | 0x004c6cb0 | player_duplicate_from | C_player::DuplicateFrom | game | yes |
 | 1476 | 0x004c6cc0 | player_save_data | C_player::SaveData | game | yes |
 | 1477 | 0x004c6ce0 | player_load_data | C_player::LoadData | game | yes |
 | 1478 | 0x004c6d00 | player_save_game_get_size | C_player::SaveGameGetSize | game | yes |
 | 1479 | 0x004c6d10 | player_save_game_save | C_player::SaveGameSave | game | yes |
 | 1480 | 0x004c6da0 | player_save_game_load | C_player::SaveGameLoad | game | yes |
-| 1481 | 0x004c6ec0 | thunk_human_death | C_player::Death | jump stub | yes |
+| 1481 | 0x004c6ec0 | player_death | C_player::Death | game | yes |
 | 1482 | 0x004c6ed0 | player_ai_walk | C_player::AI_walk | game | yes |
 | 1483 | 0x004c91f0 | player_ai_drive | C_player::AI_drive | game | yes |
 | 1484 | 0x004ca570 | player_ai_car_fire | C_player::AI_car_fire | game | yes |
 | 1485 | 0x004cb1b0 | player_ai | C_player::AI | game | yes |
-| 1486 | 0x004cba50 | thunk_human_update | C_player::Update | jump stub | yes |
+| 1486 | 0x004cba50 | player_update | C_player::Update | game | yes |
 | 1487 | 0x004cba60 | player_game_init | C_player::GameInit | game | yes |
 | 1488 | 0x004cbb80 | player_game_done | C_player::GameDone | game | yes |
 | 1489 | 0x004cbbc0 | player_collision | C_player::Collision | game | yes |
@@ -1539,54 +1539,54 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 1527 | 0x004cdfc0 | public_physics_hit | C_public_physics::Hit | game | no |
 | 1528 | 0x004cdfd0 | crt_static_init_guard_004cdfd0 |  | start-up | no |
 | 1529 | 0x004cdff0 | crt_atexit_register_004cdff0 |  | start-up | no |
-| 1530 | 0x004ce000 | pumper_ctor | C_pumper::{ctor} | game | no |
-| 1531 | 0x004ce1a0 | pumper_scalar_deleting_dtor |  | game | no |
-| 1532 | 0x004ce1c0 | pumper_dtor | C_pumper::{dtor} | game | no |
-| 1533 | 0x004ce220 | pumper_save_data | C_pumper::SaveData | game | no |
-| 1534 | 0x004ce300 | pumper_load_data | C_pumper::LoadData | game | no |
-| 1535 | 0x004ce500 | pumper_duplicate_from | C_pumper::DuplicateFrom | game | no |
-| 1536 | 0x004ce540 | pumper_game_init | C_pumper::GameInit | game | no |
-| 1537 | 0x004d0180 | pumper_game_done | C_pumper::GameDone | game | no |
-| 1538 | 0x004d03e0 | pumper_on_collision | C_pumper::Collision | game | no |
-| 1539 | 0x004d0460 | pumper_hit | C_pumper::Hit | game | no |
-| 1540 | 0x004d04d0 | pumper_ai | C_pumper::AI | game | no |
-| 1541 | 0x004d0c10 | pumper_ai_walk | C_pumper::AI_walk | game | no |
-| 1542 | 0x004d0e80 | pumper_ai_turn | C_pumper::AI_turn | game | no |
-| 1543 | 0x004d1000 | pumper_update | C_pumper::Update | game | no |
-| 1544 | 0x004d12d0 | pumper_snap_to_ground | C_pumper::ground | game | no |
-| 1545 | 0x004d1380 | pumper_set_anim | C_pumper::SetAnim | game | no |
-| 1546 | 0x004d13f0 | pumper_choose_next_action | C_pumper::ChooseNextAction | game | no |
-| 1547 | 0x004d1bb0 | pumper_advance_to_next_node | C_pumper::NextNode | game | no |
-| 1548 | 0x004d1c30 | pumper_start_refuel | C_pumper::Start | game | no |
-| 1549 | 0x004d2070 | pumper_can_pump | C_pumper::CanPump | game | no |
-| 1550 | 0x004d2460 | pumper_notify_callback | pumper_notify_callback | game | no |
-| 1551 | 0x004d2840 | pumper_start_pump_fuel | C_pumper::StartPumpFuel | game | no |
-| 1552 | 0x004d2870 | pumper_end_pump_fuel | C_pumper::EndPumpFuel | game | no |
-| 1553 | 0x004d28c0 | pumper_init_sounds | C_pumper::InitSounds | game | no |
-| 1554 | 0x004d28e0 | pumper_init_sound | C_pumper::InitSound | game | no |
-| 1555 | 0x004d29a0 | pumper_release_sounds | C_pumper::ReleaseSounds | game | no |
-| 1556 | 0x004d29e0 | pumper_get_special_anim_name | C_pumper::GetSpecAnimName | game | no |
-| 1557 | 0x004d2a70 | pumper_panic | C_pumper::PumperPanic | game | no |
-| 1558 | 0x004d2c30 | pumper_save_game_get_size | C_pumper::SaveGameGetSize | game | no |
-| 1559 | 0x004d2c40 | pumper_save_game_save | C_pumper::SaveGameSave | game | no |
-| 1560 | 0x004d2e80 | pumper_save_game_load | C_pumper::SaveGameLoad | game | no |
-| 1561 | 0x004d3210 | pumper_play_sound | C_pumper::PlaySound | game | no |
-| 1562 | 0x004d3240 | pumper_release_colls | C_pumper::ReleaseColls | game | no |
-| 1563 | 0x004d32b0 | pumper_is_pumping | C_pumper::IsPumping | game | no |
-| 1564 | 0x004d32d0 | pumper_is_in_panic | C_pumper::IsInPanic | game | no |
-| 1565 | 0x004d32e0 | pumper_script_can_pump | C_pumper::ScriptCanPump | game | no |
-| 1566 | 0x004d3330 | i3d_cache_items_erase_at |  | game | no |
+| 1530 | 0x004ce000 | pumper_ctor | C_pumper::{ctor} | game | yes |
+| 1531 | 0x004ce1a0 | pumper_scalar_deleting_dtor |  | game | yes |
+| 1532 | 0x004ce1c0 | pumper_dtor | C_pumper::{dtor} | game | yes |
+| 1533 | 0x004ce220 | pumper_save_data | C_pumper::SaveData | game | yes |
+| 1534 | 0x004ce300 | pumper_load_data | C_pumper::LoadData | game | yes |
+| 1535 | 0x004ce500 | pumper_duplicate_from | C_pumper::DuplicateFrom | game | yes |
+| 1536 | 0x004ce540 | pumper_game_init | C_pumper::GameInit | game | yes |
+| 1537 | 0x004d0180 | pumper_game_done | C_pumper::GameDone | game | yes |
+| 1538 | 0x004d03e0 | pumper_on_collision | C_pumper::Collision | game | yes |
+| 1539 | 0x004d0460 | pumper_hit | C_pumper::Hit | game | yes |
+| 1540 | 0x004d04d0 | pumper_ai | C_pumper::AI | game | yes |
+| 1541 | 0x004d0c10 | pumper_ai_walk | C_pumper::AI_walk | game | yes |
+| 1542 | 0x004d0e80 | pumper_ai_turn | C_pumper::AI_turn | game | yes |
+| 1543 | 0x004d1000 | pumper_update | C_pumper::Update | game | yes |
+| 1544 | 0x004d12d0 | pumper_snap_to_ground | C_pumper::ground | game | yes |
+| 1545 | 0x004d1380 | pumper_set_anim | C_pumper::SetAnim | game | yes |
+| 1546 | 0x004d13f0 | pumper_choose_next_action | C_pumper::ChooseNextAction | game | yes |
+| 1547 | 0x004d1bb0 | pumper_advance_to_next_node | C_pumper::NextNode | game | yes |
+| 1548 | 0x004d1c30 | pumper_start_refuel | C_pumper::Start | game | yes |
+| 1549 | 0x004d2070 | pumper_can_pump | C_pumper::CanPump | game | yes |
+| 1550 | 0x004d2460 | pumper_notify_callback | pumper_notify_callback | game | yes |
+| 1551 | 0x004d2840 | pumper_start_pump_fuel | C_pumper::StartPumpFuel | game | yes |
+| 1552 | 0x004d2870 | pumper_end_pump_fuel | C_pumper::EndPumpFuel | game | yes |
+| 1553 | 0x004d28c0 | pumper_init_sounds | C_pumper::InitSounds | game | yes |
+| 1554 | 0x004d28e0 | pumper_init_sound | C_pumper::InitSound | game | yes |
+| 1555 | 0x004d29a0 | pumper_release_sounds | C_pumper::ReleaseSounds | game | yes |
+| 1556 | 0x004d29e0 | pumper_get_special_anim_name | C_pumper::GetSpecAnimName | game | yes |
+| 1557 | 0x004d2a70 | pumper_panic | C_pumper::PumperPanic | game | yes |
+| 1558 | 0x004d2c30 | pumper_save_game_get_size | C_pumper::SaveGameGetSize | game | yes |
+| 1559 | 0x004d2c40 | pumper_save_game_save | C_pumper::SaveGameSave | game | yes |
+| 1560 | 0x004d2e80 | pumper_save_game_load | C_pumper::SaveGameLoad | game | yes |
+| 1561 | 0x004d3210 | pumper_play_sound | C_pumper::PlaySound | game | yes |
+| 1562 | 0x004d3240 | pumper_release_colls | C_pumper::ReleaseColls | game | yes |
+| 1563 | 0x004d32b0 | pumper_is_pumping | C_pumper::IsPumping | game | yes |
+| 1564 | 0x004d32d0 | pumper_is_in_panic | C_pumper::IsInPanic | game | yes |
+| 1565 | 0x004d32e0 | pumper_script_can_pump | C_pumper::ScriptCanPump | game | yes |
+| 1566 | 0x004d3330 | i3d_cache_items_erase_at |  | game | yes |
 | 1567 | 0x004d33a0 | crt_static_init_guard_004d33a0 |  | start-up | no |
 | 1568 | 0x004d33c0 | crt_atexit_register_004d33c0 |  | start-up | no |
-| 1569 | 0x004d33d0 | racecam_ctor | C_racecam::{ctor} | game | no |
-| 1570 | 0x004d33f0 | racecam_scalar_deleting_dtor |  | game | no |
-| 1571 | 0x004d3410 | racecam_dtor | C_racecam::{dtor} | game | no |
-| 1572 | 0x004d3420 | racecam_init | C_racecam::Init | game | no |
-| 1573 | 0x004d3480 | racecam_save_data | C_racecam::SaveData | game | no |
-| 1574 | 0x004d34b0 | racecam_load_data | C_racecam::LoadData | game | no |
-| 1575 | 0x004d3530 | racecam_duplicate_from | C_racecam::DuplicateFrom | game | no |
-| 1576 | 0x004d3550 | racecam_game_init | C_racecam::GameInit | game | no |
-| 1577 | 0x004d35a0 | racecam_game_done | C_racecam::GameDone | game | no |
+| 1569 | 0x004d33d0 | racecam_ctor | C_racecam::{ctor} | game | yes |
+| 1570 | 0x004d33f0 | racecam_scalar_deleting_dtor |  | game | yes |
+| 1571 | 0x004d3410 | racecam_dtor | C_racecam::{dtor} | game | yes |
+| 1572 | 0x004d3420 | racecam_init | C_racecam::Init | game | yes |
+| 1573 | 0x004d3480 | racecam_save_data | C_racecam::SaveData | game | yes |
+| 1574 | 0x004d34b0 | racecam_load_data | C_racecam::LoadData | game | yes |
+| 1575 | 0x004d3530 | racecam_duplicate_from | C_racecam::DuplicateFrom | game | yes |
+| 1576 | 0x004d3550 | racecam_game_init | C_racecam::GameInit | game | yes |
+| 1577 | 0x004d35a0 | racecam_game_done | C_racecam::GameDone | game | yes |
 | 1578 | 0x004d35c0 | crt_static_init_guard_004d35c0 |  | start-up | no |
 | 1579 | 0x004d35e0 | crt_atexit_register_004d35e0 |  | start-up | no |
 | 1580 | 0x004d35f0 | rail_seats_find_free_seat | S_RailSeats::FindFreeSeat | game | no |
@@ -1709,25 +1709,25 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 1697 | 0x004e9bf0 | railway_set_rain_dummy | C_railway::SetRainDummy | game | no |
 | 1698 | 0x004e9cc0 | railway_get_material_id | C_railway::GetMaterialID | game | no |
 | 1699 | 0x004e9cd0 | railway_get_actor_speed | C_railway::GetActorSpeed | game | no |
-| 1700 | 0x004e9e90 | vec_count_stride_0x24 |  | game | no |
-| 1701 | 0x004e9ec0 | curve_sphere_vector_insert |  | game | no |
-| 1702 | 0x004ea0a0 | vec_erase_range_stride_0x20 |  | game | no |
+| 1700 | 0x004e9e90 | vec_count_stride_0x24 |  | game | yes |
+| 1701 | 0x004e9ec0 | curve_sphere_vector_insert |  | game | yes |
+| 1702 | 0x004ea0a0 | vec_erase_range_stride_0x20 |  | game | yes |
 | 1703 | 0x004ea0f0 | stl_fill_n_stride_0x24 |  | library | no |
 | 1704 | 0x004ea120 | stl_fill_n_dwords |  | library | no |
 | 1705 | 0x004ea150 | stl_copy_stride_0x24 |  | library | no |
 | 1706 | 0x004ea180 | stl_copy_construct_4dwords |  | library | no |
 | 1707 | 0x004ea1a0 | crt_static_init_guard_004ea1a0 |  | start-up | no |
 | 1708 | 0x004ea1c0 | crt_atexit_register_004ea1c0 |  | start-up | no |
-| 1709 | 0x004ea1d0 | seagull_flock_ctor |  | game | no |
-| 1710 | 0x004ea220 | seagull_flock_scalar_deleting_dtor |  | game | no |
-| 1711 | 0x004ea240 | seagull_flock_dtor |  | game | no |
-| 1712 | 0x004ea280 | seagull_flock_game_init |  | game | no |
-| 1713 | 0x004eb090 | seagull_flock_game_done |  | game | no |
-| 1714 | 0x004eb100 | seagull_flock_on_collision |  | game | no |
-| 1715 | 0x004eb160 | seagull_flock_hit |  | game | no |
-| 1716 | 0x004eb310 | seagull_flock_ai |  | game | no |
-| 1717 | 0x004ec0a0 | vec3_cross_of_edges |  | game | no |
-| 1718 | 0x004ec120 | vec_count_stride_0x5c |  | game | no |
+| 1709 | 0x004ea1d0 | seagull_flock_ctor |  | game | yes |
+| 1710 | 0x004ea220 | seagull_flock_scalar_deleting_dtor |  | game | yes |
+| 1711 | 0x004ea240 | seagull_flock_dtor |  | game | yes |
+| 1712 | 0x004ea280 | seagull_flock_game_init |  | game | yes |
+| 1713 | 0x004eb090 | seagull_flock_game_done |  | game | yes |
+| 1714 | 0x004eb100 | seagull_flock_on_collision |  | game | yes |
+| 1715 | 0x004eb160 | seagull_flock_hit |  | game | yes |
+| 1716 | 0x004eb310 | seagull_flock_ai |  | game | yes |
+| 1717 | 0x004ec0a0 | vec3_cross_of_edges |  | game | yes |
+| 1718 | 0x004ec120 | vec_count_stride_0x5c |  | game | yes |
 | 1719 | 0x004ec150 | stl_fill_n_stride_0x5c |  | library | no |
 | 1720 | 0x004ec180 | crt_static_init_guard_004ec180 |  | start-up | no |
 | 1721 | 0x004ec1a0 | crt_atexit_register_004ec1a0 |  | start-up | no |
@@ -1748,7 +1748,7 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 1736 | 0x004f44d0 | pursuit_event_record_set_action_status_by_vehicle | C_sledovacka::SetActionStatus | game | yes |
 | 1737 | 0x004f4530 | pursuit_event_record_get_mode_by_vehicle | C_sledovacka::GetVoleMode | game | yes |
 | 1738 | 0x004f4590 | pursuit_event_drop_actor_references | C_sledovacka::VypicujMiToyotu | game | yes |
-| 1739 | 0x004f46c0 | i3d_frame_get_world_matrix_ptr |  | game | no |
+| 1739 | 0x004f46c0 | i3d_frame_get_world_matrix_ptr |  | game | yes |
 | 1740 | 0x004f46e0 | pursuit_event_record_is_chase_tracking_by_vehicle | C_sledovacka::DevaaateeeZasNeznaCas | game | yes |
 | 1741 | 0x004f4760 | pursuit_event_save_game_get_size | C_sledovacka::SaveGameGetSize | game | yes |
 | 1742 | 0x004f4870 | pursuit_event_save_game_save | C_sledovacka::SaveGameSave | game | yes |
@@ -1779,19 +1779,19 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 1767 | 0x004f5fc0 | stl_copy_range_stride8 |  | library | no |
 | 1768 | 0x004f5ff0 | stl_fill_n_stride8 |  | library | no |
 | 1769 | 0x004f6020 | stl_fill_n_stride44 |  | library | no |
-| 1770 | 0x004f6050 | array_copy_u16 |  | game | no |
+| 1770 | 0x004f6050 | array_copy_u16 |  | game | yes |
 | 1771 | 0x004f6070 | stl_copy_range_stride70 |  | library | no |
 | 1772 | 0x004f60a0 | stl_copy_one_stride2 |  | library | no |
 | 1773 | 0x004f60b0 | crt_static_init_guard_004f60b0 |  | start-up | no |
 | 1774 | 0x004f60d0 | crt_atexit_register_004f60d0 |  | start-up | no |
-| 1775 | 0x004f60e0 | smoke_trail_ctor | C_smoke_trail::{ctor} | game | no |
-| 1776 | 0x004f6110 | smoke_trail_scalar_deleting_dtor |  | game | no |
-| 1777 | 0x004f6130 | smoke_trail_dtor | C_smoke_trail::{dtor} | game | no |
-| 1778 | 0x004f6140 | smoke_trail_ai_tick | C_smoke_trail::AI | game | no |
-| 1779 | 0x004f61b0 | smoke_trail_update | C_smoke_trail::Update | game | no |
-| 1780 | 0x004f61d0 | thunk_bottle_net_apply_remote_state | C_smoke_trail::NetDirect | jump stub | no |
-| 1781 | 0x004f61e0 | smoke_trail_game_init | C_smoke_trail::GameInit | game | no |
-| 1782 | 0x004f6240 | smoke_trail_game_done | C_smoke_trail::GameDone | game | no |
+| 1775 | 0x004f60e0 | smoke_trail_ctor | C_smoke_trail::{ctor} | game | yes |
+| 1776 | 0x004f6110 | smoke_trail_scalar_deleting_dtor |  | game | yes |
+| 1777 | 0x004f6130 | smoke_trail_dtor | C_smoke_trail::{dtor} | game | yes |
+| 1778 | 0x004f6140 | smoke_trail_ai_tick | C_smoke_trail::AI | game | yes |
+| 1779 | 0x004f61b0 | smoke_trail_update | C_smoke_trail::Update | game | yes |
+| 1780 | 0x004f61d0 | thunk_bottle_net_apply_remote_state | C_smoke_trail::NetDirect | jump stub | yes |
+| 1781 | 0x004f61e0 | smoke_trail_game_init | C_smoke_trail::GameInit | game | yes |
+| 1782 | 0x004f6240 | smoke_trail_game_done | C_smoke_trail::GameDone | game | yes |
 | 1783 | 0x004f6270 | crt_static_init_guard_004f6270 |  | start-up | no |
 | 1784 | 0x004f6290 | crt_atexit_register_004f6290 |  | start-up | no |
 | 1785 | 0x004f62a0 | crt_static_init_004f62a0 |  | library | no |
@@ -1829,12 +1829,12 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 1817 | 0x004f6af0 | traffic_car_load_data | C_traffic_car::LoadData | game | no |
 | 1818 | 0x004f6ef0 | traffic_car_collision | C_traffic_car::Collision | game | no |
 | 1819 | 0x004f6f00 | traffic_car_deactivate_element | C_traffic_car::DeactivateElem | game | no |
-| 1820 | 0x004f76c0 | traffic_car_element_dtor |  | game | no |
+| 1820 | 0x004f76c0 | traffic_car_element_dtor |  | game | yes |
 | 1821 | 0x004f76d0 | traffic_car_activate_elements | C_traffic_car::ActivateElems | game | no |
-| 1822 | 0x004faf30 | vec2_scale_to |  | game | no |
-| 1823 | 0x004faf50 | vec2_add_in_place |  | game | no |
-| 1824 | 0x004faf70 | vec2_sub_to |  | game | no |
-| 1825 | 0x004faf90 | vec2_line_intersect |  | game | no |
+| 1822 | 0x004faf30 | vec2_scale_to |  | game | yes |
+| 1823 | 0x004faf50 | vec2_add_in_place |  | game | yes |
+| 1824 | 0x004faf70 | vec2_sub_to |  | game | yes |
+| 1825 | 0x004faf90 | vec2_line_intersect |  | game | yes |
 | 1826 | 0x004fb000 | traffic_car_get_next_pos_info | C_traffic_car::GetNewPosInfo | game | no |
 | 1827 | 0x004fb4e0 | traffic_car_find_last_crossing | C_traffic_car::FindLastCrossing | game | no |
 | 1828 | 0x004fba80 | traffic_car_ai | C_traffic_car::AI | game | no |
@@ -1866,33 +1866,33 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 1854 | 0x00507f80 | traffic_car_save_game_get_size | C_traffic_car::SaveGameGetSize | game | no |
 | 1855 | 0x00507f90 | traffic_car_save_game_save | C_traffic_car::SaveGameSave | game | no |
 | 1856 | 0x00507fc0 | traffic_car_save_game_load | C_traffic_car::SaveGameLoad | game | no |
-| 1857 | 0x00507ff0 | road_crossing_vector_size |  | game | no |
-| 1858 | 0x00508020 | lockcross_vector_size |  | game | no |
-| 1859 | 0x00508050 | lockcross_vector_erase |  | game | no |
-| 1860 | 0x005080b0 | lockcross_vector_clear |  | game | no |
+| 1857 | 0x00507ff0 | road_crossing_vector_size |  | game | yes |
+| 1858 | 0x00508020 | lockcross_vector_size |  | game | yes |
+| 1859 | 0x00508050 | lockcross_vector_erase |  | game | yes |
+| 1860 | 0x005080b0 | lockcross_vector_clear |  | game | yes |
 | 1861 | 0x005080f0 | stl_copy_range_stride_0x22 |  | library | no |
 | 1862 | 0x00508120 | crt_static_init_guard_00508120 |  | start-up | no |
 | 1863 | 0x00508140 | crt_atexit_register_00508140 |  | start-up | no |
-| 1864 | 0x00508150 | railway_switch_ctor | C_turnout::{ctor} | game | no |
-| 1865 | 0x00508260 | railway_switch_scalar_deleting_dtor |  | game | no |
-| 1866 | 0x00508280 | railway_switch_dtor | C_turnout::{dtor} | game | no |
-| 1867 | 0x00508290 | railway_switch_save_data | C_turnout::SaveData | game | no |
-| 1868 | 0x005083f0 | railway_switch_load_data | C_turnout::LoadData | game | no |
-| 1869 | 0x00508620 | railway_switch_duplicate_from | C_turnout::DuplicateFrom | game | no |
-| 1870 | 0x005086b0 | railway_switch_game_init | C_turnout::GameInit | game | no |
-| 1871 | 0x00508b30 | railway_switch_game_done | C_turnout::GameDone | game | no |
-| 1872 | 0x00508c00 | railway_switch_ai | C_turnout::AI | game | no |
-| 1873 | 0x00508dd0 | railway_switch_update | C_turnout::Update | game | no |
-| 1874 | 0x00509000 | railway_switch_start_switching | C_turnout::Start | game | no |
-| 1875 | 0x00509050 | railway_switch_set_coll_pos | C_turnout::SetCollPos | game | no |
-| 1876 | 0x00509170 | railway_switch_get_web_nodes | C_turnout::NodesOK | game | no |
-| 1877 | 0x00509200 | railway_switch_save_game_get_size | C_turnout::SaveGameGetSize | game | no |
-| 1878 | 0x00509210 | railway_switch_save_game_save | C_turnout::SaveGameSave | game | no |
-| 1879 | 0x00509250 | railway_switch_save_game_load | C_turnout::SaveGameLoad | game | no |
+| 1864 | 0x00508150 | railway_switch_ctor | C_turnout::{ctor} | game | yes |
+| 1865 | 0x00508260 | railway_switch_scalar_deleting_dtor |  | game | yes |
+| 1866 | 0x00508280 | railway_switch_dtor | C_turnout::{dtor} | game | yes |
+| 1867 | 0x00508290 | railway_switch_save_data | C_turnout::SaveData | game | yes |
+| 1868 | 0x005083f0 | railway_switch_load_data | C_turnout::LoadData | game | yes |
+| 1869 | 0x00508620 | railway_switch_duplicate_from | C_turnout::DuplicateFrom | game | yes |
+| 1870 | 0x005086b0 | railway_switch_game_init | C_turnout::GameInit | game | yes |
+| 1871 | 0x00508b30 | railway_switch_game_done | C_turnout::GameDone | game | yes |
+| 1872 | 0x00508c00 | railway_switch_ai | C_turnout::AI | game | yes |
+| 1873 | 0x00508dd0 | railway_switch_update | C_turnout::Update | game | yes |
+| 1874 | 0x00509000 | railway_switch_start_switching | C_turnout::Start | game | yes |
+| 1875 | 0x00509050 | railway_switch_set_coll_pos | C_turnout::SetCollPos | game | yes |
+| 1876 | 0x00509170 | railway_switch_get_web_nodes | C_turnout::NodesOK | game | yes |
+| 1877 | 0x00509200 | railway_switch_save_game_get_size | C_turnout::SaveGameGetSize | game | yes |
+| 1878 | 0x00509210 | railway_switch_save_game_save | C_turnout::SaveGameSave | game | yes |
+| 1879 | 0x00509250 | railway_switch_save_game_load | C_turnout::SaveGameLoad | game | yes |
 | 1880 | 0x00509400 | crt_static_init_guard_00509400 |  | start-up | no |
 | 1881 | 0x00509420 | crt_atexit_register_00509420 |  | start-up | no |
-| 1882 | 0x00509430 | thunk_stub_noop_cdecl_00509440 |  | jump stub | no |
-| 1883 | 0x00509440 | stub_noop_cdecl_00509440 |  | empty | no |
+| 1882 | 0x00509430 | thunk_stub_noop_cdecl_00509440 |  | jump stub | yes |
+| 1883 | 0x00509440 | stub_noop_cdecl_00509440 |  | empty | yes |
 | 1884 | 0x00509450 | crt_static_init_00509450 |  | library | no |
 | 1885 | 0x00509460 | vehicle_tyre_list_static_ctor |  | start-up | no |
 | 1886 | 0x00509480 | crt_atexit_register_00509480 |  | start-up | no |
@@ -2043,8 +2043,8 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 2031 | 0x00524320 | vehicle_animate_windows | C_Vehicle::DoWindows | game | no |
 | 2032 | 0x005244d0 | vehicle_is_window_open | C_Vehicle::IsWindowOpen | game | no |
 | 2033 | 0x00524520 | vehicle_apply_light_state | C_Vehicle::DoLights | game | no |
-| 2034 | 0x005289c0 | i3d_frame_get_local_forward_normalized |  | game | no |
-| 2035 | 0x00528b70 | i3d_frame_get_parent_ptr |  | game | no |
+| 2034 | 0x005289c0 | i3d_frame_get_local_forward_normalized |  | game | yes |
+| 2035 | 0x00528b70 | i3d_frame_get_parent_ptr |  | game | yes |
 | 2036 | 0x00528b80 | vehicle_update_strips | C_Vehicle::UpdateStrips | game | no |
 | 2037 | 0x0052a1b0 | vehicle_update_motor_particles | C_Vehicle::UpdateMotorParticles | game | no |
 | 2038 | 0x0052a670 | vehicle_update_steering_wheels | C_Vehicle::UpdateSteeringWheels | game | no |
@@ -2094,33 +2094,33 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 2082 | 0x0053b850 | vehicle_open_sound | C_Vehicle::OpenSnd | game | no |
 | 2083 | 0x0053b880 | vehicle_sound_slot_init | C_Vehicle::SoundInit | game | no |
 | 2084 | 0x0053bbf0 | vehicle_release_sounds | C_Vehicle::ReleaseSounds | game | no |
-| 2085 | 0x0053c1d0 | i3d_sound_data_get_file_name |  | game | no |
+| 2085 | 0x0053c1d0 | isnd_source_get_file_name |  | game | yes |
 | 2086 | 0x0053c280 | crt_static_init_guard_0053c280 |  | start-up | no |
 | 2087 | 0x0053c2a0 | crt_atexit_register_0053c2a0 |  | start-up | no |
-| 2088 | 0x0053c2b0 | wagon_ctor | C_wagon::{ctor} | game | no |
-| 2089 | 0x0053c360 | wagon_scalar_deleting_dtor |  | game | no |
-| 2090 | 0x0053c380 | wagon_dtor | C_wagon::{dtor} | game | no |
-| 2091 | 0x0053c400 | folded_actor_init_bool | C_door::Init | game | no |
-| 2092 | 0x0053c420 | wagon_save_game_get_size | C_wagon::SaveGameGetSize | game | no |
-| 2093 | 0x0053c470 | wagon_save_game_save | C_wagon::SaveGameSave | game | no |
-| 2094 | 0x0053c630 | wagon_save_game_load | C_wagon::SaveGameLoad | game | no |
-| 2095 | 0x0053ca50 | wagon_extend_back_node_path | C_wagon::CreateBackVector | game | no |
-| 2096 | 0x0053cc40 | wagon_build_forward_node_path | C_wagon::CreateForwardVector | game | no |
-| 2097 | 0x0053d040 | wagon_node_is_stop_point | C_wagon::IsStopPoint | game | no |
-| 2098 | 0x0053d070 | wagon_distance_to_next_stop | C_wagon::MustStop | game | no |
-| 2099 | 0x0053d2d0 | wagon_find_point_on_back_path | C_wagon::FindBackPos | game | no |
-| 2100 | 0x0053d890 | wagon_apply_spring_sway | C_wagon::SpringProcess | game | no |
-| 2101 | 0x0053dca0 | wagon_ai | C_wagon::AI | game | no |
-| 2102 | 0x0053f360 | wagon_update | C_wagon::Update | game | no |
-| 2103 | 0x0053f7d0 | wagon_game_init | C_wagon::GameInit | game | no |
-| 2104 | 0x00540590 | wagon_collect_wheel_frames | C_wagon::S_hlp$3866C_wagon_cpp::cbEnumFrame | game | no |
-| 2105 | 0x00540620 | wagon_game_done | C_wagon::GameDone | game | no |
-| 2106 | 0x00540770 | wagon_rebuild_all_forward_paths | C_wagon::RecompileNewPath | game | no |
+| 2088 | 0x0053c2b0 | wagon_ctor | C_wagon::{ctor} | game | yes |
+| 2089 | 0x0053c360 | wagon_scalar_deleting_dtor |  | game | yes |
+| 2090 | 0x0053c380 | wagon_dtor | C_wagon::{dtor} | game | yes |
+| 2091 | 0x0053c400 | folded_actor_init_bool | C_door::Init | game | yes |
+| 2092 | 0x0053c420 | wagon_save_game_get_size | C_wagon::SaveGameGetSize | game | yes |
+| 2093 | 0x0053c470 | wagon_save_game_save | C_wagon::SaveGameSave | game | yes |
+| 2094 | 0x0053c630 | wagon_save_game_load | C_wagon::SaveGameLoad | game | yes |
+| 2095 | 0x0053ca50 | wagon_extend_back_node_path | C_wagon::CreateBackVector | game | yes |
+| 2096 | 0x0053cc40 | wagon_build_forward_node_path | C_wagon::CreateForwardVector | game | yes |
+| 2097 | 0x0053d040 | wagon_node_is_stop_point | C_wagon::IsStopPoint | game | yes |
+| 2098 | 0x0053d070 | wagon_distance_to_next_stop | C_wagon::MustStop | game | yes |
+| 2099 | 0x0053d2d0 | wagon_find_point_on_back_path | C_wagon::FindBackPos | game | yes |
+| 2100 | 0x0053d890 | wagon_apply_spring_sway | C_wagon::SpringProcess | game | yes |
+| 2101 | 0x0053dca0 | wagon_ai | C_wagon::AI | game | yes |
+| 2102 | 0x0053f360 | wagon_update | C_wagon::Update | game | yes |
+| 2103 | 0x0053f7d0 | wagon_game_init | C_wagon::GameInit | game | yes |
+| 2104 | 0x00540590 | wagon_collect_wheel_frames | C_wagon::S_hlp$3866C_wagon_cpp::cbEnumFrame | game | yes |
+| 2105 | 0x00540620 | wagon_game_done | C_wagon::GameDone | game | yes |
+| 2106 | 0x00540770 | wagon_rebuild_all_forward_paths | C_wagon::RecompileNewPath | game | yes |
 | 2107 | 0x005407f0 | crt_static_init_guard_005407f0 |  | start-up | no |
 | 2108 | 0x00540810 | crt_atexit_register_00540810 |  | start-up | no |
 | 2109 | 0x00540820 | thunk_recorder_static_zero_globals |  | start-up | no |
 | 2110 | 0x00540830 | recorder_static_zero_globals |  | start-up | no |
-| 2111 | 0x00540850 | curve_ease_in_out |  | game | no |
+| 2111 | 0x00540850 | curve_ease_in_out |  | game | yes |
 | 2112 | 0x00540920 | recorder_interp_key_pos_and_pair |  | game | no |
 | 2113 | 0x00540ac0 | recorder_interp_key_pos |  | game | no |
 | 2114 | 0x00540c30 | recorder_new_track |  | game | no |
@@ -2174,7 +2174,7 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 2162 | 0x005441c0 | recorder_get_object_by_name |  | game | no |
 | 2163 | 0x00544200 | recorder_get_name_for_id |  | game | no |
 | 2164 | 0x00544210 | recorder_load_tck |  | game | no |
-| 2165 | 0x00544590 | chunk_close | C_chunk::Close | game | no |
+| 2165 | 0x00544590 | chunk_close | C_chunk::Close | game | yes |
 | 2166 | 0x00544680 | recorder_load_anim_for_object |  | game | no |
 | 2167 | 0x005447d0 | recorder_motion_track_free_vectors |  | game | no |
 | 2168 | 0x00544800 | recorder_rebuild_object_table |  | game | no |
@@ -2230,7 +2230,7 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 2218 | 0x00546790 | recorder_stop |  | game | no |
 | 2219 | 0x005467c0 | recorder_is_sequence_running |  | game | no |
 | 2220 | 0x005467e0 | stl_vector_ctor_with_allocator |  | library | no |
-| 2221 | 0x00546810 | chunk_open_stack_free |  | game | no |
+| 2221 | 0x00546810 | chunk_open_stack_free |  | game | yes |
 | 2222 | 0x00546840 | stl_copy_stride_0x58 |  | library | no |
 | 2223 | 0x00546880 | stl_fill_n_stride_0x58 |  | library | no |
 | 2224 | 0x005468b0 | stl_copy_stride_0x28 |  | library | no |
@@ -2241,7 +2241,7 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 2229 | 0x005469a0 | speech_morph_list_static_init_entry |  | start-up | yes |
 | 2230 | 0x005469b0 | speech_morph_list_static_init |  | start-up | yes |
 | 2231 | 0x005469d0 | speech_morph_list_register_atexit |  | game | yes |
-| 2232 | 0x005469e0 | speech_morph_list_static_dtor |  | start-up | yes |
+| 2232 | 0x005469e0 | speech_morph_list_static_dtor | std::__vector_deleter<16G_DabingMorphObj,Q23std29allocator<16G_DabingMorphObj>>::{dtor} | start-up | yes |
 | 2233 | 0x00546a00 | speech_init_channels | DabingInit | game | yes |
 | 2234 | 0x00546a50 | speech_release_channels | DabingDone | game | yes |
 | 2235 | 0x00546ae0 | speech_get_free_channel | DabingGetFreeChanel | game | yes |
@@ -2288,8 +2288,8 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 2276 | 0x00549630 | hud_timer_set_interval | G_IndicatorsClass::TimerSetInterval | game | no |
 | 2277 | 0x005496e0 | hud_timer_get_time | G_IndicatorsClass::TimerGetTime | game | no |
 | 2278 | 0x00549710 | hud_timer_get_interval | G_IndicatorsClass::TimerGetInterval | game | no |
-| 2279 | 0x00549730 | vec2_mul_to |  | game | no |
-| 2280 | 0x00549750 | vec2_add_to |  | game | no |
+| 2279 | 0x00549730 | vec2_mul_to |  | game | yes |
+| 2280 | 0x00549750 | vec2_add_to |  | game | yes |
 | 2281 | 0x00549770 | hud_build_needle_quad | G_IndicatorsClass::_SpocitejRafiku2 | game | no |
 | 2282 | 0x00549a80 | hud_build_indicator_icon_quads | G_IndicatorsClass::_PridejWingPodklad | game | no |
 | 2283 | 0x00549bc0 | hud_build_ammo_icon_quads | G_IndicatorsClass::_PridejAmmoPodklad | game | no |
@@ -2345,7 +2345,7 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 2333 | 0x0054d130 | hud_freeride_update_score_text | G_IndicatorsClass::BonusSetCount | game | no |
 | 2334 | 0x0054d180 | hud_render_all | G_IndicatorsClass::DrawAll | game | no |
 | 2335 | 0x005532e0 | hud_rebuild_layout_for_resolution | G_IndicatorsClass::ResolutionChanged | game | no |
-| 2336 | 0x00553ed0 | vec2_div_scalar_to |  | game | no |
+| 2336 | 0x00553ed0 | vec2_div_scalar_to |  | game | yes |
 | 2337 | 0x00553ef0 | hud_build_rect_quad |  | game | no |
 | 2338 | 0x00553fd0 | hud_build_diamond_quad |  | game | no |
 | 2339 | 0x005540b0 | hud_tick | G_IndicatorsClass::Tick | game | no |
@@ -2375,7 +2375,7 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 2363 | 0x00557270 | loadsave_all_default | G_LoadSaveClass::AllDefault | game | no |
 | 2364 | 0x005572f0 | loadsave_profile_enum_files | G_LoadSaveClass::ProfileEnumFiles | game | no |
 | 2365 | 0x005575c0 | loadsave_profile_enum_release | G_LoadSaveClass::ProfileEnumRelease | game | no |
-| 2366 | 0x005575f0 | folded_return_this |  | game | no |
+| 2366 | 0x005575f0 | folded_return_this |  | game | yes |
 | 2367 | 0x00557600 | loadsave_profile_select | G_LoadSaveClass::ProfileSelect | game | no |
 | 2368 | 0x00557650 | loadsave_profile_create | G_LoadSaveClass::ProfileCreate | game | no |
 | 2369 | 0x005577d0 | loadsave_profile_delete | G_LoadSaveClass::ProfileDelete | game | no |
@@ -2433,7 +2433,7 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 2421 | 0x0055c020 | inventory_savegame_get_size | G_Inventory::SaveGameGetSize | game | yes |
 | 2422 | 0x0055c030 | inventory_savegame_save | G_Inventory::SaveGameSave | game | yes |
 | 2423 | 0x0055c150 | inventory_savegame_load | G_Inventory::SaveGameLoad | game | yes |
-| 2424 | 0x0055c270 | enabled_cars_have_car | G_EnabledCars::HaveCar | game | no |
+| 2424 | 0x0055c270 | enabled_cars_have_car | G_EnabledCars::HaveCar | game | yes |
 | 2425 | 0x0055c310 | car_database_ctor | G_CarDatabase::{ctor} | game | no |
 | 2426 | 0x0055c370 | car_database_init | G_CarDatabase::Init | game | no |
 | 2427 | 0x0055c440 | car_database_close | G_CarDatabase::Close | game | no |
@@ -2456,7 +2456,7 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 2444 | 0x0055ca10 | car_database_get_shadow_model | G_CarDatabase::GetShadowByModel | game | no |
 | 2445 | 0x0055cad0 | car_database_get_civil_mask_by_model | G_CarDatabase::GetCivilMaskByModel | game | no |
 | 2446 | 0x0055cb30 | car_database_collect_cars_by_class_mask | G_CarDatabase::GetCarsByClass | game | no |
-| 2447 | 0x0055cbe0 | car_database_collect_cars_by_manufacturer |  | game | no |
+| 2447 | 0x0055cbe0 | car_database_collect_cars_by_manufacturer | G_CarDatabase::GetCarsByManufacturer | game | no |
 | 2448 | 0x0055cca0 | car_database_collect_cars_by_carcyclopedia_mask | G_CarDatabase::GetCarsByCarcyclopediaMask | game | no |
 | 2449 | 0x0055cd40 | car_database_is_enabled_for_race | G_CarDatabase::IsEnabledForRace | game | no |
 | 2450 | 0x0055cd70 | car_database_is_enabled_for_championship | G_CarDatabase::IsEnabledForChampionship | game | no |
@@ -2467,19 +2467,19 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 2455 | 0x0055ceb0 | car_database_collect_player_models_by_civil_mask |  | game | no |
 | 2456 | 0x0055cf30 | car_database_load_details | G_CarDatabase::LoadDetails | game | no |
 | 2457 | 0x0055cfc0 | car_database_unload_details | G_CarDatabase::UnloadDetails | game | no |
-| 2458 | 0x0055d010 | stream_ctor | G_Stream::{ctor} | game | no |
-| 2459 | 0x0055d040 | stream_dtor |  | game | no |
-| 2460 | 0x0055d050 | stream_set_params | G_Stream::SetParams | game | no |
-| 2461 | 0x0055d070 | stream_open_read | G_Stream::OpenRead | game | no |
-| 2462 | 0x0055d0c0 | stream_open_write | G_Stream::OpenWrite | game | no |
-| 2463 | 0x0055d130 | stream_close | G_Stream::Close | game | no |
-| 2464 | 0x0055d160 | stream_begin_block | G_Stream::WantWrite | game | no |
-| 2465 | 0x0055d190 | stream_end_block | G_Stream::Write | game | no |
-| 2466 | 0x0055d1d0 | stream_read_block | G_Stream::Read | game | no |
-| 2467 | 0x0055d220 | stream_encrypt_dwords | G_Stream::Crypt | game | no |
-| 2468 | 0x0055d270 | stream_decrypt_dwords | G_Stream::Decrypt | game | no |
-| 2469 | 0x0055d2b0 | stream_write_record | G_Stream::WriteAdr | game | no |
-| 2470 | 0x0055d340 | stream_read_record | G_Stream::ReadAdr | game | no |
+| 2458 | 0x0055d010 | stream_ctor | G_Stream::{ctor} | game | yes |
+| 2459 | 0x0055d040 | stream_dtor | G_Stream::{dtor} | game | yes |
+| 2460 | 0x0055d050 | stream_set_params | G_Stream::SetParams | game | yes |
+| 2461 | 0x0055d070 | stream_open_read | G_Stream::OpenRead | game | yes |
+| 2462 | 0x0055d0c0 | stream_open_write | G_Stream::OpenWrite | game | yes |
+| 2463 | 0x0055d130 | stream_close | G_Stream::Close | game | yes |
+| 2464 | 0x0055d160 | stream_begin_block | G_Stream::WantWrite | game | yes |
+| 2465 | 0x0055d190 | stream_end_block | G_Stream::Write | game | yes |
+| 2466 | 0x0055d1d0 | stream_read_block | G_Stream::Read | game | yes |
+| 2467 | 0x0055d220 | stream_encrypt_dwords | G_Stream::Crypt | game | yes |
+| 2468 | 0x0055d270 | stream_decrypt_dwords | G_Stream::Decrypt | game | yes |
+| 2469 | 0x0055d2b0 | stream_write_record | G_Stream::WriteAdr | game | yes |
+| 2470 | 0x0055d340 | stream_read_record | G_Stream::ReadAdr | game | yes |
 | 2471 | 0x0055d3c0 | loadsave_replay_tick | G_LoadSaveClass::ReplayTick | game | no |
 | 2472 | 0x0055d430 | loadsave_replay_set_mode | G_LoadSaveClass::ReplaySet | game | no |
 | 2473 | 0x0055d490 | loadsave_replay_load | G_LoadSaveClass::ReplayLoad | game | no |
@@ -2528,12 +2528,12 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 2516 | 0x00560ec0 | loadsave_freeride_setup_after | G_LoadSaveClass::FreerideSetupAfter | game | no |
 | 2517 | 0x00560f20 | loadsave_profile_count |  | game | no |
 | 2518 | 0x00560f50 | stl_insert_n_grow_stride_0xc |  | library | no |
-| 2519 | 0x00561170 | vector_insert_stride_0x54 | std::__vector_imp<16ai_character_log,Q23std29allocator<16ai_character_log>,0>::insert | game | no |
+| 2519 | 0x00561170 | vector_insert_stride_0x54 | std::__vector_imp<16ai_character_log,Q23std29allocator<16ai_character_log>,0>::insert | game | yes |
 | 2520 | 0x00561480 | stl_insert_n_stride_0x18 |  | library | no |
 | 2521 | 0x00561780 | stl_insert_n_shift_stride_0xc |  | library | no |
-| 2522 | 0x00561ab0 | profile_head_uninit_copy_range |  | game | no |
-| 2523 | 0x00561af0 | profile_head_uninit_fill_n |  | game | no |
-| 2524 | 0x00561b20 | vec3_copy |  | game | no |
+| 2522 | 0x00561ab0 | profile_head_uninit_copy_range |  | game | yes |
+| 2523 | 0x00561af0 | profile_head_uninit_fill_n |  | game | yes |
+| 2524 | 0x00561b20 | vec3_copy |  | game | yes |
 | 2525 | 0x00561b40 | crt_static_init_guard_00561b40 |  | start-up | no |
 | 2526 | 0x00561b60 | crt_atexit_register_00561b60 |  | start-up | no |
 | 2527 | 0x00561b70 | carcyclopedia_ctor | GM_Carcyclopedia::OnCreate | game | no |
@@ -2571,8 +2571,8 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 2559 | 0x00565f00 | gui_race_champ_select_ctor |  | game | no |
 | 2560 | 0x005660f0 | gui_race_champ_select_tick |  | game | no |
 | 2561 | 0x00566190 | gui_mp_message_screen_ctor |  | game | no |
-| 2562 | 0x00566200 | vector_dispose_at_0x04 |  | game | no |
-| 2563 | 0x00566220 | copy_range_stride_0x8 |  | game | no |
+| 2562 | 0x00566200 | vector_dispose_at_0x04 |  | game | yes |
+| 2563 | 0x00566220 | copy_range_stride_0x8 |  | game | yes |
 | 2564 | 0x00566250 | crt_static_init_guard_00566250 |  | start-up | no |
 | 2565 | 0x00566270 | crt_atexit_register_00566270 |  | start-up | no |
 | 2566 | 0x00566280 | gui_race_root_ctor | GM_Racing::OnBeforeCreate | game | no |
@@ -2625,9 +2625,9 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 2613 | 0x0056aef0 | gui_menu_scalar_deleting_dtor |  | game | no |
 | 2614 | 0x0056af10 | gui_menu_dtor | GM_Menu::{dtor} | game | no |
 | 2615 | 0x0056af70 | gui_screen_design_table_load |  | game | no |
-| 2616 | 0x0056afb0 | gui_widget_create_from_design | G_Factory<12GM_Component>::Make | game | no |
-| 2617 | 0x0056c060 | stub_ret0_args8_0056c060 |  | empty | no |
-| 2618 | 0x0056c070 | stub_ret0_args20_0056c070 |  | empty | no |
+| 2616 | 0x0056afb0 | gui_widget_create_from_design |  | game | no |
+| 2617 | 0x0056c060 | stub_ret0_args8_0056c060 |  | empty | yes |
+| 2618 | 0x0056c070 | stub_ret0_args20_0056c070 |  | empty | yes |
 | 2619 | 0x0056c080 | gui_widget_scalar_deleting_dtor |  | game | no |
 | 2620 | 0x0056c0a0 | gui_widget_frame_ctor |  | game | no |
 | 2621 | 0x0056c0f0 | gui_widget_rect_tex_file_scalar_deleting_dtor |  | game | no |
@@ -2790,7 +2790,7 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 2778 | 0x005746a0 | gui_widget_net_player_dtor |  | game | no |
 | 2779 | 0x005746b0 | gui_widget_net_player_draw | GM_NetPlayer::Draw | game | no |
 | 2780 | 0x005749f0 | gui_widget_net_player_is_point_inside |  | game | no |
-| 2781 | 0x00574a40 | stub_noop_args0_00574a40 |  | empty | no |
+| 2781 | 0x00574a40 | stub_noop_args0_00574a40 |  | empty | yes |
 | 2782 | 0x00574a50 | gui_widget_key_activate | GM_Button::Key | game | no |
 | 2783 | 0x00574a70 | gui_widget_click_activate |  | game | no |
 | 2784 | 0x00574a90 | gui_widget_net_player_set_row |  | game | no |
@@ -2812,18 +2812,18 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 2800 | 0x00575540 | gui_widget_edit_ip_key |  | game | no |
 | 2801 | 0x005756f0 | gui_widget_text_block_ctor | GM_StaticTextBig::{ctor} | game | no |
 | 2802 | 0x00575780 | gui_widget_text_block_draw | GM_StaticTextBig::Draw | game | no |
-| 2803 | 0x005757f0 | stub_ret0_args20_005757f0 |  | empty | no |
+| 2803 | 0x005757f0 | stub_ret0_args20_005757f0 |  | empty | yes |
 | 2804 | 0x00575800 | gui_widget_text_block_clear | GM_StaticTextBig::Clear | game | no |
 | 2805 | 0x00575810 | gui_widget_text_block_add_text | GM_StaticTextBig::AddText | game | no |
 | 2806 | 0x005758d0 | gui_widget_car_carousel_ctor | GM_ListCars::{ctor} | game | no |
 | 2807 | 0x00575920 | gui_widget_dtor | GM_Component::{dtor} | game | no |
 | 2808 | 0x00575930 | gui_widget_car_carousel_draw | GM_ListCars::Draw | game | no |
-| 2809 | 0x00575a60 | stub_ret0_args8_00575a60 |  | empty | no |
+| 2809 | 0x00575a60 | stub_ret0_args8_00575a60 |  | empty | yes |
 | 2810 | 0x00575a70 | gui_widget_car_carousel_mouse |  | game | no |
 | 2811 | 0x00575b50 | gui_widget_car_carousel_tick | GM_ListCars::Tick | game | no |
 | 2812 | 0x00575be0 | gui_widget_car_carousel_set_list | GM_ListCars::SetPointer | game | no |
 | 2813 | 0x00575bf0 | gui_widget_car_carousel_set_index | GM_ListCars::SetDword | game | no |
-| 2814 | 0x00575c00 | stub_noop_args8_00575c00 |  | empty | no |
+| 2814 | 0x00575c00 | stub_noop_args8_00575c00 |  | empty | yes |
 | 2815 | 0x00575c10 | stl_construct_dword |  | library | no |
 | 2816 | 0x00575c20 | crt_static_init_guard_00575c20 |  | start-up | no |
 | 2817 | 0x00575c40 | crt_atexit_register_00575c40 |  | start-up | no |
@@ -2921,12 +2921,12 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 2909 | 0x0057d720 | crt_zero_init_textdb |  | library | no |
 | 2910 | 0x0057d730 | crt_atexit_register_textdb |  | start-up | no |
 | 2911 | 0x0057d740 | crt_atexit_free_textdb |  | library | no |
-| 2912 | 0x0057d750 | textdb_ctor | G_TextDatabase::{ctor} | game | no |
-| 2913 | 0x0057d760 | textdb_dtor | G_TextDatabase::{dtor} | game | no |
-| 2914 | 0x0057d770 | textdb_load | G_TextDatabase::LoadDatabase | game | no |
-| 2915 | 0x0057d820 | textdb_unload | G_TextDatabase::Unload | game | no |
-| 2916 | 0x0057d850 | textdb_get_string_by_id | G_TextDatabase::GetText | game | no |
-| 2917 | 0x0057d8b0 | textdb_get_string_by_id_or_null | G_TextDatabase::GetTextOrNULL | game | no |
+| 2912 | 0x0057d750 | textdb_ctor | G_TextDatabase::{ctor} | game | yes |
+| 2913 | 0x0057d760 | textdb_dtor | G_TextDatabase::{dtor} | game | yes |
+| 2914 | 0x0057d770 | textdb_load | G_TextDatabase::LoadDatabase | game | yes |
+| 2915 | 0x0057d820 | textdb_unload | G_TextDatabase::Unload | game | yes |
+| 2916 | 0x0057d850 | textdb_get_string_by_id | G_TextDatabase::GetText | game | yes |
+| 2917 | 0x0057d8b0 | textdb_get_string_by_id_or_null | G_TextDatabase::GetTextOrNULL | game | yes |
 | 2918 | 0x0057d910 | crt_static_init_guard_0057d910 |  | start-up | no |
 | 2919 | 0x0057d930 | crt_atexit_register_0057d930 |  | start-up | no |
 | 2920 | 0x0057d940 | crt_static_init_guard_0057d940 |  | start-up | no |
@@ -3006,8 +3006,8 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 2994 | 0x00592030 | line_batch_reset |  | game | no |
 | 2995 | 0x00592050 | crt_static_init_def_tables |  | library | no |
 | 2996 | 0x00592070 | crt_atexit_register_def_tables |  | start-up | no |
-| 2997 | 0x00592080 | data_load_def_tables | LoadMaterialsFromBin | game | no |
-| 2998 | 0x00592240 | data_unload_def_tables | UnloadMaterials | game | no |
+| 2997 | 0x00592080 | data_load_def_tables | LoadMaterialsFromBin | game | yes |
+| 2998 | 0x00592240 | data_unload_def_tables | UnloadMaterials | game | yes |
 | 2999 | 0x005922c0 | crt_static_init_shot_skeleton |  | library | no |
 | 3000 | 0x005922e0 | crt_atexit_register_shot_skeleton |  | start-up | no |
 | 3001 | 0x005922f0 | shot_skeleton_init | C_ShotSkeleton::Init | game | yes |
@@ -3097,9 +3097,9 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 3085 | 0x00594740 | crt_static_init_guard_00594740 |  | start-up | no |
 | 3086 | 0x00594760 | crt_atexit_register_00594760 |  | start-up | no |
 | 3087 | 0x00594770 | race_open_menu_scene | OpenMenuScene | game | no |
-| 3088 | 0x005947e0 | race_winners_replay_begin |  | game | no |
-| 3089 | 0x005948f0 | race_winners_replay_end |  | game | no |
-| 3090 | 0x005949c0 | race_game_loop | GameLoopSingle1 | game | no |
+| 3088 | 0x005947e0 | race_winners_replay_begin |  | game | yes |
+| 3089 | 0x005948f0 | race_winners_replay_end |  | game | yes |
+| 3090 | 0x005949c0 | race_game_loop | GameLoopSingle1 | game | yes |
 | 3091 | 0x00594e90 | race_game_loop_net |  | game | no |
 | 3092 | 0x00595390 | race_net_load_sync |  | game | no |
 | 3093 | 0x00595a30 | race_run | RunRacing | game | no |
@@ -3108,8 +3108,8 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 3096 | 0x00595fb0 | net_host_session_start |  | game | no |
 | 3097 | 0x00596280 | net_open_session_browser |  | game | no |
 | 3098 | 0x00596370 | net_multiplayer_run |  | game | no |
-| 3099 | 0x00596ad0 | race_mission6_init | RacingMisse06 | game | no |
-| 3100 | 0x00596bd0 | race_mission6_execute_loop | RacingMisse06ExecuteLoop | game | no |
+| 3099 | 0x00596ad0 | race_mission6_init | RacingMisse06 | game | yes |
+| 3100 | 0x00596bd0 | race_mission6_execute_loop | RacingMisse06ExecuteLoop | game | yes |
 | 3101 | 0x00596c20 | event_msg_ctor |  | game | no |
 | 3102 | 0x00596c50 | crt_static_init_guard_00596c50 |  | start-up | no |
 | 3103 | 0x00596c70 | crt_atexit_register_00596c70 |  | start-up | no |
@@ -3216,11 +3216,11 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 3204 | 0x005a14b0 | net_session_is_host |  | game | no |
 | 3205 | 0x005a14c0 | net_session_get_relevant_peer_list |  | game | no |
 | 3206 | 0x005a14d0 | racing_reset_phase_timer |  | game | no |
-| 3207 | 0x005a14f0 | matrix4_element_addr |  | game | no |
+| 3207 | 0x005a14f0 | matrix4_element_addr |  | game | yes |
 | 3208 | 0x005a1510 | net_session_send_racing_setup_to_peer |  | game | no |
-| 3209 | 0x005a17b0 | vec_index_addr_stride_0x4 |  | game | no |
+| 3209 | 0x005a17b0 | vec_index_addr_stride_0x4 |  | game | yes |
 | 3210 | 0x005a17c0 | std_vector_begin |  | library | no |
-| 3211 | 0x005a17d0 | folded_get_dword_0x18 |  | game | no |
+| 3211 | 0x005a17d0 | folded_get_dword_0x18 |  | game | yes |
 | 3212 | 0x005a17e0 | actor_state_event_payload_ctor |  | game | yes |
 | 3213 | 0x005a1830 | event_msg_actor_state_ctor |  | game | no |
 | 3214 | 0x005a1860 | event_msg_physics_state_ctor |  | game | no |
@@ -3241,131 +3241,131 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 3229 | 0x005a1ad0 | event_msg_door_state_ctor |  | game | no |
 | 3230 | 0x005a1b00 | crt_static_init_guard_005a1b00 |  | start-up | no |
 | 3231 | 0x005a1b20 | crt_atexit_register_005a1b20 |  | start-up | no |
-| 3232 | 0x005a1b30 | vec3_scatter_direction |  | game | no |
-| 3233 | 0x005a1d60 | particle_dtor | C_Particle::{dtor} | game | no |
-| 3234 | 0x005a1d70 | particle_release |  | game | no |
-| 3235 | 0x005a1da0 | particle_create | C_Particle::Create | game | no |
-| 3236 | 0x005a22d0 | particle_begin_phase | C_Particle::UpdateDataByPhase | game | no |
-| 3237 | 0x005a2830 | particle_tick | C_Particle::Tick | game | no |
+| 3232 | 0x005a1b30 | vec3_scatter_direction |  | game | yes |
+| 3233 | 0x005a1d60 | particle_dtor | C_Particle::{dtor} | game | yes |
+| 3234 | 0x005a1d70 | particle_release |  | game | yes |
+| 3235 | 0x005a1da0 | particle_create | C_Particle::Create | game | yes |
+| 3236 | 0x005a22d0 | particle_begin_phase | C_Particle::UpdateDataByPhase | game | yes |
+| 3237 | 0x005a2830 | particle_tick | C_Particle::Tick | game | yes |
 | 3238 | 0x005a3150 | crt_static_init_guard_005a3150 |  | start-up | no |
 | 3239 | 0x005a3170 | crt_atexit_register_005a3170 |  | start-up | no |
-| 3240 | 0x005a3180 | particle_effect_dtor | C_ParticleEmitter::{dtor} | game | no |
-| 3241 | 0x005a3220 | particle_effect_destroy | C_ParticleEmitter::Destroy | game | no |
-| 3242 | 0x005a3290 | particle_effect_init | C_ParticleEmitter::Init | game | no |
-| 3243 | 0x005a3320 | particle_effect_spawn_particle | C_ParticleEmitter::CreateParticle | game | no |
-| 3244 | 0x005a3570 | particle_effect_tick | C_ParticleEmitter::Tick | game | no |
+| 3240 | 0x005a3180 | particle_effect_dtor | C_ParticleEmitter::{dtor} | game | yes |
+| 3241 | 0x005a3220 | particle_effect_destroy | C_ParticleEmitter::Destroy | game | yes |
+| 3242 | 0x005a3290 | particle_effect_init | C_ParticleEmitter::Init | game | yes |
+| 3243 | 0x005a3320 | particle_effect_spawn_particle | C_ParticleEmitter::CreateParticle | game | yes |
+| 3244 | 0x005a3570 | particle_effect_tick | C_ParticleEmitter::Tick | game | yes |
 | 3245 | 0x005a38d0 | stl_copy_dwords_fastcall |  | library | no |
 | 3246 | 0x005a38f0 | crt_static_init_guard_005a38f0 |  | start-up | no |
 | 3247 | 0x005a3910 | crt_atexit_register_005a3910 |  | start-up | no |
-| 3248 | 0x005a3920 | particle_pool_static_init |  | start-up | no |
-| 3249 | 0x005a3930 | particle_pool_static_ctor |  | start-up | no |
-| 3250 | 0x005a3950 | particle_pool_register_atexit_dtor |  | start-up | no |
-| 3251 | 0x005a3960 | particle_pool_static_dtor |  | start-up | no |
-| 3252 | 0x005a3980 | particle_type_pool_static_init |  | start-up | no |
-| 3253 | 0x005a3990 | particle_type_pool_static_ctor |  | start-up | no |
-| 3254 | 0x005a39b0 | particle_type_pool_register_atexit_dtor |  | start-up | no |
-| 3255 | 0x005a39c0 | particle_type_pool_static_dtor |  | start-up | no |
-| 3256 | 0x005a39e0 | particle_phase_pool_static_init |  | start-up | no |
-| 3257 | 0x005a39f0 | particle_phase_pool_static_ctor |  | start-up | no |
-| 3258 | 0x005a3a10 | particle_phase_pool_register_atexit_dtor |  | start-up | no |
-| 3259 | 0x005a3a20 | particle_phase_pool_static_dtor |  | start-up | no |
-| 3260 | 0x005a3a40 | particle_effect_pool_static_init |  | start-up | no |
-| 3261 | 0x005a3a50 | particle_effect_pool_static_ctor |  | start-up | no |
-| 3262 | 0x005a3a70 | particle_effect_pool_register_atexit_dtor |  | start-up | no |
-| 3263 | 0x005a3a80 | particle_effect_pool_static_dtor |  | start-up | no |
-| 3264 | 0x005a3aa0 | particle_manager_ctor | C_ParticleManager::{ctor} | game | no |
-| 3265 | 0x005a3b20 | particle_manager_dtor | C_ParticleManager::{dtor} | game | no |
-| 3266 | 0x005a3ba0 | particle_manager_mission_start | C_ParticleManager::Mission_Start | game | no |
-| 3267 | 0x005a3bf0 | particle_manager_mission_done | C_ParticleManager::Mission_Done | game | no |
-| 3268 | 0x005a3da0 | particle_manager_load_data | C_ParticleManager::LoadData | game | no |
-| 3269 | 0x005a40b0 | particle_manager_create_particle | C_ParticleManager::CreateParticle | game | no |
-| 3270 | 0x005a4100 | particle_manager_create_particle_from_type | C_ParticleManager::CreateParticle | game | no |
-| 3271 | 0x005a4af0 | particle_manager_tick | C_ParticleManager::ClientTick | game | no |
-| 3272 | 0x005a4bb0 | particle_manager_find_by_guid | C_ParticleManager::FindGuid | game | no |
-| 3273 | 0x005a4c60 | particle_manager_destroy_particle | C_ParticleManager::DestroyParticle | game | no |
-| 3274 | 0x005a4cd0 | particle_manager_is_particle_alive | C_ParticleManager::IsParticleAlive | game | no |
-| 3275 | 0x005a4cf0 | particle_manager_set_particle_emitting | C_ParticleManager::PauseParticle | game | no |
-| 3276 | 0x005a4d10 | particle_manager_clear_emitters | C_ParticleManager::ClearEmitters | game | no |
-| 3277 | 0x005a4d70 | particle_manager_clear_data | C_ParticleManager::ClearData | game | no |
-| 3278 | 0x005a4dc0 | particle_manager_create_static_particle | C_ParticleManager::CreateSParticle | game | no |
-| 3279 | 0x005a5750 | particle_manager_load_static_particles | C_ParticleManager::LoadStaticParticles | game | no |
-| 3280 | 0x005a5b90 | string_get_mutable_data_at |  | game | no |
-| 3281 | 0x005a5c10 | chunk_open_stack_insert_at |  | game | no |
-| 3282 | 0x005a5db0 | chunk_open_stack_insert_n |  | game | no |
+| 3248 | 0x005a3920 | particle_pool_static_init |  | start-up | yes |
+| 3249 | 0x005a3930 | particle_pool_static_ctor |  | start-up | yes |
+| 3250 | 0x005a3950 | particle_pool_register_atexit_dtor |  | start-up | yes |
+| 3251 | 0x005a3960 | particle_pool_static_dtor |  | start-up | yes |
+| 3252 | 0x005a3980 | particle_type_pool_static_init |  | start-up | yes |
+| 3253 | 0x005a3990 | particle_type_pool_static_ctor |  | start-up | yes |
+| 3254 | 0x005a39b0 | particle_type_pool_register_atexit_dtor |  | start-up | yes |
+| 3255 | 0x005a39c0 | particle_type_pool_static_dtor |  | start-up | yes |
+| 3256 | 0x005a39e0 | particle_phase_pool_static_init |  | start-up | yes |
+| 3257 | 0x005a39f0 | particle_phase_pool_static_ctor |  | start-up | yes |
+| 3258 | 0x005a3a10 | particle_phase_pool_register_atexit_dtor |  | start-up | yes |
+| 3259 | 0x005a3a20 | particle_phase_pool_static_dtor |  | start-up | yes |
+| 3260 | 0x005a3a40 | particle_effect_pool_static_init |  | start-up | yes |
+| 3261 | 0x005a3a50 | particle_effect_pool_static_ctor |  | start-up | yes |
+| 3262 | 0x005a3a70 | particle_effect_pool_register_atexit_dtor |  | start-up | yes |
+| 3263 | 0x005a3a80 | particle_effect_pool_static_dtor |  | start-up | yes |
+| 3264 | 0x005a3aa0 | particle_manager_ctor | C_ParticleManager::{ctor} | game | yes |
+| 3265 | 0x005a3b20 | particle_manager_dtor | C_ParticleManager::{dtor} | game | yes |
+| 3266 | 0x005a3ba0 | particle_manager_mission_start | C_ParticleManager::Mission_Start | game | yes |
+| 3267 | 0x005a3bf0 | particle_manager_mission_done | C_ParticleManager::Mission_Done | game | yes |
+| 3268 | 0x005a3da0 | particle_manager_load_data | C_ParticleManager::LoadData | game | yes |
+| 3269 | 0x005a40b0 | particle_manager_create_particle | C_ParticleManager::CreateParticle | game | yes |
+| 3270 | 0x005a4100 | particle_manager_create_particle_from_type | C_ParticleManager::CreateParticle | game | yes |
+| 3271 | 0x005a4af0 | particle_manager_tick | C_ParticleManager::ClientTick | game | yes |
+| 3272 | 0x005a4bb0 | particle_manager_find_by_guid | C_ParticleManager::FindGuid | game | yes |
+| 3273 | 0x005a4c60 | particle_manager_destroy_particle | C_ParticleManager::DestroyParticle | game | yes |
+| 3274 | 0x005a4cd0 | particle_manager_is_particle_alive | C_ParticleManager::IsParticleAlive | game | yes |
+| 3275 | 0x005a4cf0 | particle_manager_set_particle_emitting | C_ParticleManager::PauseParticle | game | yes |
+| 3276 | 0x005a4d10 | particle_manager_clear_emitters | C_ParticleManager::ClearEmitters | game | yes |
+| 3277 | 0x005a4d70 | particle_manager_clear_data | C_ParticleManager::ClearData | game | yes |
+| 3278 | 0x005a4dc0 | particle_manager_create_static_particle | C_ParticleManager::CreateSParticle | game | yes |
+| 3279 | 0x005a5750 | particle_manager_load_static_particles | C_ParticleManager::LoadStaticParticles | game | yes |
+| 3280 | 0x005a5b90 | string_get_mutable_data_at |  | game | yes |
+| 3281 | 0x005a5c10 | chunk_open_stack_insert_at |  | game | yes |
+| 3282 | 0x005a5db0 | chunk_open_stack_insert_n |  | game | yes |
 | 3283 | 0x005a5fb0 | crt_static_init_guard_005a5fb0 |  | start-up | no |
 | 3284 | 0x005a5fd0 | crt_atexit_register_005a5fd0 |  | start-up | no |
-| 3285 | 0x005a5fe0 | chunk_enter_next | C_chunk::RAscend | game | no |
-| 3286 | 0x005a61b0 | chunk_leave | C_chunk::Descend | game | no |
-| 3287 | 0x005a6250 | chunk_bytes_remaining | C_chunk::Size | game | no |
-| 3288 | 0x005a6280 | chunk_read_string_and_leave |  | game | no |
-| 3289 | 0x005a63d0 | particle_data_type_ctor | C_PData_Type::{ctor} | game | no |
-| 3290 | 0x005a6490 | particle_data_type_load_data | C_PData_Type::LoadData | game | no |
-| 3291 | 0x005a69f0 | particle_data_ctor |  | game | no |
-| 3292 | 0x005a6a10 | particle_data_scalar_deleting_dtor | C_PData::{dtor} | game | no |
-| 3293 | 0x005a6a30 | particle_data_dtor | C_PData::{dtor} | game | no |
-| 3294 | 0x005a6a50 | particle_data_type_scalar_deleting_dtor |  | game | no |
-| 3295 | 0x005a6a70 | particle_data_type_dtor | C_PData_Type::{dtor} | game | no |
-| 3296 | 0x005a6b50 | particle_data_emitter_scalar_deleting_dtor |  | game | no |
-| 3297 | 0x005a6b70 | particle_data_emitter_dtor | C_PData_Emitter::{dtor} | game | no |
-| 3298 | 0x005a6c50 | particle_type_dtor |  | game | no |
-| 3299 | 0x005a6d80 | particle_type_reset |  | game | no |
-| 3300 | 0x005a6f60 | particle_type_init |  | game | no |
+| 3285 | 0x005a5fe0 | chunk_enter_next | C_chunk::RAscend | game | yes |
+| 3286 | 0x005a61b0 | chunk_leave | C_chunk::Descend | game | yes |
+| 3287 | 0x005a6250 | chunk_bytes_remaining | C_chunk::Size | game | yes |
+| 3288 | 0x005a6280 | chunk_read_string_and_leave |  | game | yes |
+| 3289 | 0x005a63d0 | particle_data_type_ctor | C_PData_Type::{ctor} | game | yes |
+| 3290 | 0x005a6490 | particle_data_type_load_data | C_PData_Type::LoadData | game | yes |
+| 3291 | 0x005a69f0 | particle_data_ctor |  | game | yes |
+| 3292 | 0x005a6a10 | particle_data_scalar_deleting_dtor | C_PData::{dtor} | game | yes |
+| 3293 | 0x005a6a30 | particle_data_dtor | C_PData::{dtor} | game | yes |
+| 3294 | 0x005a6a50 | particle_data_type_scalar_deleting_dtor |  | game | yes |
+| 3295 | 0x005a6a70 | particle_data_type_dtor | C_PData_Type::{dtor} | game | yes |
+| 3296 | 0x005a6b50 | particle_data_emitter_scalar_deleting_dtor |  | game | yes |
+| 3297 | 0x005a6b70 | particle_data_emitter_dtor | C_PData_Emitter::{dtor} | game | yes |
+| 3298 | 0x005a6c50 | particle_type_dtor |  | game | yes |
+| 3299 | 0x005a6d80 | particle_type_reset |  | game | yes |
+| 3300 | 0x005a6f60 | particle_type_init |  | game | yes |
 | 3301 | 0x005a7070 | crt_static_init_guard_005a7070 |  | start-up | no |
 | 3302 | 0x005a7090 | crt_atexit_register_005a7090 |  | start-up | no |
-| 3303 | 0x005a70a0 | thunk_vec3_zero_static_init |  | start-up | no |
-| 3304 | 0x005a70b0 | vec3_zero_static_init |  | start-up | no |
-| 3305 | 0x005a70d0 | thunk_dir8_unit_xz_static_init |  | start-up | no |
-| 3306 | 0x005a70e0 | dir8_unit_xz_static_init |  | start-up | no |
-| 3307 | 0x005a71e0 | thunk_dir8_square_xz_static_init |  | start-up | no |
-| 3308 | 0x005a71f0 | dir8_square_xz_static_init |  | start-up | no |
-| 3309 | 0x005a72f0 | thunk_dir16_square_xz_static_init |  | start-up | no |
-| 3310 | 0x005a7300 | dir16_square_xz_static_init |  | start-up | no |
+| 3303 | 0x005a70a0 | thunk_vec3_zero_static_init |  | start-up | yes |
+| 3304 | 0x005a70b0 | vec3_zero_static_init |  | start-up | yes |
+| 3305 | 0x005a70d0 | thunk_dir8_unit_xz_static_init |  | start-up | yes |
+| 3306 | 0x005a70e0 | dir8_unit_xz_static_init |  | start-up | yes |
+| 3307 | 0x005a71e0 | thunk_dir8_square_xz_static_init |  | start-up | yes |
+| 3308 | 0x005a71f0 | dir8_square_xz_static_init |  | start-up | yes |
+| 3309 | 0x005a72f0 | thunk_dir16_square_xz_static_init |  | start-up | yes |
+| 3310 | 0x005a7300 | dir16_square_xz_static_init |  | start-up | yes |
 | 3311 | 0x005a74f0 | crt_static_init_guard_005a74f0 |  | start-up | no |
 | 3312 | 0x005a7510 | crt_atexit_register_005a7510 |  | start-up | no |
 | 3313 | 0x005a7520 | crt_static_init_guard_005a7520 |  | start-up | no |
 | 3314 | 0x005a7540 | crt_atexit_register_005a7540 |  | start-up | no |
-| 3315 | 0x005a7550 | cache_base_block_static_init |  | start-up | no |
-| 3316 | 0x005a7560 | cache_base_block_static_ctor |  | start-up | no |
-| 3317 | 0x005a7570 | cache_base_block_register_atexit_dtor |  | start-up | no |
-| 3318 | 0x005a7580 | cache_base_block_static_dtor |  | start-up | no |
-| 3319 | 0x005a7590 | cache_base_block_ctor | C_cache_base_block::{ctor} | game | no |
-| 3320 | 0x005a75c0 | cache_base_block_dtor | C_cache_base_block::{dtor} | game | no |
-| 3321 | 0x005a7710 | cache_base_block_close | C_cache_base_block::Close | game | no |
-| 3322 | 0x005a7800 | cache_base_block_prepare_scene | C_cache_base_block::PrepareScene | game | no |
-| 3323 | 0x005a7830 | cache_base_block_prepare_scene_cb | C_cache_base_block::S_hlp$2095_m_cache_cpp::cbDupl | game | no |
-| 3324 | 0x005a7910 | cache_base_block_open | C_cache_base_block::Open | game | no |
-| 3325 | 0x005a8180 | cache_base_block_free_block |  | game | no |
-| 3326 | 0x005a81b0 | cache_base_block_open_model | C_cache_base_block::OpenModel | game | no |
-| 3327 | 0x005a85a0 | vector_dispose_at_0x08 |  | game | no |
-| 3328 | 0x005a85c0 | cache_base_block_tick | C_cache_base_block::Tick | game | no |
-| 3329 | 0x005a8a20 | cache_base_block_activate_block | C_cache_base_block::ActivateBlock | game | no |
-| 3330 | 0x005a8e80 | cache_base_block_deactivate_block | C_cache_base_block::DeactivateBlock | game | no |
-| 3331 | 0x005a8f90 | cache_base_block_walk_block_objects |  | game | no |
-| 3332 | 0x005a90e0 | cache_base_block_find_model | C_cache_base_block::FindModel | game | no |
-| 3333 | 0x005a9120 | cache_base_block_destroy_frame | C_cache_base_block::DestroyFrame | game | no |
-| 3334 | 0x005a91f0 | cache_base_block_reset_all_blocks | C_cache_base_block::VisibleAllFrames | game | no |
-| 3335 | 0x005a93c0 | cache_base_block_is_block_in_range | C_cache_base_block::IsBlockInRange | game | no |
-| 3336 | 0x005a9720 | cache_base_block_blocks_destroy |  | game | no |
+| 3315 | 0x005a7550 | cache_base_block_static_init |  | start-up | yes |
+| 3316 | 0x005a7560 | cache_base_block_static_ctor |  | start-up | yes |
+| 3317 | 0x005a7570 | cache_base_block_register_atexit_dtor |  | start-up | yes |
+| 3318 | 0x005a7580 | cache_base_block_static_dtor |  | start-up | yes |
+| 3319 | 0x005a7590 | cache_base_block_ctor | C_cache_base_block::{ctor} | game | yes |
+| 3320 | 0x005a75c0 | cache_base_block_dtor | C_cache_base_block::{dtor} | game | yes |
+| 3321 | 0x005a7710 | cache_base_block_close | C_cache_base_block::Close | game | yes |
+| 3322 | 0x005a7800 | cache_base_block_prepare_scene | C_cache_base_block::PrepareScene | game | yes |
+| 3323 | 0x005a7830 | cache_base_block_prepare_scene_cb | C_cache_base_block::S_hlp$2095_m_cache_cpp::cbDupl | game | yes |
+| 3324 | 0x005a7910 | cache_base_block_open | C_cache_base_block::Open | game | yes |
+| 3325 | 0x005a8180 | cache_base_block_free_block |  | game | yes |
+| 3326 | 0x005a81b0 | cache_base_block_open_model | C_cache_base_block::OpenModel | game | yes |
+| 3327 | 0x005a85a0 | vector_dispose_at_0x08 |  | game | yes |
+| 3328 | 0x005a85c0 | cache_base_block_tick | C_cache_base_block::Tick | game | yes |
+| 3329 | 0x005a8a20 | cache_base_block_activate_block | C_cache_base_block::ActivateBlock | game | yes |
+| 3330 | 0x005a8e80 | cache_base_block_deactivate_block | C_cache_base_block::DeactivateBlock | game | yes |
+| 3331 | 0x005a8f90 | cache_base_block_walk_block_objects |  | game | yes |
+| 3332 | 0x005a90e0 | cache_base_block_find_model | C_cache_base_block::FindModel | game | yes |
+| 3333 | 0x005a9120 | cache_base_block_destroy_frame | C_cache_base_block::DestroyFrame | game | yes |
+| 3334 | 0x005a91f0 | cache_base_block_reset_all_blocks | C_cache_base_block::VisibleAllFrames | game | yes |
+| 3335 | 0x005a93c0 | cache_base_block_is_block_in_range | C_cache_base_block::IsBlockInRange | game | yes |
+| 3336 | 0x005a9720 | cache_base_block_blocks_destroy |  | game | yes |
 | 3337 | 0x005a9760 | std_vector14_destroy |  | library | no |
-| 3338 | 0x005a97a0 | cache_base_block_model_pool_erase_at |  | game | no |
-| 3339 | 0x005a97e0 | cache_base_block_blocks_insert_at |  | game | no |
-| 3340 | 0x005a99e0 | cache_base_block_blocks_destroy_range |  | game | no |
-| 3341 | 0x005a9a10 | cache_base_block_model_sets_insert_at |  | game | no |
-| 3342 | 0x005a9be0 | cache_base_block_model_sets_destroy_range |  | game | no |
+| 3338 | 0x005a97a0 | cache_base_block_model_pool_erase_at |  | game | yes |
+| 3339 | 0x005a97e0 | cache_base_block_blocks_insert_at |  | game | yes |
+| 3340 | 0x005a99e0 | cache_base_block_blocks_destroy_range |  | game | yes |
+| 3341 | 0x005a9a10 | cache_base_block_model_sets_insert_at |  | game | yes |
+| 3342 | 0x005a9be0 | cache_base_block_model_sets_destroy_range |  | game | yes |
 | 3343 | 0x005a9c10 | std_vector44_uninit_copy |  | library | no |
-| 3344 | 0x005a9c50 | cache_base_block_blocks_uninit_copy |  | game | no |
-| 3345 | 0x005a9c90 | cache_base_block_blocks_uninit_fill_n |  | game | no |
-| 3346 | 0x005a9cc0 | cache_base_block_model_sets_uninit_copy |  | game | no |
-| 3347 | 0x005a9d00 | cache_base_block_model_sets_uninit_fill_n |  | game | no |
-| 3348 | 0x005a9d30 | cache_base_block_blocks_copy_assign_forward |  | game | no |
-| 3349 | 0x005a9ee0 | cache_base_block_blocks_fill_range |  | game | no |
-| 3350 | 0x005aa0a0 | cache_base_block_blocks_copy_backward |  | game | no |
-| 3351 | 0x005aa250 | cache_base_block_model_sets_fill_range |  | game | no |
-| 3352 | 0x005aa400 | cache_base_block_model_sets_copy_backward |  | game | no |
+| 3344 | 0x005a9c50 | cache_base_block_blocks_uninit_copy |  | game | yes |
+| 3345 | 0x005a9c90 | cache_base_block_blocks_uninit_fill_n |  | game | yes |
+| 3346 | 0x005a9cc0 | cache_base_block_model_sets_uninit_copy |  | game | yes |
+| 3347 | 0x005a9d00 | cache_base_block_model_sets_uninit_fill_n |  | game | yes |
+| 3348 | 0x005a9d30 | cache_base_block_blocks_copy_assign_forward |  | game | yes |
+| 3349 | 0x005a9ee0 | cache_base_block_blocks_fill_range |  | game | yes |
+| 3350 | 0x005aa0a0 | cache_base_block_blocks_copy_backward |  | game | yes |
+| 3351 | 0x005aa250 | cache_base_block_model_sets_fill_range |  | game | yes |
+| 3352 | 0x005aa400 | cache_base_block_model_sets_copy_backward |  | game | yes |
 | 3353 | 0x005aa5d0 | std_vector44_copy_one |  | library | no |
-| 3354 | 0x005aa5f0 | cache_base_block_block_construct_copy |  | game | no |
-| 3355 | 0x005aa740 | cache_base_block_model_set_construct_copy |  | game | no |
-| 3356 | 0x005aa7f0 | cache_base_block_instances_copy_assign |  | game | no |
+| 3354 | 0x005aa5f0 | cache_base_block_block_construct_copy |  | game | yes |
+| 3355 | 0x005aa740 | cache_base_block_model_set_construct_copy |  | game | yes |
+| 3356 | 0x005aa7f0 | cache_base_block_instances_copy_assign |  | game | yes |
 | 3357 | 0x005aaa50 | crt_static_init_guard_005aaa50 |  | start-up | no |
 | 3358 | 0x005aaa70 | crt_atexit_register_005aaa70 |  | start-up | no |
 | 3359 | 0x005aaa80 | anim_track_table_static_init |  | start-up | yes |
@@ -3405,7 +3405,7 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 3393 | 0x005ad970 | anim_track_construct_copy |  | game | yes |
 | 3394 | 0x005adaf0 | anim_track_assign |  | game | yes |
 | 3395 | 0x005add00 | std_vectorc_copy_assign |  | library | no |
-| 3396 | 0x005adf60 | vec_capacity_stride_0xc |  | game | no |
+| 3396 | 0x005adf60 | vec_capacity_stride_0xc |  | game | yes |
 | 3397 | 0x005adf80 | crt_static_init_guard_005adf80 |  | start-up | no |
 | 3398 | 0x005adfa0 | crt_atexit_register_005adfa0 |  | start-up | no |
 | 3399 | 0x005adfb0 | blood_tick | C_blood::Tick | game | no |
@@ -3427,7 +3427,7 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 3415 | 0x005ae660 | force_feedback_effect_periodic_upload_params |  | game | no |
 | 3416 | 0x005ae690 | force_feedback_effect_condition_upload_params |  | game | no |
 | 3417 | 0x005ae6b0 | force_feedback_manager_ctor |  | game | no |
-| 3418 | 0x005ae6f0 | folded_vector_pair_free_at_0x04_0x14 | C_sledovacka::{dtor} | game | no |
+| 3418 | 0x005ae6f0 | folded_vector_pair_free_at_0x04_0x14 | C_sledovacka::{dtor} | game | yes |
 | 3419 | 0x005ae720 | force_feedback_manager_reset_handle_counter |  | game | no |
 | 3420 | 0x005ae730 | force_feedback_manager_game_init |  | game | no |
 | 3421 | 0x005ae7c0 | force_feedback_manager_game_done |  | game | no |
@@ -3494,46 +3494,46 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 3482 | 0x005c7df0 | hud_push_element_flags |  | game | no |
 | 3483 | 0x005c7fb0 | hud_pop_element_flags |  | game | no |
 | 3484 | 0x005c8010 | hud_set_police_wanted_bar |  | game | no |
-| 3485 | 0x005c8020 | matrix4_zero |  | game | no |
-| 3486 | 0x005c8030 | matrix4_invert_in_place |  | game | no |
-| 3487 | 0x005c8060 | quat_add |  | game | no |
-| 3488 | 0x005c80b0 | quat_sub_w_add_xyz |  | game | no |
-| 3489 | 0x005c8100 | quat_multiply_in |  | game | no |
-| 3490 | 0x005c81f0 | quat_scale_to |  | game | no |
-| 3491 | 0x005c8240 | quat_dot |  | game | no |
+| 3485 | 0x005c8020 | matrix4_zero |  | game | yes |
+| 3486 | 0x005c8030 | matrix4_invert_in_place |  | game | yes |
+| 3487 | 0x005c8060 | quat_add |  | game | yes |
+| 3488 | 0x005c80b0 | quat_sub_w_add_xyz |  | game | yes |
+| 3489 | 0x005c8100 | quat_multiply_in |  | game | yes |
+| 3490 | 0x005c81f0 | quat_scale_to |  | game | yes |
+| 3491 | 0x005c8240 | quat_dot |  | game | yes |
 | 3492 | 0x005c8270 | racing_get_racer_array_ptr |  | game | no |
 | 3493 | 0x005c8280 | racing_get_racer_count |  | game | no |
-| 3494 | 0x005c8290 | cache_base_block_is_loaded |  | game | no |
-| 3495 | 0x005c82a0 | i3d_frame_get_type_ptr |  | game | no |
-| 3496 | 0x005c82b0 | i3d_frame_set_position_xyz_ptrs |  | game | no |
-| 3497 | 0x005c8300 | i3d_frame_set_scale |  | game | no |
-| 3498 | 0x005c8360 | folded_get_ptr_0x90 |  | game | no |
-| 3499 | 0x005c8370 | i3d_frame_get_rotation_ptr |  | game | no |
-| 3500 | 0x005c83a0 | i3d_frame_get_world_rotation_quat |  | game | no |
-| 3501 | 0x005c83f0 | i3d_frame_get_scaled_rot_matrix_ptr |  | game | no |
-| 3502 | 0x005c8510 | i3d_frame_is_on |  | game | no |
-| 3503 | 0x005c8520 | i3d_frame_get_name |  | game | no |
-| 3504 | 0x005c8530 | i3d_frame_get_child_count_ptr |  | game | no |
-| 3505 | 0x005c8540 | i3d_animation_set_set_default_options |  | game | no |
-| 3506 | 0x005c8550 | i3d_face_group_get_material_ptr |  | game | no |
-| 3507 | 0x005c8560 | i3d_mesh_level_get_face_group_count_ptr |  | game | no |
-| 3508 | 0x005c8570 | i3d_mesh_object_get_lod_count_ptr |  | game | no |
-| 3509 | 0x005c8580 | i3d_frame_get_tag_ptr |  | game | no |
-| 3510 | 0x005c8590 | i3d_frame_get_mesh_object_ptr |  | game | no |
-| 3511 | 0x005c85a0 | i3d_camera_get_fov_ptr |  | game | no |
-| 3512 | 0x005c85b0 | i3d_frame_get_lmap_entry_ptr |  | game | no |
-| 3513 | 0x005c85d0 | i3d_frame_get_model_name |  | game | no |
-| 3514 | 0x005c85e0 | i3d_scene_get_active_camera_ptr |  | game | no |
-| 3515 | 0x005c85f0 | i3d_scene_get_primary_sector_ptr |  | game | no |
-| 3516 | 0x005c8600 | i3d_scene_set_frame_sector_pos | I3D_scene::SetFrameSectorPos | game | no |
-| 3517 | 0x005c8630 | i3d_sound_get_volume_ptr |  | game | no |
-| 3518 | 0x005c8640 | mission_get_actor_list |  | game | no |
-| 3519 | 0x005c8650 | mission_get_particle_manager |  | game | no |
-| 3520 | 0x005c8660 | mission_set_next_mission_number |  | game | no |
-| 3521 | 0x005c8670 | mission_get_mission_number |  | game | no |
-| 3522 | 0x005c8680 | mission_commit_next_mission_number |  | game | no |
-| 3523 | 0x005c8690 | mission_set_frame_skip_count |  | game | no |
-| 3524 | 0x005c86a0 | mission_get_frame_skip_count |  | game | no |
+| 3494 | 0x005c8290 | cache_base_block_is_loaded |  | game | yes |
+| 3495 | 0x005c82a0 | i3d_frame_get_type_ptr |  | game | yes |
+| 3496 | 0x005c82b0 | i3d_frame_set_position_xyz_ptrs |  | game | yes |
+| 3497 | 0x005c8300 | i3d_frame_set_scale |  | game | yes |
+| 3498 | 0x005c8360 | folded_get_ptr_0x90 |  | game | yes |
+| 3499 | 0x005c8370 | i3d_frame_get_rotation_ptr |  | game | yes |
+| 3500 | 0x005c83a0 | i3d_frame_get_world_rotation_quat |  | game | yes |
+| 3501 | 0x005c83f0 | i3d_frame_get_scaled_rot_matrix_ptr |  | game | yes |
+| 3502 | 0x005c8510 | i3d_frame_is_on |  | game | yes |
+| 3503 | 0x005c8520 | i3d_frame_get_name |  | game | yes |
+| 3504 | 0x005c8530 | i3d_frame_get_child_count_ptr |  | game | yes |
+| 3505 | 0x005c8540 | i3d_animation_set_set_default_options |  | game | yes |
+| 3506 | 0x005c8550 | i3d_face_group_get_material_ptr |  | game | yes |
+| 3507 | 0x005c8560 | i3d_mesh_level_get_face_group_count_ptr |  | game | yes |
+| 3508 | 0x005c8570 | i3d_mesh_object_get_lod_count_ptr |  | game | yes |
+| 3509 | 0x005c8580 | i3d_frame_get_tag_ptr |  | game | yes |
+| 3510 | 0x005c8590 | i3d_frame_get_mesh_object_ptr |  | game | yes |
+| 3511 | 0x005c85a0 | i3d_camera_get_fov_ptr |  | game | yes |
+| 3512 | 0x005c85b0 | i3d_lit_object_get_level_ptr |  | game | yes |
+| 3513 | 0x005c85d0 | i3d_frame_get_model_name |  | game | yes |
+| 3514 | 0x005c85e0 | i3d_scene_get_active_camera_ptr |  | game | yes |
+| 3515 | 0x005c85f0 | i3d_scene_get_primary_sector_ptr |  | game | yes |
+| 3516 | 0x005c8600 | i3d_scene_set_frame_sector_pos | I3D_scene::SetFrameSectorPos | game | yes |
+| 3517 | 0x005c8630 | i3d_sound_get_volume_ptr |  | game | yes |
+| 3518 | 0x005c8640 | mission_get_actor_list |  | game | yes |
+| 3519 | 0x005c8650 | mission_get_particle_manager |  | game | yes |
+| 3520 | 0x005c8660 | mission_set_next_mission_number |  | game | yes |
+| 3521 | 0x005c8670 | mission_get_mission_number |  | game | yes |
+| 3522 | 0x005c8680 | mission_commit_next_mission_number |  | game | yes |
+| 3523 | 0x005c8690 | mission_set_frame_skip_count |  | game | yes |
+| 3524 | 0x005c86a0 | mission_get_frame_skip_count |  | game | yes |
 | 3525 | 0x005c86b0 | using_object_record_ctor |  | game | yes |
 | 3526 | 0x005c86e0 | actor_get_class_id |  | game | yes |
 | 3527 | 0x005c86f0 | actor_set_cached_world_pos |  | game | yes |
@@ -3564,32 +3564,32 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 3552 | 0x005c8aa0 | car_set_auto_headlights_suppressed |  | game | no |
 | 3553 | 0x005c8ab0 | car_set_effect_mask |  | game | no |
 | 3554 | 0x005c8ac0 | car_set_damage_inhibit_mask |  | game | no |
-| 3555 | 0x005c8ad0 | cutscene_set_active |  | game | no |
+| 3555 | 0x005c8ad0 | cutscene_set_active |  | game | yes |
 | 3556 | 0x005c8ae0 | camera_get_car |  | game | no |
 | 3557 | 0x005c8af0 | police_manager_is_enabled |  | game | yes |
 | 3558 | 0x005c8b00 | police_manager_set_speed_thresholds |  | game | yes |
-| 3559 | 0x005c8b20 | game_get_using_object |  | game | no |
-| 3560 | 0x005c8b30 | game_request_clear_differences |  | game | no |
-| 3561 | 0x005c8b40 | game_get_pursuit_event_manager |  | game | no |
-| 3562 | 0x005c8b50 | game_get_frame_count |  | game | no |
-| 3563 | 0x005c8b60 | game_set_night_mission |  | game | no |
-| 3564 | 0x005c8b70 | game_set_timer_timeout_event |  | game | no |
-| 3565 | 0x005c8b90 | game_set_player_fire_event |  | game | no |
-| 3566 | 0x005c8bb0 | game_set_player_horn_event |  | game | no |
-| 3567 | 0x005c8bd0 | game_set_player_water_fall_event |  | game | no |
-| 3568 | 0x005c8bf0 | game_set_mission_end_action |  | game | no |
-| 3569 | 0x005c8c00 | game_set_race_state |  | game | no |
-| 3570 | 0x005c8c20 | game_get_race_state |  | game | no |
-| 3571 | 0x005c8c30 | game_set_race_result_register |  | game | no |
-| 3572 | 0x005c8c40 | game_set_actor_lightness_flag |  | game | no |
-| 3573 | 0x005c8c50 | game_set_heavy_init_enabled |  | game | no |
-| 3574 | 0x005c8c60 | game_set_rain_buffer_size |  | game | no |
-| 3575 | 0x005c8c70 | game_set_script_mission_end |  | game | no |
+| 3559 | 0x005c8b20 | game_get_using_object |  | game | yes |
+| 3560 | 0x005c8b30 | game_request_clear_differences |  | game | yes |
+| 3561 | 0x005c8b40 | game_get_pursuit_event_manager |  | game | yes |
+| 3562 | 0x005c8b50 | game_get_frame_count |  | game | yes |
+| 3563 | 0x005c8b60 | game_set_night_mission |  | game | yes |
+| 3564 | 0x005c8b70 | game_set_timer_timeout_event |  | game | yes |
+| 3565 | 0x005c8b90 | game_set_player_fire_event |  | game | yes |
+| 3566 | 0x005c8bb0 | game_set_player_horn_event |  | game | yes |
+| 3567 | 0x005c8bd0 | game_set_player_water_fall_event |  | game | yes |
+| 3568 | 0x005c8bf0 | game_set_mission_end_action |  | game | yes |
+| 3569 | 0x005c8c00 | game_set_race_state |  | game | yes |
+| 3570 | 0x005c8c20 | game_get_race_state |  | game | yes |
+| 3571 | 0x005c8c30 | game_set_race_result_register |  | game | yes |
+| 3572 | 0x005c8c40 | game_set_actor_lightness_flag |  | game | yes |
+| 3573 | 0x005c8c50 | game_set_heavy_init_enabled |  | game | yes |
+| 3574 | 0x005c8c60 | game_set_rain_buffer_size |  | game | yes |
+| 3575 | 0x005c8c70 | game_set_script_mission_end |  | game | yes |
 | 3576 | 0x005c8c80 | car_extended_can_board |  | game | no |
-| 3577 | 0x005c8ca0 | wagon_set_event |  | game | no |
-| 3578 | 0x005c8cc0 | wagon_get_target_node_id |  | game | no |
-| 3579 | 0x005c8d00 | detector_get_signal |  | game | no |
-| 3580 | 0x005c8d10 | detector_set_signal |  | game | no |
+| 3577 | 0x005c8ca0 | wagon_set_event |  | game | yes |
+| 3578 | 0x005c8cc0 | wagon_get_target_node_id |  | game | yes |
+| 3579 | 0x005c8d00 | detector_get_signal |  | game | yes |
+| 3580 | 0x005c8d10 | detector_set_signal |  | game | yes |
 | 3581 | 0x005c8d30 | pedestrian_manager_set_scream_enabled |  | game | no |
 | 3582 | 0x005c8d40 | human_pose_set_look_target_frame |  | game | yes |
 | 3583 | 0x005c8d50 | human_set_wingman_indicator |  | game | yes |
@@ -3615,14 +3615,14 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 3603 | 0x005c9710 | stl_max_int_ptr |  | library | no |
 | 3604 | 0x005c9720 | crt_static_init_guard_005c9720 |  | start-up | no |
 | 3605 | 0x005c9740 | crt_atexit_register_005c9740 |  | start-up | no |
-| 3606 | 0x005c9750 | racing_optimal_segment_ctor | C_racing_osegment::{ctor} | game | no |
-| 3607 | 0x005c9770 | racing_record_segment_points |  | game | no |
-| 3608 | 0x005c99a0 | racing_create_segments | C_racing::CreateSegments | game | no |
-| 3609 | 0x005c9c90 | racing_save_segments |  | game | no |
-| 3610 | 0x005c9e30 | racing_load_segments | C_racing::LoadSegments | game | no |
-| 3611 | 0x005ca040 | racing_clear_segments | C_racing::ClearSegments | game | no |
-| 3612 | 0x005ca0a0 | racing_get_segment_bank_for_car |  | game | no |
-| 3613 | 0x005ca0f0 | racing_finish_segment_and_advance |  | game | no |
+| 3606 | 0x005c9750 | racing_optimal_segment_ctor | C_racing_osegment::{ctor} | game | yes |
+| 3607 | 0x005c9770 | racing_record_segment_points |  | game | yes |
+| 3608 | 0x005c99a0 | racing_create_segments | C_racing::CreateSegments | game | yes |
+| 3609 | 0x005c9c90 | racing_save_segments |  | game | yes |
+| 3610 | 0x005c9e30 | racing_load_segments | C_racing::LoadSegments | game | yes |
+| 3611 | 0x005ca040 | racing_clear_segments | C_racing::ClearSegments | game | yes |
+| 3612 | 0x005ca0a0 | racing_get_segment_bank_for_car |  | game | yes |
+| 3613 | 0x005ca0f0 | racing_finish_segment_and_advance |  | game | yes |
 | 3614 | 0x005ca290 | crt_static_init_guard_005ca290 |  | start-up | no |
 | 3615 | 0x005ca2b0 | crt_atexit_register_005ca2b0 |  | start-up | no |
 | 3616 | 0x005ca2c0 | random_morph_static_init |  | start-up | no |
@@ -3650,7 +3650,7 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 3638 | 0x005cb330 | police_manager_record_free_officers |  | game | yes |
 | 3639 | 0x005cb350 | police_manager_add_tracked_police_car | C_shvestky::DezoSebralGumyIRadio | game | yes |
 | 3640 | 0x005cb510 | police_manager_tick | C_shvestky::Tick | game | yes |
-| 3641 | 0x005cc9a0 | vec3_is_near_zero |  | game | no |
+| 3641 | 0x005cc9a0 | vec3_is_near_zero |  | game | yes |
 | 3642 | 0x005cc9e0 | police_manager_apply_state | C_shvestky::SetActive | game | yes |
 | 3643 | 0x005cd960 | police_manager_register_actor | C_shvestky::AddPerson | game | yes |
 | 3644 | 0x005cdbd0 | police_manager_unregister_actor | C_shvestky::DelPerson | game | yes |
@@ -3747,28 +3747,28 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 3735 | 0x005d4650 | console_unused_vector_static_ctor |  | start-up | no |
 | 3736 | 0x005d4670 | console_unused_vector_register_atexit_dtor |  | start-up | no |
 | 3737 | 0x005d4680 | console_unused_vector_static_dtor |  | start-up | no |
-| 3738 | 0x005d46a0 | copy_range_stride_0xc |  | game | no |
-| 3739 | 0x005d46e0 | fill_n_stride_0xc |  | game | no |
+| 3738 | 0x005d46a0 | copy_range_stride_0xc |  | game | yes |
+| 3739 | 0x005d46e0 | fill_n_stride_0xc |  | game | yes |
 | 3740 | 0x005d4720 | crt_static_init_guard_005d4720 |  | start-up | no |
 | 3741 | 0x005d4740 | crt_atexit_register_005d4740 |  | start-up | no |
 | 3742 | 0x005d4750 | crt_static_init_guard_005d4750 |  | start-up | no |
 | 3743 | 0x005d4770 | crt_atexit_register_005d4770 |  | start-up | no |
-| 3744 | 0x005d4780 | thunk_stub_noop_cdecl_005d4790 |  | jump stub | no |
-| 3745 | 0x005d4790 | stub_noop_cdecl_005d4790 |  | empty | no |
-| 3746 | 0x005d47a0 | thunk_stub_noop_cdecl_005d47b0 |  | jump stub | no |
-| 3747 | 0x005d47b0 | stub_noop_cdecl_005d47b0 |  | empty | no |
-| 3748 | 0x005d47c0 | thunk_stub_noop_cdecl_005d47d0 |  | jump stub | no |
-| 3749 | 0x005d47d0 | stub_noop_cdecl_005d47d0 |  | empty | no |
-| 3750 | 0x005d47e0 | thunk_stub_noop_cdecl_005d47f0 |  | jump stub | no |
-| 3751 | 0x005d47f0 | stub_noop_cdecl_005d47f0 |  | empty | no |
+| 3744 | 0x005d4780 | thunk_stub_noop_cdecl_005d4790 |  | jump stub | yes |
+| 3745 | 0x005d4790 | stub_noop_cdecl_005d4790 |  | empty | yes |
+| 3746 | 0x005d47a0 | thunk_stub_noop_cdecl_005d47b0 |  | jump stub | yes |
+| 3747 | 0x005d47b0 | stub_noop_cdecl_005d47b0 |  | empty | yes |
+| 3748 | 0x005d47c0 | thunk_stub_noop_cdecl_005d47d0 |  | jump stub | yes |
+| 3749 | 0x005d47d0 | stub_noop_cdecl_005d47d0 |  | empty | yes |
+| 3750 | 0x005d47e0 | thunk_stub_noop_cdecl_005d47f0 |  | jump stub | yes |
+| 3751 | 0x005d47f0 | stub_noop_cdecl_005d47f0 |  | empty | yes |
 | 3752 | 0x005d4800 | camera_dialog_actors_static_init |  | start-up | no |
 | 3753 | 0x005d4810 | camera_dialog_actors_static_ctor |  | start-up | no |
 | 3754 | 0x005d4830 | camera_dialog_actors_register_atexit_dtor |  | start-up | no |
 | 3755 | 0x005d4840 | camera_dialog_actors_static_dtor |  | start-up | no |
-| 3756 | 0x005d4860 | thunk_stub_noop_cdecl_005d4870 |  | jump stub | no |
-| 3757 | 0x005d4870 | stub_noop_cdecl_005d4870 |  | empty | no |
-| 3758 | 0x005d4880 | thunk_stub_noop_cdecl_005d4890 |  | jump stub | no |
-| 3759 | 0x005d4890 | stub_noop_cdecl_005d4890 |  | empty | no |
+| 3756 | 0x005d4860 | thunk_stub_noop_cdecl_005d4870 |  | jump stub | yes |
+| 3757 | 0x005d4870 | stub_noop_cdecl_005d4870 |  | empty | yes |
+| 3758 | 0x005d4880 | thunk_stub_noop_cdecl_005d4890 |  | jump stub | yes |
+| 3759 | 0x005d4890 | stub_noop_cdecl_005d4890 |  | empty | yes |
 | 3760 | 0x005d48a0 | camera_ctor | G_Camera::{ctor} | game | no |
 | 3761 | 0x005d4910 | camera_dtor | G_Camera::{dtor} | game | no |
 | 3762 | 0x005d4950 | camera_reset | G_Camera::Reset | game | no |
@@ -3806,7 +3806,7 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 3794 | 0x005dc070 | camera_set_sniper_fov | G_Camera::SetSniperFov | game | no |
 | 3795 | 0x005dc0b0 | camera_set_sniper_mode | G_Camera::SetSniperMode | game | no |
 | 3796 | 0x005dc0f0 | camera_get_race_camera_at |  | game | no |
-| 3797 | 0x005dc120 | copy_range_stride_0x14 |  | game | no |
+| 3797 | 0x005dc120 | copy_range_stride_0x14 |  | game | yes |
 | 3798 | 0x005dc160 | crt_static_init_guard_005dc160 |  | start-up | no |
 | 3799 | 0x005dc180 | crt_atexit_register_005dc180 |  | start-up | no |
 | 3800 | 0x005dc190 | console_log_static_init |  | start-up | no |
@@ -3817,248 +3817,248 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 3805 | 0x005dc1e0 | console_overlay_static_ctor |  | start-up | no |
 | 3806 | 0x005dc1f0 | console_overlay_register_atexit_dtor |  | start-up | no |
 | 3807 | 0x005dc200 | console_overlay_static_dtor |  | start-up | no |
-| 3808 | 0x005dc210 | game_set_human | C_game::SetHuman | game | no |
-| 3809 | 0x005dc240 | game_init | C_game::Init | game | no |
+| 3808 | 0x005dc210 | game_set_human | C_game::SetHuman | game | yes |
+| 3809 | 0x005dc240 | game_init | C_game::Init | game | yes |
 | 3810 | 0x005df210 | gui_show_load_progress | _show_progress_ | game | no |
-| 3811 | 0x005df240 | game_create_easter_egg_detectors |  | game | no |
-| 3812 | 0x005df610 | game_enum_sectors_for_projector_lights | C_game::S_hlp$3427game_cpp::cbEnumSectors | game | no |
+| 3811 | 0x005df240 | game_create_easter_egg_detectors |  | game | yes |
+| 3812 | 0x005df610 | game_enum_sectors_for_projector_lights | C_game::S_hlp$3427game_cpp::cbEnumSectors | game | yes |
 | 3813 | 0x005df650 | anim_track_load_by_name |  | game | yes |
-| 3814 | 0x005df6b0 | game_done | C_game::Done | game | no |
-| 3815 | 0x005e0780 | game_done_intern | C_game::DoneIntern | game | no |
-| 3816 | 0x005e0ad0 | game_change_act_state | C_game::ChangeActState | game | no |
-| 3817 | 0x005e0c20 | game_tick | C_game::Tick | game | no |
-| 3818 | 0x005e27e0 | game_car_gun_tick | C_game::DoubleKiss | game | no |
-| 3819 | 0x005e3220 | game_add_temporary_actor | C_game::AddTemporaryActor | game | no |
-| 3820 | 0x005e3400 | game_remove_temporary_actor | C_game::RemoveTemporaryActor | game | no |
-| 3821 | 0x005e35d0 | game_add_temporary_actor_intern | C_game::InternTempActAdd | game | no |
-| 3822 | 0x005e37a0 | game_remove_temporary_actor_intern | C_game::InternTempActDel | game | no |
-| 3823 | 0x005e3920 | game_remove_temporary_actor_now | C_game::_RemoveTemporaryActor | game | no |
-| 3824 | 0x005e39c0 | game_clear_temporary_actors | C_game::ClearTemporaryActors | game | no |
-| 3825 | 0x005e3a50 | game_update_controls | C_game::UpdateControls | game | no |
-| 3826 | 0x005e3a90 | game_cheat_check |  | game | no |
-| 3827 | 0x005e3dc0 | game_set_traffic_visible | C_game::SetTrafficVisible | game | no |
-| 3828 | 0x005e3df0 | game_new_shoot | C_game::NewShoot | game | no |
-| 3829 | 0x005e47c0 | game_tick_shoot | C_game::TickShoot | game | no |
-| 3830 | 0x005e6760 | game_new_explosion | C_game::NewExplosion | game | no |
+| 3814 | 0x005df6b0 | game_done | C_game::Done | game | yes |
+| 3815 | 0x005e0780 | game_done_intern | C_game::DoneIntern | game | yes |
+| 3816 | 0x005e0ad0 | game_change_act_state | C_game::ChangeActState | game | yes |
+| 3817 | 0x005e0c20 | game_tick | C_game::Tick | game | yes |
+| 3818 | 0x005e27e0 | game_car_gun_tick | C_game::DoubleKiss | game | yes |
+| 3819 | 0x005e3220 | game_add_temporary_actor | C_game::AddTemporaryActor | game | yes |
+| 3820 | 0x005e3400 | game_remove_temporary_actor | C_game::RemoveTemporaryActor | game | yes |
+| 3821 | 0x005e35d0 | game_add_temporary_actor_intern | C_game::InternTempActAdd | game | yes |
+| 3822 | 0x005e37a0 | game_remove_temporary_actor_intern | C_game::InternTempActDel | game | yes |
+| 3823 | 0x005e3920 | game_remove_temporary_actor_now | C_game::_RemoveTemporaryActor | game | yes |
+| 3824 | 0x005e39c0 | game_clear_temporary_actors | C_game::ClearTemporaryActors | game | yes |
+| 3825 | 0x005e3a50 | game_update_controls | C_game::UpdateControls | game | yes |
+| 3826 | 0x005e3a90 | game_cheat_check |  | game | yes |
+| 3827 | 0x005e3dc0 | game_set_traffic_visible | C_game::SetTrafficVisible | game | yes |
+| 3828 | 0x005e3df0 | game_new_shoot | C_game::NewShoot | game | yes |
+| 3829 | 0x005e47c0 | game_tick_shoot | C_game::TickShoot | game | yes |
+| 3830 | 0x005e6760 | game_new_explosion | C_game::NewExplosion | game | yes |
 | 3831 | 0x005e7070 | actor_apply_explosion_damage | _explosion | game | yes |
-| 3832 | 0x005e72e0 | game_new_smoke_trail | C_game::NewSmokeTrail | game | no |
-| 3833 | 0x005e7580 | game_new_small_fires | C_game::NewSmallFires | game | no |
-| 3834 | 0x005e7800 | game_new_fire | C_game::NewFire | game | no |
-| 3835 | 0x005e7a40 | game_new_cartridge | C_game::NewCartidge | game | no |
-| 3836 | 0x005e8010 | game_new_grenade | C_game::NewGrenade | game | no |
-| 3837 | 0x005e8600 | game_play_3d_sound_by_name | C_game::Play3DSound | game | no |
-| 3838 | 0x005e8790 | game_stop_3d_sound | C_game::Stop3DSound | game | no |
-| 3839 | 0x005e8840 | game_play_3d_sound | C_game::Play3DSound | game | no |
-| 3840 | 0x005e8a90 | game_clear_effects | C_game::ClearEffects | game | no |
-| 3841 | 0x005e8b40 | game_fake_shadow_compare_by_distance |  | game | no |
-| 3842 | 0x005e8b70 | game_add_fake_shadow_buffer |  | game | no |
-| 3843 | 0x005e8da0 | game_bind_fake_shadow_buffer |  | game | no |
-| 3844 | 0x005e8e30 | game_add_frame_for_shadow | C_game::AddFrameForShadow | game | no |
-| 3845 | 0x005e91d0 | game_set_frame_for_shadow | C_game::SetFrameForShadow | game | no |
-| 3846 | 0x005e9350 | game_del_frame_for_shadow | C_game::DelFrameForShadow | game | no |
+| 3832 | 0x005e72e0 | game_new_smoke_trail | C_game::NewSmokeTrail | game | yes |
+| 3833 | 0x005e7580 | game_new_small_fires | C_game::NewSmallFires | game | yes |
+| 3834 | 0x005e7800 | game_new_fire | C_game::NewFire | game | yes |
+| 3835 | 0x005e7a40 | game_new_cartridge | C_game::NewCartidge | game | yes |
+| 3836 | 0x005e8010 | game_new_grenade | C_game::NewGrenade | game | yes |
+| 3837 | 0x005e8600 | game_play_3d_sound_by_name | C_game::Play3DSound | game | yes |
+| 3838 | 0x005e8790 | game_stop_3d_sound | C_game::Stop3DSound | game | yes |
+| 3839 | 0x005e8840 | game_play_3d_sound | C_game::Play3DSound | game | yes |
+| 3840 | 0x005e8a90 | game_clear_effects | C_game::ClearEffects | game | yes |
+| 3841 | 0x005e8b40 | game_fake_shadow_compare_by_distance |  | game | yes |
+| 3842 | 0x005e8b70 | game_add_fake_shadow_buffer |  | game | yes |
+| 3843 | 0x005e8da0 | game_bind_fake_shadow_buffer |  | game | yes |
+| 3844 | 0x005e8e30 | game_add_frame_for_shadow | C_game::AddFrameForShadow | game | yes |
+| 3845 | 0x005e91d0 | game_set_frame_for_shadow | C_game::SetFrameForShadow | game | yes |
+| 3846 | 0x005e9350 | game_del_frame_for_shadow | C_game::DelFrameForShadow | game | yes |
 | 3847 | 0x005e9490 | actor_apply_net_guid_table |  | game | yes |
-| 3848 | 0x005e9540 | game_enum_traffic_signal_frames | cbSemaphores | game | no |
-| 3849 | 0x005e9950 | game_load_traffic_signals | C_game::LoadSemaphores | game | no |
-| 3850 | 0x005e99b0 | game_free_traffic_signals | C_game::FreeSemaphores | game | no |
-| 3851 | 0x005e9a60 | game_tick_traffic_signals | C_game::TickSemaphores | game | no |
-| 3852 | 0x005e9b20 | game_load_city_music_areas | C_game::LoadCityMusicAreas | game | no |
-| 3853 | 0x005e9b70 | game_enum_city_music_areas | C_game::S_hlp$12237game_cpp::cbCityMusic | game | no |
-| 3854 | 0x005e9d70 | game_city_music_off | C_game::CityMusicOff | game | no |
-| 3855 | 0x005e9df0 | game_city_music_set_paused | C_game::CityMusicPaused | game | no |
-| 3856 | 0x005e9e10 | game_set_film_music | C_game::SetFilmMusic | game | no |
-| 3857 | 0x005e9fd0 | game_get_film_music | C_game::GetFilmMusic | game | no |
-| 3858 | 0x005ea010 | game_clear_film_music |  | game | no |
-| 3859 | 0x005ea070 | game_clear_frame_from_bullet_holes | C_game::ClearFrameFromFireHole | game | no |
-| 3860 | 0x005ea0c0 | game_load_differences |  | game | no |
-| 3861 | 0x005eb480 | std_vector_deleter_ensure_alloc |  | library | no |
-| 3862 | 0x005eb4a0 | std_vector_deleter_assign_alloc |  | library | no |
-| 3863 | 0x005eb4e0 | game_clear_differences | C_game::ClearDiffData | game | no |
-| 3864 | 0x005eb920 | game_free_frame_placement_recursive | C_game::S_hlp$13685game_cpp::cbFreeFramePlacement | game | no |
-| 3865 | 0x005eb9d0 | game_global_program_run | C_game::GlobalProgramRun | game | no |
-| 3866 | 0x005eba30 | game_invalidate_coll | C_game::InvalidateColl | game | no |
-| 3867 | 0x005ebac0 | game_invalidate_actor | C_game::InvalidateActor | game | no |
-| 3868 | 0x005ebe90 | game_invalidate_frame | C_game::InvalidateFrame | game | no |
-| 3869 | 0x005ebeb0 | game_invalidate_frame_recursive | C_game::S_hlp$14436game_cpp::cbDelFrame | game | no |
-| 3870 | 0x005ebf80 | game_add_frame_placement | C_game::AddFramePlacement | game | no |
-| 3871 | 0x005ec250 | game_del_frame_placement | C_game::DelFramePlacement | game | no |
-| 3872 | 0x005ec2e0 | game_raise_timer_timeout_script_event | C_game::Timer_TimeOut | game | no |
-| 3873 | 0x005ec300 | game_raise_player_fire_script_event | C_game::PFire_Fire | game | no |
-| 3874 | 0x005ec320 | game_raise_horn_script_event | C_game::PHorn_Horn | game | no |
-| 3875 | 0x005ec340 | game_raise_water_fall_script_event | C_game::WFall_Player | game | no |
-| 3876 | 0x005ec360 | game_add_npc_kill_event | C_game::AddNPCKillEvent | game | no |
-| 3877 | 0x005ec3d0 | game_do_npc_kill_event | C_game::Do_NPCKillEvent | game | no |
-| 3878 | 0x005ec460 | game_add_driver_man | C_game::AddDriverMan | game | no |
-| 3879 | 0x005ec700 | game_del_driver_man | C_game::DelDriverMan | game | no |
-| 3880 | 0x005ec7e0 | game_create_track_effect | C_game::CreateTrackEffect | game | no |
-| 3881 | 0x005ecfb0 | vec3_dot_difference |  | game | no |
-| 3882 | 0x005ecff0 | game_create_track_effect_with_up | C_game::CreateTrackEffect | game | no |
-| 3883 | 0x005ed7e0 | vec3_make_basis_from_direction |  | game | no |
-| 3884 | 0x005ed920 | game_create_grenade_track_effect | C_game::CreateTrackEffect_Grenade | game | no |
-| 3885 | 0x005ed9d0 | game_projector_advance_ring_cursor |  | game | no |
-| 3886 | 0x005ed9f0 | game_clear_projectors_for_frame | C_game::ClearProjectorsForFrame | game | no |
-| 3887 | 0x005eda20 | game_inventory_stack_clear | C_game::InventoryStackClear | game | no |
-| 3888 | 0x005eda90 | game_inventory_stack_push | C_game::InventoryStackPush | game | no |
-| 3889 | 0x005edd30 | game_inventory_stack_pop | C_game::InventoryStackPop | game | no |
-| 3890 | 0x005edfa0 | game_float_stack_clear | C_game::FloatStackClear | game | no |
-| 3891 | 0x005edfd0 | game_float_stack_push | C_game::FloatStackPush | game | no |
-| 3892 | 0x005ee1b0 | game_float_stack_pop | C_game::FloatStackPop | game | no |
+| 3848 | 0x005e9540 | game_enum_traffic_signal_frames | cbSemaphores | game | yes |
+| 3849 | 0x005e9950 | game_load_traffic_signals | C_game::LoadSemaphores | game | yes |
+| 3850 | 0x005e99b0 | game_free_traffic_signals | C_game::FreeSemaphores | game | yes |
+| 3851 | 0x005e9a60 | game_tick_traffic_signals | C_game::TickSemaphores | game | yes |
+| 3852 | 0x005e9b20 | game_load_city_music_areas | C_game::LoadCityMusicAreas | game | yes |
+| 3853 | 0x005e9b70 | game_enum_city_music_areas | C_game::S_hlp$12237game_cpp::cbCityMusic | game | yes |
+| 3854 | 0x005e9d70 | game_city_music_off | C_game::CityMusicOff | game | yes |
+| 3855 | 0x005e9df0 | game_city_music_set_paused | C_game::CityMusicPaused | game | yes |
+| 3856 | 0x005e9e10 | game_set_film_music | C_game::SetFilmMusic | game | yes |
+| 3857 | 0x005e9fd0 | game_get_film_music | C_game::GetFilmMusic | game | yes |
+| 3858 | 0x005ea010 | game_clear_film_music |  | game | yes |
+| 3859 | 0x005ea070 | game_clear_frame_from_bullet_holes | C_game::ClearFrameFromFireHole | game | yes |
+| 3860 | 0x005ea0c0 | game_load_differences |  | game | yes |
+| 3861 | 0x005eb480 | i3d_frame_ensure_owner_cell |  | library | no |
+| 3862 | 0x005eb4a0 | i3d_frame_set_owner_cell |  | library | no |
+| 3863 | 0x005eb4e0 | game_clear_differences | C_game::ClearDiffData | game | yes |
+| 3864 | 0x005eb920 | game_free_frame_placement_recursive | C_game::S_hlp$13685game_cpp::cbFreeFramePlacement | game | yes |
+| 3865 | 0x005eb9d0 | game_global_program_run | C_game::GlobalProgramRun | game | yes |
+| 3866 | 0x005eba30 | game_invalidate_coll | C_game::InvalidateColl | game | yes |
+| 3867 | 0x005ebac0 | game_invalidate_actor | C_game::InvalidateActor | game | yes |
+| 3868 | 0x005ebe90 | game_invalidate_frame | C_game::InvalidateFrame | game | yes |
+| 3869 | 0x005ebeb0 | game_invalidate_frame_recursive | C_game::S_hlp$14436game_cpp::cbDelFrame | game | yes |
+| 3870 | 0x005ebf80 | game_add_frame_placement | C_game::AddFramePlacement | game | yes |
+| 3871 | 0x005ec250 | game_del_frame_placement | C_game::DelFramePlacement | game | yes |
+| 3872 | 0x005ec2e0 | game_raise_timer_timeout_script_event | C_game::Timer_TimeOut | game | yes |
+| 3873 | 0x005ec300 | game_raise_player_fire_script_event | C_game::PFire_Fire | game | yes |
+| 3874 | 0x005ec320 | game_raise_horn_script_event | C_game::PHorn_Horn | game | yes |
+| 3875 | 0x005ec340 | game_raise_water_fall_script_event | C_game::WFall_Player | game | yes |
+| 3876 | 0x005ec360 | game_add_npc_kill_event | C_game::AddNPCKillEvent | game | yes |
+| 3877 | 0x005ec3d0 | game_do_npc_kill_event | C_game::Do_NPCKillEvent | game | yes |
+| 3878 | 0x005ec460 | game_add_driver_man | C_game::AddDriverMan | game | yes |
+| 3879 | 0x005ec700 | game_del_driver_man | C_game::DelDriverMan | game | yes |
+| 3880 | 0x005ec7e0 | game_create_track_effect | C_game::CreateTrackEffect | game | yes |
+| 3881 | 0x005ecfb0 | vec3_dot_difference |  | game | yes |
+| 3882 | 0x005ecff0 | game_create_track_effect_with_up | C_game::CreateTrackEffect | game | yes |
+| 3883 | 0x005ed7e0 | vec3_make_basis_from_direction |  | game | yes |
+| 3884 | 0x005ed920 | game_create_grenade_track_effect | C_game::CreateTrackEffect_Grenade | game | yes |
+| 3885 | 0x005ed9d0 | game_projector_advance_ring_cursor |  | game | yes |
+| 3886 | 0x005ed9f0 | game_clear_projectors_for_frame | C_game::ClearProjectorsForFrame | game | yes |
+| 3887 | 0x005eda20 | game_inventory_stack_clear | C_game::InventoryStackClear | game | yes |
+| 3888 | 0x005eda90 | game_inventory_stack_push | C_game::InventoryStackPush | game | yes |
+| 3889 | 0x005edd30 | game_inventory_stack_pop | C_game::InventoryStackPop | game | yes |
+| 3890 | 0x005edfa0 | game_float_stack_clear | C_game::FloatStackClear | game | yes |
+| 3891 | 0x005edfd0 | game_float_stack_push | C_game::FloatStackPush | game | yes |
+| 3892 | 0x005ee1b0 | game_float_stack_pop | C_game::FloatStackPop | game | yes |
 | 3893 | 0x005ee210 | camera_snap_next_update |  | game | no |
-| 3894 | 0x005ee220 | game_character_stack_clear | C_game::CharacterStackClear | game | no |
-| 3895 | 0x005ee250 | game_character_stack_push | C_game::CharacterStackPush | game | no |
-| 3896 | 0x005ee3d0 | game_character_stack_pop | C_game::CharacterStackPop | game | no |
-| 3897 | 0x005ee690 | game_box_add | C_game::BoxPlacementAdd | game | no |
-| 3898 | 0x005eeb70 | game_box_del | C_game::BoxPlacementDel | game | no |
-| 3899 | 0x005eec50 | game_box_recompile | C_game::BoxPlacementRecompile | game | no |
-| 3900 | 0x005eeeb0 | game_box_dest_add | C_game::BoxPlacementDestAdd | game | no |
-| 3901 | 0x005ef080 | game_box_dest_set_ou | C_game::BoxPlacementDestSetOU | game | no |
-| 3902 | 0x005ef220 | game_box_repose_dest_player | C_game::BoxPlacementReposeDestPlayer | game | no |
-| 3903 | 0x005ef340 | game_box_save_info | C_game::BoxPlacement_SaveInfo | game | no |
-| 3904 | 0x005ef720 | game_box_del_info | C_game::BoxPlacement_DelInfo | game | no |
-| 3905 | 0x005ef7a0 | game_box_restore_info | C_game::BoxPlacement_RestoreInfo | game | no |
-| 3906 | 0x005ef890 | game_box_get_start_point | C_game::BoxPlacement_GetStartPoint | game | no |
-| 3907 | 0x005ef910 | game_box_place_at_dest | C_game::BoxPlacementGetNextDest | game | no |
-| 3908 | 0x005efca0 | game_box_get_next_frame | C_game::BoxPlacementGetEnemyDest | game | no |
-| 3909 | 0x005efe20 | game_box_count_owned | C_game::BoxPlacement_GetBox | game | no |
-| 3910 | 0x005efe60 | game_box_dest_count_owned | C_game::BoxPlacement_GetBoxDest | game | no |
-| 3911 | 0x005efea0 | game_box_move_to_dest | C_game::BoxPlacement_MoveBoxToDest | game | no |
-| 3912 | 0x005eff70 | game_box_recompile_for_car | C_game::BoxRecompileBoxForCar | game | no |
-| 3913 | 0x005f0170 | game_box_count_owned_on_car | C_game::BoxPlacementPoPiciNaZkurvenemAute | game | no |
-| 3914 | 0x005f01e0 | game_death_actor_add | C_game::DeathActorAdd | game | no |
-| 3915 | 0x005f03a0 | game_process_death_actors | C_game::DeathActorProcess | game | no |
-| 3916 | 0x005f0410 | game_get_actor_from_guid | C_game::GetActorFromGUID | game | no |
-| 3917 | 0x005f0450 | game_save_game_get_size | C_game::SaveGameGetSize | game | no |
-| 3918 | 0x005f05a0 | game_save_game_save | C_game::SaveGameSave | game | no |
-| 3919 | 0x005f0990 | game_save_game_load | C_game::SaveGameLoad | game | no |
-| 3920 | 0x005f1090 | game_savegame_load_before | C_game::SaveGameLoadBefore | game | no |
-| 3921 | 0x005f10d0 | game_lightness_add | C_game::LightnessAdd | game | no |
-| 3922 | 0x005f1370 | game_lightness_del | C_game::LightnessDel | game | no |
-| 3923 | 0x005f1400 | game_lightness_clear | C_game::LightnessClear | game | no |
-| 3924 | 0x005f1460 | game_lightness_tick | C_game::LightnessTick | game | no |
-| 3925 | 0x005f1750 | game_lightness_apply_recursive |  | game | no |
-| 3926 | 0x005f17c0 | game_add_shoot_light | C_game::AddShootLight | game | no |
-| 3927 | 0x005f1900 | game_use_light_cache_system | C_game::UseLightCacheSystem | game | no |
-| 3928 | 0x005f1950 | game_light_cache_collect_recursive | C_game::S_hlp$18015game_cpp::cbLight | game | no |
-| 3929 | 0x005f19c0 | game_recompute_light_cache | C_game::RecomputeLightCache | game | no |
-| 3930 | 0x005f1b10 | game_media_create | C_game::CreateIShow | game | no |
-| 3931 | 0x005f1d90 | game_media_open | C_game::OpenIShow | game | no |
-| 3932 | 0x005f1f40 | game_media_destroy | C_game::DestroyIShow | game | no |
-| 3933 | 0x005f2030 | game_media_destroy_all | C_game::DestroyIShowAll | game | no |
-| 3934 | 0x005f2140 | game_media_get | C_game::GetIShow | game | no |
-| 3935 | 0x005f21a0 | game_media_store_volume | C_game::IShowStoreVolume | game | no |
-| 3936 | 0x005f2200 | game_media_set_loop | C_game::IShowLoop | game | no |
-| 3937 | 0x005f2280 | game_media_apply_volumes | C_game::IShowSetVolume | game | no |
-| 3938 | 0x005f22e0 | game_media_fade_all | C_game::IShowFadeDownAll | game | no |
-| 3939 | 0x005f2390 | game_media_fade | C_game::IShowFade | game | no |
-| 3940 | 0x005f2650 | game_load_road_blocks | C_game::LoadRoadBlocks | game | no |
-| 3941 | 0x005f26d0 | game_collect_road_block_node | C_game::S_hlp$18574game_cpp::cbRoadBlock | game | no |
-| 3942 | 0x005f2790 | game_load_taxi_points | C_game::LoadTaxiPoints | game | no |
-| 3943 | 0x005f27e0 | game_collect_taxi_point | C_game::S_hlp$18659game_cpp::cbFindTaxiPoints | game | no |
-| 3944 | 0x005f2990 | game_is_valid_taxi_passenger | C_game::IsValidTaxiPassenger | game | no |
-| 3945 | 0x005f29d0 | game_del_traffic_signal | C_game::DelSemaphore | game | no |
-| 3946 | 0x005f2a80 | game_load_telephones | C_game::LoadTelephones | game | no |
-| 3947 | 0x005f2e30 | game_collect_telephone | C_game::S_hlp$18990game_cpp::cbTelephones | game | no |
-| 3948 | 0x005f30c0 | game_telephone_list_erase_by_key | C_game::DelTelephones | game | no |
-| 3949 | 0x005f3180 | game_telephone_list_contains_key | C_game::IsTelephoneExist | game | no |
-| 3950 | 0x005f31e0 | game_human_talk_add | C_game::AddHumanTalk | game | no |
-| 3951 | 0x005f33b0 | game_human_talk_del | C_game::DelHumanTalk | game | no |
-| 3952 | 0x005f3440 | game_human_talk_stop_for_human | C_game::DeathHumanTalk | game | no |
-| 3953 | 0x005f34e0 | game_build_road_sign_model_idx | C_game::CreateSignalMarkIDX | game | no |
-| 3954 | 0x005f3860 | game_destroy_control_signal | C_game::DestroyControlSignal | game | no |
-| 3955 | 0x005f3b50 | game_entity_block | C_game::EntityBlock | game | no |
-| 3956 | 0x005f3bf0 | game_add_invisible_actor | C_game::AddInvisibleActor | game | no |
-| 3957 | 0x005f3dd0 | game_flush_pending_actor_lookups | C_game::FindActorsVect | game | no |
-| 3958 | 0x005f3e60 | game_particle_add |  | game | no |
-| 3959 | 0x005f4010 | game_particle_destroy_all |  | game | no |
-| 3960 | 0x005f4070 | game_stop_all_sounds | C_game::StopAllSounds | game | no |
-| 3961 | 0x005f40b0 | game_pause_all_sounds | C_game::PauseAllSounds | game | no |
-| 3962 | 0x005f41c0 | game_pause_scene_sounds_recursive |  | game | no |
-| 3963 | 0x005f4270 | game_play_all_sounds | C_game::PlayAllSounds | game | no |
-| 3964 | 0x005f4400 | game_scratch_add | C_game::ScratchAdd | game | no |
-| 3965 | 0x005f4830 | game_scratch_recompile | C_game::ScratchRecompile | game | no |
-| 3966 | 0x005f48a0 | game_scratch_delete_from_car | C_game::ScratchDeleteFromCar | game | no |
-| 3967 | 0x005f48e0 | game_scratch_get_free_idx | C_game::ScratchGetFreeIdx | game | no |
-| 3968 | 0x005f4af0 | game_add_created_frame | C_game::AddCreatedFrameToVector | game | no |
-| 3969 | 0x005f4cc0 | game_del_created_frame | C_game::DelCreatedFrameToVector | game | no |
-| 3970 | 0x005f4d30 | game_load_scream_areas | C_game::LoadScreamAreas | game | no |
-| 3971 | 0x005f4d90 | game_collect_scream_area | C_game::S_hlp$20556game_cpp::cbScreamArea | game | no |
-| 3972 | 0x005f5010 | game_tick_scream_areas | C_game::TickScreamAreas | game | no |
-| 3973 | 0x005f51c0 | game_apply_weather_detail_level | C_game::OsefujPocasi | game | no |
-| 3974 | 0x005f5310 | game_dying_human_add | C_game::AddDeadHumanForTick | game | no |
-| 3975 | 0x005f54d0 | game_dying_human_del | C_game::DelDeadHumanForTick | game | no |
-| 3976 | 0x005f5540 | game_dying_human_tick | C_game::TickDeadHumanForTick | game | no |
-| 3977 | 0x005f57e0 | game_add_hydrant | C_game::AddHydrant | game | no |
-| 3978 | 0x005f5b40 | game_del_all_hydrants | C_game::DelAllHydrants | game | no |
-| 3979 | 0x005f5bf0 | game_freeride_score_set_on | C_game::ScoreSetOn | game | no |
-| 3980 | 0x005f5c30 | game_freeride_score_set | C_game::ScoreSet | game | no |
-| 3981 | 0x005f5c60 | game_set_camera_rot_repair | C_game::SetCameraRotRepair | game | no |
-| 3982 | 0x005f5cd0 | game_clear_cartridges | C_game::ClearCartridges | game | no |
-| 3983 | 0x005f5d30 | compare_car_snd_by_distance | compare_car_snd | game | no |
-| 3984 | 0x005f5d60 | game_tick_car_sound_manager | C_game::TickCarSoundManager | game | no |
-| 3985 | 0x005f5f60 | game_item_blur_done | C_game::ItemBlurDone | game | no |
-| 3986 | 0x005f5fe0 | game_item_blur_tick | C_game::ItemBlurTick | game | no |
-| 3987 | 0x005f6690 | game_item_blur_del_item | C_game::ItemBlurDelItem | game | no |
-| 3988 | 0x005f6770 | vec_clear_stride_0x4 |  | game | no |
-| 3989 | 0x005f67a0 | frame_placement_vector_size |  | game | no |
-| 3990 | 0x005f67d0 | item_blur_vector_clear |  | game | no |
-| 3991 | 0x005f6800 | ushort_vector_erase_range |  | game | no |
+| 3894 | 0x005ee220 | game_character_stack_clear | C_game::CharacterStackClear | game | yes |
+| 3895 | 0x005ee250 | game_character_stack_push | C_game::CharacterStackPush | game | yes |
+| 3896 | 0x005ee3d0 | game_character_stack_pop | C_game::CharacterStackPop | game | yes |
+| 3897 | 0x005ee690 | game_box_add | C_game::BoxPlacementAdd | game | yes |
+| 3898 | 0x005eeb70 | game_box_del | C_game::BoxPlacementDel | game | yes |
+| 3899 | 0x005eec50 | game_box_recompile | C_game::BoxPlacementRecompile | game | yes |
+| 3900 | 0x005eeeb0 | game_box_dest_add | C_game::BoxPlacementDestAdd | game | yes |
+| 3901 | 0x005ef080 | game_box_dest_set_ou | C_game::BoxPlacementDestSetOU | game | yes |
+| 3902 | 0x005ef220 | game_box_repose_dest_player | C_game::BoxPlacementReposeDestPlayer | game | yes |
+| 3903 | 0x005ef340 | game_box_save_info | C_game::BoxPlacement_SaveInfo | game | yes |
+| 3904 | 0x005ef720 | game_box_del_info | C_game::BoxPlacement_DelInfo | game | yes |
+| 3905 | 0x005ef7a0 | game_box_restore_info | C_game::BoxPlacement_RestoreInfo | game | yes |
+| 3906 | 0x005ef890 | game_box_get_start_point | C_game::BoxPlacement_GetStartPoint | game | yes |
+| 3907 | 0x005ef910 | game_box_place_at_dest | C_game::BoxPlacementGetNextDest | game | yes |
+| 3908 | 0x005efca0 | game_box_get_next_frame | C_game::BoxPlacementGetEnemyDest | game | yes |
+| 3909 | 0x005efe20 | game_box_count_group | C_game::BoxPlacement_GetBox | game | yes |
+| 3910 | 0x005efe60 | game_box_dest_count_group | C_game::BoxPlacement_GetBoxDest | game | yes |
+| 3911 | 0x005efea0 | game_box_move_to_dest | C_game::BoxPlacement_MoveBoxToDest | game | yes |
+| 3912 | 0x005eff70 | game_box_recompile_for_car | C_game::BoxRecompileBoxForCar | game | yes |
+| 3913 | 0x005f0170 | game_box_count_group_on_car | C_game::BoxPlacementPoPiciNaZkurvenemAute | game | yes |
+| 3914 | 0x005f01e0 | game_death_actor_add | C_game::DeathActorAdd | game | yes |
+| 3915 | 0x005f03a0 | game_process_death_actors | C_game::DeathActorProcess | game | yes |
+| 3916 | 0x005f0410 | game_get_actor_from_guid | C_game::GetActorFromGUID | game | yes |
+| 3917 | 0x005f0450 | game_save_game_get_size | C_game::SaveGameGetSize | game | yes |
+| 3918 | 0x005f05a0 | game_save_game_save | C_game::SaveGameSave | game | yes |
+| 3919 | 0x005f0990 | game_save_game_load | C_game::SaveGameLoad | game | yes |
+| 3920 | 0x005f1090 | game_save_game_load_before | C_game::SaveGameLoadBefore | game | yes |
+| 3921 | 0x005f10d0 | game_lightness_add | C_game::LightnessAdd | game | yes |
+| 3922 | 0x005f1370 | game_lightness_del | C_game::LightnessDel | game | yes |
+| 3923 | 0x005f1400 | game_lightness_clear | C_game::LightnessClear | game | yes |
+| 3924 | 0x005f1460 | game_lightness_tick | C_game::LightnessTick | game | yes |
+| 3925 | 0x005f1750 | game_lightness_apply_recursive |  | game | yes |
+| 3926 | 0x005f17c0 | game_add_shoot_light | C_game::AddShootLight | game | yes |
+| 3927 | 0x005f1900 | game_use_light_cache_system | C_game::UseLightCacheSystem | game | yes |
+| 3928 | 0x005f1950 | game_light_cache_collect_recursive | C_game::S_hlp$18015game_cpp::cbLight | game | yes |
+| 3929 | 0x005f19c0 | game_recompute_light_cache | C_game::RecomputeLightCache | game | yes |
+| 3930 | 0x005f1b10 | game_media_create | C_game::CreateIShow | game | yes |
+| 3931 | 0x005f1d90 | game_media_open | C_game::OpenIShow | game | yes |
+| 3932 | 0x005f1f40 | game_media_destroy | C_game::DestroyIShow | game | yes |
+| 3933 | 0x005f2030 | game_media_destroy_all | C_game::DestroyIShowAll | game | yes |
+| 3934 | 0x005f2140 | game_media_get | C_game::GetIShow | game | yes |
+| 3935 | 0x005f21a0 | game_media_store_volume | C_game::IShowStoreVolume | game | yes |
+| 3936 | 0x005f2200 | game_media_set_loop | C_game::IShowLoop | game | yes |
+| 3937 | 0x005f2280 | game_media_apply_volumes | C_game::IShowSetVolume | game | yes |
+| 3938 | 0x005f22e0 | game_media_fade_all | C_game::IShowFadeDownAll | game | yes |
+| 3939 | 0x005f2390 | game_media_fade | C_game::IShowFade | game | yes |
+| 3940 | 0x005f2650 | game_load_road_blocks | C_game::LoadRoadBlocks | game | yes |
+| 3941 | 0x005f26d0 | game_collect_road_block_node | C_game::S_hlp$18574game_cpp::cbRoadBlock | game | yes |
+| 3942 | 0x005f2790 | game_load_taxi_points | C_game::LoadTaxiPoints | game | yes |
+| 3943 | 0x005f27e0 | game_collect_taxi_point | C_game::S_hlp$18659game_cpp::cbFindTaxiPoints | game | yes |
+| 3944 | 0x005f2990 | game_is_valid_taxi_passenger | C_game::IsValidTaxiPassenger | game | yes |
+| 3945 | 0x005f29d0 | game_del_traffic_signal | C_game::DelSemaphore | game | yes |
+| 3946 | 0x005f2a80 | game_load_telephones | C_game::LoadTelephones | game | yes |
+| 3947 | 0x005f2e30 | game_collect_telephone | C_game::S_hlp$18990game_cpp::cbTelephones | game | yes |
+| 3948 | 0x005f30c0 | game_telephone_list_erase_by_key | C_game::DelTelephones | game | yes |
+| 3949 | 0x005f3180 | game_telephone_list_contains_key | C_game::IsTelephoneExist | game | yes |
+| 3950 | 0x005f31e0 | game_human_talk_add | C_game::AddHumanTalk | game | yes |
+| 3951 | 0x005f33b0 | game_human_talk_del | C_game::DelHumanTalk | game | yes |
+| 3952 | 0x005f3440 | game_human_talk_stop_for_human | C_game::DeathHumanTalk | game | yes |
+| 3953 | 0x005f34e0 | game_build_road_sign_model_idx | C_game::CreateSignalMarkIDX | game | yes |
+| 3954 | 0x005f3860 | game_destroy_control_signal | C_game::DestroyControlSignal | game | yes |
+| 3955 | 0x005f3b50 | game_entity_block | C_game::EntityBlock | game | yes |
+| 3956 | 0x005f3bf0 | game_add_invisible_actor | C_game::AddInvisibleActor | game | yes |
+| 3957 | 0x005f3dd0 | game_flush_pending_actor_lookups | C_game::FindActorsVect | game | yes |
+| 3958 | 0x005f3e60 | game_particle_add |  | game | yes |
+| 3959 | 0x005f4010 | game_particle_destroy_all |  | game | yes |
+| 3960 | 0x005f4070 | game_stop_all_sounds | C_game::StopAllSounds | game | yes |
+| 3961 | 0x005f40b0 | game_pause_all_sounds | C_game::PauseAllSounds | game | yes |
+| 3962 | 0x005f41c0 | game_pause_scene_sounds_recursive |  | game | yes |
+| 3963 | 0x005f4270 | game_play_all_sounds | C_game::PlayAllSounds | game | yes |
+| 3964 | 0x005f4400 | game_scratch_add | C_game::ScratchAdd | game | yes |
+| 3965 | 0x005f4830 | game_scratch_recompile | C_game::ScratchRecompile | game | yes |
+| 3966 | 0x005f48a0 | game_scratch_delete_from_car | C_game::ScratchDeleteFromCar | game | yes |
+| 3967 | 0x005f48e0 | game_scratch_get_free_idx | C_game::ScratchGetFreeIdx | game | yes |
+| 3968 | 0x005f4af0 | game_add_created_frame | C_game::AddCreatedFrameToVector | game | yes |
+| 3969 | 0x005f4cc0 | game_del_created_frame | C_game::DelCreatedFrameToVector | game | yes |
+| 3970 | 0x005f4d30 | game_load_scream_areas | C_game::LoadScreamAreas | game | yes |
+| 3971 | 0x005f4d90 | game_collect_scream_area | C_game::S_hlp$20556game_cpp::cbScreamArea | game | yes |
+| 3972 | 0x005f5010 | game_tick_scream_areas | C_game::TickScreamAreas | game | yes |
+| 3973 | 0x005f51c0 | game_apply_weather_detail_level | C_game::OsefujPocasi | game | yes |
+| 3974 | 0x005f5310 | game_dying_human_add | C_game::AddDeadHumanForTick | game | yes |
+| 3975 | 0x005f54d0 | game_dying_human_del | C_game::DelDeadHumanForTick | game | yes |
+| 3976 | 0x005f5540 | game_dying_human_tick | C_game::TickDeadHumanForTick | game | yes |
+| 3977 | 0x005f57e0 | game_add_hydrant | C_game::AddHydrant | game | yes |
+| 3978 | 0x005f5b40 | game_del_all_hydrants | C_game::DelAllHydrants | game | yes |
+| 3979 | 0x005f5bf0 | game_freeride_score_set_on | C_game::ScoreSetOn | game | yes |
+| 3980 | 0x005f5c30 | game_freeride_score_set | C_game::ScoreSet | game | yes |
+| 3981 | 0x005f5c60 | game_set_camera_rot_repair | C_game::SetCameraRotRepair | game | yes |
+| 3982 | 0x005f5cd0 | game_clear_cartridges | C_game::ClearCartridges | game | yes |
+| 3983 | 0x005f5d30 | compare_car_snd_by_distance | compare_car_snd | game | yes |
+| 3984 | 0x005f5d60 | game_tick_car_sound_manager | C_game::TickCarSoundManager | game | yes |
+| 3985 | 0x005f5f60 | game_item_blur_done | C_game::ItemBlurDone | game | yes |
+| 3986 | 0x005f5fe0 | game_item_blur_tick | C_game::ItemBlurTick | game | yes |
+| 3987 | 0x005f6690 | game_item_blur_del_item | C_game::ItemBlurDelItem | game | yes |
+| 3988 | 0x005f6770 | vec_clear_stride_0x4 |  | game | yes |
+| 3989 | 0x005f67a0 | frame_placement_vector_size |  | game | yes |
+| 3990 | 0x005f67d0 | item_blur_vector_clear |  | game | yes |
+| 3991 | 0x005f6800 | ushort_vector_erase_range |  | game | yes |
 | 3992 | 0x005f6830 | std_vector4_insert_at |  | library | no |
-| 3993 | 0x005f69d0 | telephone_vector_erase_range |  | game | no |
+| 3993 | 0x005f69d0 | telephone_vector_erase_range |  | game | yes |
 | 3994 | 0x005f6a20 | std_vector5c_insert_at |  | library | no |
-| 3995 | 0x005f6c40 | vec_erase_at_stride_0x18 |  | game | no |
-| 3996 | 0x005f6c90 | vec_erase_range_stride_0x14 |  | game | no |
+| 3995 | 0x005f6c40 | vec_erase_at_stride_0x18 |  | game | yes |
+| 3996 | 0x005f6c90 | vec_erase_range_stride_0x14 |  | game | yes |
 | 3997 | 0x005f6ce0 | std_vector8_insert_at_005f6ce0 |  | library | no |
 | 3998 | 0x005f6e90 | std_vector14_insert_n |  | library | no |
 | 3999 | 0x005f71a0 | std_vector28_insert_n |  | library | no |
-| 4000 | 0x005f74a0 | copy_range_stride_0x10 |  | game | no |
-| 4001 | 0x005f74f0 | copy_range_stride_0x5c |  | game | no |
-| 4002 | 0x005f7530 | copy_range_stride_0x18 |  | game | no |
-| 4003 | 0x005f7570 | fill_n_stride_0x10 |  | game | no |
+| 4000 | 0x005f74a0 | copy_range_stride_0x10 |  | game | yes |
+| 4001 | 0x005f74f0 | copy_range_stride_0x5c |  | game | yes |
+| 4002 | 0x005f7530 | copy_range_stride_0x18 |  | game | yes |
+| 4003 | 0x005f7570 | fill_n_stride_0x10 |  | game | yes |
 | 4004 | 0x005f75b0 | stl_copy_range_stride_0x34 |  | library | no |
 | 4005 | 0x005f75e0 | stl_copy_range_stride_0x20 |  | library | no |
 | 4006 | 0x005f7610 | stl_copy_range_stride_0x5c |  | library | no |
 | 4007 | 0x005f7640 | stl_copy_range_stride_0x28 |  | library | no |
 | 4008 | 0x005f7670 | stl_copy_range_stride_0x14 |  | library | no |
-| 4009 | 0x005f76a0 | vec_copy_range_stride0x10 |  | game | no |
+| 4009 | 0x005f76a0 | copy_assign_range_stride_0x10 |  | game | yes |
 | 4010 | 0x005f76e0 | stl_copy_range_stride_0xc |  | library | no |
 | 4011 | 0x005f7710 | stl_copy_construct_stride_0x14 |  | library | no |
 | 4012 | 0x005f77b0 | stl_copy_one_stride_0x5c |  | library | no |
 | 4013 | 0x005f77d0 | stl_copy_one_stride8 |  | library | no |
 | 4014 | 0x005f77e0 | std_vector4_copy_assign_at_0x04 |  | library | no |
-| 4015 | 0x005f7980 | road_block_scalar_deleting_dtor |  | game | no |
+| 4015 | 0x005f7980 | road_block_scalar_deleting_dtor |  | game | yes |
 | 4016 | 0x005f79a0 | crt_static_init_guard_005f79a0 |  | start-up | no |
 | 4017 | 0x005f79c0 | crt_atexit_register_005f79c0 |  | start-up | no |
 | 4018 | 0x005f79d0 | crt_static_init_guard_005f79d0 |  | start-up | no |
 | 4019 | 0x005f79f0 | crt_atexit_register_005f79f0 |  | start-up | no |
-| 4020 | 0x005f7a00 | load_progress_callback | cbLoadScene | game | no |
+| 4020 | 0x005f7a00 | load_progress_callback | cbLoadScene | game | yes |
 | 4021 | 0x005f7bc0 | crt_static_init_guard_005f7bc0 |  | start-up | no |
 | 4022 | 0x005f7be0 | crt_atexit_register_005f7be0 |  | start-up | no |
-| 4023 | 0x005f7bf0 | thunk_ls3d_setup_static_init |  | start-up | no |
-| 4024 | 0x005f7c00 | ls3d_setup_static_init |  | start-up | no |
-| 4025 | 0x005f7cd0 | mission_static_init |  | start-up | no |
-| 4026 | 0x005f7ce0 | mission_static_ctor |  | start-up | no |
-| 4027 | 0x005f7cf0 | mission_register_atexit_dtor |  | start-up | no |
-| 4028 | 0x005f7d00 | mission_static_dtor |  | start-up | no |
-| 4029 | 0x005f7d10 | i3d_model_cache_static_init |  | start-up | no |
-| 4030 | 0x005f7d20 | i3d_model_cache_static_ctor |  | start-up | no |
-| 4031 | 0x005f7d30 | i3d_model_cache_register_atexit_dtor |  | start-up | no |
-| 4032 | 0x005f7d40 | i3d_model_cache_static_dtor |  | start-up | no |
-| 4033 | 0x005f7d50 | i3d_model_cache_dtor | C_I3D_model_cache::{dtor} | game | no |
-| 4034 | 0x005f7e70 | i3d_model_cache_ctor |  | game | no |
-| 4035 | 0x005f7eb0 | i3d_model_cache_scalar_deleting_dtor |  | game | no |
-| 4036 | 0x005f7ed0 | i3d_sound_cache_static_init |  | start-up | no |
-| 4037 | 0x005f7ee0 | i3d_sound_cache_static_ctor |  | start-up | no |
-| 4038 | 0x005f7ef0 | i3d_sound_cache_register_atexit_dtor |  | start-up | no |
-| 4039 | 0x005f7f00 | i3d_sound_cache_static_dtor |  | start-up | no |
-| 4040 | 0x005f7f10 | i3d_sound_cache_dtor | C_I3D_sound_cache::{dtor} | game | no |
-| 4041 | 0x005f8020 | i3d_sound_cache_ctor |  | game | no |
-| 4042 | 0x005f8060 | i3d_sound_cache_scalar_deleting_dtor |  | game | no |
-| 4043 | 0x005f8080 | i3d_anim_cache_static_init |  | start-up | no |
-| 4044 | 0x005f8090 | i3d_anim_cache_static_ctor |  | start-up | no |
-| 4045 | 0x005f80a0 | i3d_anim_cache_register_atexit_dtor |  | start-up | no |
-| 4046 | 0x005f80b0 | i3d_anim_cache_static_dtor |  | start-up | no |
-| 4047 | 0x005f80c0 | i3d_anim_cache_dtor | C_I3D_anim_cache::{dtor} | game | no |
-| 4048 | 0x005f81d0 | i3d_anim_cache_ctor |  | game | no |
-| 4049 | 0x005f8210 | i3d_anim_cache_scalar_deleting_dtor |  | game | no |
+| 4023 | 0x005f7bf0 | thunk_ls3d_setup_static_init |  | start-up | yes |
+| 4024 | 0x005f7c00 | ls3d_setup_static_init |  | start-up | yes |
+| 4025 | 0x005f7cd0 | mission_static_init |  | start-up | yes |
+| 4026 | 0x005f7ce0 | mission_static_ctor |  | start-up | yes |
+| 4027 | 0x005f7cf0 | mission_register_atexit_dtor |  | start-up | yes |
+| 4028 | 0x005f7d00 | mission_static_dtor |  | start-up | yes |
+| 4029 | 0x005f7d10 | i3d_model_cache_static_init |  | start-up | yes |
+| 4030 | 0x005f7d20 | i3d_model_cache_static_ctor |  | start-up | yes |
+| 4031 | 0x005f7d30 | i3d_model_cache_register_atexit_dtor |  | start-up | yes |
+| 4032 | 0x005f7d40 | i3d_model_cache_static_dtor |  | start-up | yes |
+| 4033 | 0x005f7d50 | i3d_model_cache_dtor | C_I3D_model_cache::{dtor} | game | yes |
+| 4034 | 0x005f7e70 | i3d_model_cache_ctor |  | game | yes |
+| 4035 | 0x005f7eb0 | i3d_model_cache_scalar_deleting_dtor |  | game | yes |
+| 4036 | 0x005f7ed0 | i3d_sound_cache_static_init |  | start-up | yes |
+| 4037 | 0x005f7ee0 | i3d_sound_cache_static_ctor |  | start-up | yes |
+| 4038 | 0x005f7ef0 | i3d_sound_cache_register_atexit_dtor |  | start-up | yes |
+| 4039 | 0x005f7f00 | i3d_sound_cache_static_dtor |  | start-up | yes |
+| 4040 | 0x005f7f10 | i3d_sound_cache_dtor | C_I3D_sound_cache::{dtor} | game | yes |
+| 4041 | 0x005f8020 | i3d_sound_cache_ctor |  | game | yes |
+| 4042 | 0x005f8060 | i3d_sound_cache_scalar_deleting_dtor |  | game | yes |
+| 4043 | 0x005f8080 | i3d_anim_cache_static_init |  | start-up | yes |
+| 4044 | 0x005f8090 | i3d_anim_cache_static_ctor |  | start-up | yes |
+| 4045 | 0x005f80a0 | i3d_anim_cache_register_atexit_dtor |  | start-up | yes |
+| 4046 | 0x005f80b0 | i3d_anim_cache_static_dtor |  | start-up | yes |
+| 4047 | 0x005f80c0 | i3d_anim_cache_dtor | C_I3D_anim_cache::{dtor} | game | yes |
+| 4048 | 0x005f81d0 | i3d_anim_cache_ctor |  | game | yes |
+| 4049 | 0x005f8210 | i3d_anim_cache_scalar_deleting_dtor |  | game | yes |
 | 4050 | 0x005f8230 | input_static_init |  | start-up | no |
 | 4051 | 0x005f8240 | input_static_ctor |  | start-up | no |
 | 4052 | 0x005f8250 | input_register_atexit_dtor |  | start-up | no |
@@ -4067,171 +4067,171 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 4055 | 0x005f8280 | joy_device_list_static_ctor |  | start-up | no |
 | 4056 | 0x005f82a0 | joy_device_list_register_atexit_dtor |  | start-up | no |
 | 4057 | 0x005f82b0 | joy_device_list_static_dtor |  | start-up | no |
-| 4058 | 0x005f82d0 | screen_fade_static_init |  | start-up | no |
-| 4059 | 0x005f82e0 | screen_fade_static_ctor |  | start-up | no |
-| 4060 | 0x005f8310 | screen_fade_register_atexit_dtor |  | start-up | no |
-| 4061 | 0x005f8330 | thunk_stub_noop_cdecl_005f8340 |  | jump stub | no |
-| 4062 | 0x005f8340 | stub_noop_cdecl_005f8340 |  | empty | no |
-| 4063 | 0x005f8350 | thunk_stub_noop_cdecl_005f8360 |  | jump stub | no |
-| 4064 | 0x005f8360 | stub_noop_cdecl_005f8360 |  | empty | no |
+| 4058 | 0x005f82d0 | screen_fade_static_init |  | start-up | yes |
+| 4059 | 0x005f82e0 | screen_fade_static_ctor |  | start-up | yes |
+| 4060 | 0x005f8310 | screen_fade_register_atexit_dtor |  | start-up | yes |
+| 4061 | 0x005f8330 | thunk_stub_noop_cdecl_005f8340 |  | jump stub | yes |
+| 4062 | 0x005f8340 | stub_noop_cdecl_005f8340 |  | empty | yes |
+| 4063 | 0x005f8350 | thunk_stub_noop_cdecl_005f8360 |  | jump stub | yes |
+| 4064 | 0x005f8360 | stub_noop_cdecl_005f8360 |  | empty | yes |
 | 4065 | 0x005f8370 | force_feedback_manager_static_init |  | start-up | no |
 | 4066 | 0x005f8380 | force_feedback_manager_static_ctor |  | start-up | no |
 | 4067 | 0x005f8390 | force_feedback_manager_register_atexit_dtor |  | start-up | no |
 | 4068 | 0x005f83a0 | force_feedback_manager_static_dtor |  | start-up | no |
-| 4069 | 0x005f83b0 | engine_set_wbuffer | SetWBuffer | game | no |
+| 4069 | 0x005f83b0 | engine_set_wbuffer | SetWBuffer | game | yes |
 | 4070 | 0x005f83e0 | joy_devices_init |  | game | no |
 | 4071 | 0x005f8660 | joy_devices_done |  | game | no |
-| 4072 | 0x005f86c0 | engine_draw_overlay_callback | cbScene | game | no |
-| 4073 | 0x005f8700 | engine_new_mission | InternMissionInit | game | no |
-| 4074 | 0x005f9540 | engine_game_loop | GameLoopSingle | game | no |
-| 4075 | 0x005f98e0 | engine_igraph_error_callback |  | game | no |
-| 4076 | 0x005f99b0 | engine_main | main | game | no |
-| 4077 | 0x005fa2a0 | ls3d_setup_set_defaults |  | game | no |
-| 4078 | 0x005fa320 | engine_init | InitSystem | game | no |
-| 4079 | 0x005fb330 | engine_show_init_error | InitErrorMessageBox | game | no |
-| 4080 | 0x005fb4f0 | engine_shutdown | CloseSystem | game | no |
-| 4081 | 0x005fb6e0 | i3d_cache_model_create | C_I3D_cache<9I3D_model>::Create | game | no |
-| 4082 | 0x005fbaf0 | i3d_cache_model_add_dir | C_I3D_cache<9I3D_model>::AddDir | game | no |
-| 4083 | 0x005fbcb0 | string_base_init_concat |  | game | no |
-| 4084 | 0x005fbd10 | i3d_cache_model_del_dir | C_I3D_cache<9I3D_model>::DelDir | game | no |
-| 4085 | 0x005fbf20 | string_ref_assign |  | game | no |
-| 4086 | 0x005fbf60 | i3d_cache_model_resolve_name |  | game | no |
-| 4087 | 0x005fc260 | i3d_cache_base_model_dtor | C_I3D_cache_base<9I3D_model>::{dtor} | game | no |
-| 4088 | 0x005fc270 | i3d_cache_sound_create | C_I3D_cache<9I3D_sound>::Create | game | no |
-| 4089 | 0x005fc680 | i3d_cache_sound_add_dir | C_I3D_cache<9I3D_sound>::AddDir | game | no |
-| 4090 | 0x005fc830 | i3d_cache_sound_del_dir | C_I3D_cache<9I3D_sound>::DelDir | game | no |
-| 4091 | 0x005fca40 | i3d_cache_sound_resolve_name |  | game | no |
-| 4092 | 0x005fcd30 | i3d_cache_base_sound_dtor | C_I3D_cache_base<9I3D_sound>::{dtor} | game | no |
-| 4093 | 0x005fcd40 | i3d_cache_set_size | C_I3D_cache<9I3D_model>::SetCacheSize | game | no |
-| 4094 | 0x005fcd50 | i3d_cache_anim_open | C_I3D_cache<17I3D_animation_set>::Open | game | no |
-| 4095 | 0x005fd180 | i3d_cache_clear | C_I3D_cache<9I3D_model>::Clear | game | no |
-| 4096 | 0x005fd210 | i3d_cache_anim_add_dir | C_I3D_cache<17I3D_animation_set>::AddDir | game | no |
-| 4097 | 0x005fd3c0 | i3d_cache_anim_del_dir | C_I3D_cache<17I3D_animation_set>::DelDir | game | no |
-| 4098 | 0x005fd5d0 | i3d_cache_clear_dirs | C_I3D_cache<9I3D_model>::ClearDirs | game | no |
-| 4099 | 0x005fd640 | i3d_cache_num_dirs | C_I3D_cache<9I3D_model>::NumDirs | game | no |
-| 4100 | 0x005fd660 | i3d_cache_get_dir | C_I3D_cache<9I3D_model>::GetDir | game | no |
-| 4101 | 0x005fd680 | i3d_cache_anim_resolve_name |  | game | no |
-| 4102 | 0x005fd970 | i3d_cache_base_anim_dtor | C_I3D_cache_base<17I3D_animation_set>::{dtor} | game | no |
-| 4103 | 0x005fd980 | i3d_model_cache_duplicate | C_I3D_model_cache::Duplicate | game | no |
-| 4104 | 0x005fd9b0 | i3d_model_cache_cb_null_data | C_I3D_model_cache::cbNullData | game | no |
-| 4105 | 0x005fd9c0 | i3d_model_cache_create_new | C_I3D_model_cache::CreateNew | game | no |
-| 4106 | 0x005fd9d0 | i3d_sound_cache_duplicate | C_I3D_sound_cache::Duplicate | game | no |
-| 4107 | 0x005fda10 | i3d_sound_cache_create_new | C_I3D_sound_cache::CreateNew | game | no |
-| 4108 | 0x005fda20 | i3d_anim_cache_create_new | C_I3D_anim_cache::CreateNew | game | no |
-| 4109 | 0x005fda30 | i3d_cache_model_scalar_deleting_dtor |  | game | no |
-| 4110 | 0x005fda50 | i3d_cache_model_dtor | C_I3D_cache<9I3D_model>::{dtor} | game | no |
-| 4111 | 0x005fdb60 | i3d_cache_base_model_scalar_deleting_dtor |  | game | no |
-| 4112 | 0x005fdb80 | i3d_cache_sound_scalar_deleting_dtor |  | game | no |
-| 4113 | 0x005fdba0 | i3d_cache_sound_dtor | C_I3D_cache<9I3D_sound>::{dtor} | game | no |
-| 4114 | 0x005fdcb0 | i3d_cache_base_sound_scalar_deleting_dtor |  | game | no |
-| 4115 | 0x005fdcd0 | i3d_cache_anim_scalar_deleting_dtor |  | game | no |
-| 4116 | 0x005fdcf0 | i3d_cache_anim_dtor | C_I3D_cache<17I3D_animation_set>::{dtor} | game | no |
-| 4117 | 0x005fde00 | i3d_cache_base_anim_scalar_deleting_dtor |  | game | no |
-| 4118 | 0x005fde20 | string_vector_destroy |  | game | no |
-| 4119 | 0x005fde80 | i3d_cache_items_vector_destroy |  | game | no |
-| 4120 | 0x005fdec0 | string_range_release |  | game | no |
-| 4121 | 0x005fdef0 | string_vector_insert_n |  | game | no |
-| 4122 | 0x005fe190 | string_range_uninit_copy |  | game | no |
-| 4123 | 0x005fe1d0 | string_range_uninit_fill_n |  | game | no |
+| 4072 | 0x005f86c0 | engine_draw_overlay_callback | cbScene | game | yes |
+| 4073 | 0x005f8700 | engine_new_mission | InternMissionInit | game | yes |
+| 4074 | 0x005f9540 | engine_game_loop | GameLoopSingle | game | yes |
+| 4075 | 0x005f98e0 | engine_igraph_error_callback |  | game | yes |
+| 4076 | 0x005f99b0 | engine_main | main | game | yes |
+| 4077 | 0x005fa2a0 | ls3d_setup_set_defaults |  | game | yes |
+| 4078 | 0x005fa320 | engine_init | InitSystem | game | yes |
+| 4079 | 0x005fb330 | engine_show_init_error | InitErrorMessageBox | game | yes |
+| 4080 | 0x005fb4f0 | engine_shutdown | CloseSystem | game | yes |
+| 4081 | 0x005fb6e0 | i3d_cache_model_create | C_I3D_cache<9I3D_model>::Create | game | yes |
+| 4082 | 0x005fbaf0 | i3d_cache_model_add_dir | C_I3D_cache<9I3D_model>::AddDir | game | yes |
+| 4083 | 0x005fbcb0 | string_base_init_concat |  | game | yes |
+| 4084 | 0x005fbd10 | i3d_cache_model_del_dir | C_I3D_cache<9I3D_model>::DelDir | game | yes |
+| 4085 | 0x005fbf20 | string_ref_assign |  | game | yes |
+| 4086 | 0x005fbf60 | i3d_cache_model_resolve_name |  | game | yes |
+| 4087 | 0x005fc260 | i3d_cache_base_model_dtor | C_I3D_cache_base<9I3D_model>::{dtor} | game | yes |
+| 4088 | 0x005fc270 | i3d_cache_sound_create | C_I3D_cache<9I3D_sound>::Create | game | yes |
+| 4089 | 0x005fc680 | i3d_cache_sound_add_dir | C_I3D_cache<9I3D_sound>::AddDir | game | yes |
+| 4090 | 0x005fc830 | i3d_cache_sound_del_dir | C_I3D_cache<9I3D_sound>::DelDir | game | yes |
+| 4091 | 0x005fca40 | i3d_cache_sound_resolve_name |  | game | yes |
+| 4092 | 0x005fcd30 | i3d_cache_base_sound_dtor | C_I3D_cache_base<9I3D_sound>::{dtor} | game | yes |
+| 4093 | 0x005fcd40 | i3d_cache_set_size | C_I3D_cache<9I3D_model>::SetCacheSize | game | yes |
+| 4094 | 0x005fcd50 | i3d_cache_anim_open | C_I3D_cache<17I3D_animation_set>::Open | game | yes |
+| 4095 | 0x005fd180 | i3d_cache_clear | C_I3D_cache<9I3D_model>::Clear | game | yes |
+| 4096 | 0x005fd210 | i3d_cache_anim_add_dir | C_I3D_cache<17I3D_animation_set>::AddDir | game | yes |
+| 4097 | 0x005fd3c0 | i3d_cache_anim_del_dir | C_I3D_cache<17I3D_animation_set>::DelDir | game | yes |
+| 4098 | 0x005fd5d0 | i3d_cache_clear_dirs | C_I3D_cache<9I3D_model>::ClearDirs | game | yes |
+| 4099 | 0x005fd640 | i3d_cache_num_dirs | C_I3D_cache<9I3D_model>::NumDirs | game | yes |
+| 4100 | 0x005fd660 | i3d_cache_get_dir | C_I3D_cache<9I3D_model>::GetDir | game | yes |
+| 4101 | 0x005fd680 | i3d_cache_anim_resolve_name |  | game | yes |
+| 4102 | 0x005fd970 | i3d_cache_base_anim_dtor | C_I3D_cache_base<17I3D_animation_set>::{dtor} | game | yes |
+| 4103 | 0x005fd980 | i3d_model_cache_duplicate | C_I3D_model_cache::Duplicate | game | yes |
+| 4104 | 0x005fd9b0 | i3d_model_cache_cb_null_data | C_I3D_model_cache::cbNullData | game | yes |
+| 4105 | 0x005fd9c0 | i3d_model_cache_create_new | C_I3D_model_cache::CreateNew | game | yes |
+| 4106 | 0x005fd9d0 | i3d_sound_cache_duplicate | C_I3D_sound_cache::Duplicate | game | yes |
+| 4107 | 0x005fda10 | i3d_sound_cache_create_new | C_I3D_sound_cache::CreateNew | game | yes |
+| 4108 | 0x005fda20 | i3d_anim_cache_create_new | C_I3D_anim_cache::CreateNew | game | yes |
+| 4109 | 0x005fda30 | i3d_cache_model_scalar_deleting_dtor |  | game | yes |
+| 4110 | 0x005fda50 | i3d_cache_model_dtor | C_I3D_cache<9I3D_model>::{dtor} | game | yes |
+| 4111 | 0x005fdb60 | i3d_cache_base_model_scalar_deleting_dtor |  | game | yes |
+| 4112 | 0x005fdb80 | i3d_cache_sound_scalar_deleting_dtor |  | game | yes |
+| 4113 | 0x005fdba0 | i3d_cache_sound_dtor | C_I3D_cache<9I3D_sound>::{dtor} | game | yes |
+| 4114 | 0x005fdcb0 | i3d_cache_base_sound_scalar_deleting_dtor |  | game | yes |
+| 4115 | 0x005fdcd0 | i3d_cache_anim_scalar_deleting_dtor |  | game | yes |
+| 4116 | 0x005fdcf0 | i3d_cache_anim_dtor | C_I3D_cache<17I3D_animation_set>::{dtor} | game | yes |
+| 4117 | 0x005fde00 | i3d_cache_base_anim_scalar_deleting_dtor |  | game | yes |
+| 4118 | 0x005fde20 | string_vector_destroy |  | game | yes |
+| 4119 | 0x005fde80 | i3d_cache_items_vector_destroy |  | game | yes |
+| 4120 | 0x005fdec0 | string_range_release |  | game | yes |
+| 4121 | 0x005fdef0 | string_vector_insert_n |  | game | yes |
+| 4122 | 0x005fe190 | string_range_uninit_copy |  | game | yes |
+| 4123 | 0x005fe1d0 | string_range_uninit_fill_n |  | game | yes |
 | 4124 | 0x005fe200 | anim_track_table_copy_range |  | game | yes |
-| 4125 | 0x005fe420 | string_range_fill |  | game | no |
-| 4126 | 0x005fe460 | string_range_copy_backward |  | game | no |
-| 4127 | 0x005fe4b0 | string_ref_construct_at |  | game | no |
-| 4128 | 0x005fe4c0 | string_ref_scalar_deleting_dtor |  | game | no |
+| 4125 | 0x005fe420 | string_range_fill |  | game | yes |
+| 4126 | 0x005fe460 | string_range_copy_backward |  | game | yes |
+| 4127 | 0x005fe4b0 | string_ref_construct_at |  | game | yes |
+| 4128 | 0x005fe4c0 | string_ref_scalar_deleting_dtor |  | game | yes |
 | 4129 | 0x005fe4f0 | crt_static_init_guard_005fe4f0 |  | start-up | no |
 | 4130 | 0x005fe510 | crt_atexit_register_005fe510 |  | start-up | no |
 | 4131 | 0x005fe520 | crt_static_init_guard_005fe520 |  | start-up | no |
 | 4132 | 0x005fe540 | crt_atexit_register_005fe540 |  | start-up | no |
-| 4133 | 0x005fe550 | frame_map_key_less |  | game | no |
-| 4134 | 0x005fe5b0 | mission_ctor | C_mission::{ctor} | game | no |
-| 4135 | 0x005fe6b0 | mission_dtor | C_mission::{dtor} | game | no |
-| 4136 | 0x005fe7d0 | mission_init | C_mission::Init | game | no |
-| 4137 | 0x005fe950 | mission_uninit | C_mission::UnInit | game | no |
-| 4138 | 0x005feac0 | mission_add_anim_model | C_mission::AddAnimModel | game | no |
-| 4139 | 0x005fecb0 | mission_del_anim_model | C_mission::DelAnimModel | game | no |
-| 4140 | 0x005fed10 | mission_clear_game_anim_models | C_mission::ClearGameAnimModels | game | no |
-| 4141 | 0x005fed70 | mission_create_actor | C_mission::CreateActor | game | no |
-| 4142 | 0x005ff400 | mission_add_actor | C_mission::AddActor | game | no |
-| 4143 | 0x005ff5e0 | mission_unload_actor | C_mission::UnloadActor | game | no |
-| 4144 | 0x005ff690 | mission_del_actor | C_mission::DelActor | game | no |
-| 4145 | 0x005ff7a0 | mission_del_actors | C_mission::DelActors | game | no |
-| 4146 | 0x005ff860 | mission_del_not_me_actors | C_mission::DelNotMeActors | game | no |
-| 4147 | 0x005ff980 | mission_is_persistent_actor |  | game | no |
-| 4148 | 0x005ff9f0 | mission_find_actor_by_name | C_mission::FindActorByName | game | no |
-| 4149 | 0x005ffa80 | mission_global_program_game_init | C_mission::GlobalProgramGameInit | game | no |
-| 4150 | 0x005ffab0 | mission_global_program_game_done | C_mission::GlobalProgramGameDone | game | no |
-| 4151 | 0x005ffae0 | mission_global_program_run | C_mission::GlobalProgramRun | game | no |
-| 4152 | 0x005ffb40 | mission_close | C_mission::Close | game | no |
-| 4153 | 0x005ffd40 | mission_tick | C_mission::Tick | game | no |
-| 4154 | 0x005ffeb0 | scene_load_report_progress | ShowProgress | game | no |
-| 4155 | 0x005fff30 | mission_open | C_mission::Open | game | no |
-| 4156 | 0x00600540 | scene_load_progress_callback | __SceneErrFnc | game | no |
-| 4157 | 0x00600560 | scene_fill_sector_bits | C_mission::S_hlp$4890Mission_cpp::cbSectorBitFill | game | no |
-| 4158 | 0x006005a0 | mission_open_bin | C_mission::OpenBin | game | no |
+| 4133 | 0x005fe550 | frame_map_key_less |  | game | yes |
+| 4134 | 0x005fe5b0 | mission_ctor | C_mission::{ctor} | game | yes |
+| 4135 | 0x005fe6b0 | mission_dtor | C_mission::{dtor} | game | yes |
+| 4136 | 0x005fe7d0 | mission_init | C_mission::Init | game | yes |
+| 4137 | 0x005fe950 | mission_uninit | C_mission::UnInit | game | yes |
+| 4138 | 0x005feac0 | mission_add_anim_model | C_mission::AddAnimModel | game | yes |
+| 4139 | 0x005fecb0 | mission_del_anim_model | C_mission::DelAnimModel | game | yes |
+| 4140 | 0x005fed10 | mission_clear_game_anim_models | C_mission::ClearGameAnimModels | game | yes |
+| 4141 | 0x005fed70 | mission_create_actor | C_mission::CreateActor | game | yes |
+| 4142 | 0x005ff400 | mission_add_actor | C_mission::AddActor | game | yes |
+| 4143 | 0x005ff5e0 | mission_unload_actor | C_mission::UnloadActor | game | yes |
+| 4144 | 0x005ff690 | mission_del_actor | C_mission::DelActor | game | yes |
+| 4145 | 0x005ff7a0 | mission_del_actors | C_mission::DelActors | game | yes |
+| 4146 | 0x005ff860 | mission_del_not_me_actors | C_mission::DelNotMeActors | game | yes |
+| 4147 | 0x005ff980 | mission_is_persistent_actor |  | game | yes |
+| 4148 | 0x005ff9f0 | mission_find_actor_by_name | C_mission::FindActorByName | game | yes |
+| 4149 | 0x005ffa80 | mission_global_program_game_init | C_mission::GlobalProgramGameInit | game | yes |
+| 4150 | 0x005ffab0 | mission_global_program_game_done | C_mission::GlobalProgramGameDone | game | yes |
+| 4151 | 0x005ffae0 | mission_global_program_run | C_mission::GlobalProgramRun | game | yes |
+| 4152 | 0x005ffb40 | mission_close | C_mission::Close | game | yes |
+| 4153 | 0x005ffd40 | mission_tick | C_mission::Tick | game | yes |
+| 4154 | 0x005ffeb0 | scene_load_report_progress | ShowProgress | game | yes |
+| 4155 | 0x005fff30 | mission_open | C_mission::Open | game | yes |
+| 4156 | 0x00600540 | scene_load_progress_callback | __SceneErrFnc | game | yes |
+| 4157 | 0x00600560 | scene_fill_sector_bits | C_mission::S_hlp$4890Mission_cpp::cbSectorBitFill | game | yes |
+| 4158 | 0x006005a0 | mission_open_bin | C_mission::OpenBin | game | yes |
 | 4159 | 0x006047a0 | uv_scroll_channel_init |  | game | no |
 | 4160 | 0x006047d0 | uv_scroll_add_channel |  | game | no |
-| 4161 | 0x00604a10 | string_append_cstr_in_place |  | game | no |
-| 4162 | 0x00604b20 | scene_register_frame_by_name_cb |  | game | no |
-| 4163 | 0x00604c20 | frame_map_destroy |  | game | no |
-| 4164 | 0x00604ce0 | mission_fade_in_object | C_mission::AddTimeTransparentObject | game | no |
-| 4165 | 0x00604ef0 | mission_finish_object_fade_ins | C_mission::FinishTimeTransparentObjects | game | no |
-| 4166 | 0x00604f70 | mission_update_settings | C_mission::UpdateSettings | game | no |
-| 4167 | 0x00605010 | mission_restore_settings | C_mission::RestoreSettings | game | no |
-| 4168 | 0x00605060 | mission_settings_set_details_scale |  | game | no |
-| 4169 | 0x006050a0 | mission_settings_set_draw_distance_scale |  | game | no |
-| 4170 | 0x006050e0 | mission_settings_set_effects_quality |  | game | no |
-| 4171 | 0x00605110 | mission_settings_set_sounds_quality |  | game | no |
-| 4172 | 0x00605140 | mission_settings_set_shadow_quality |  | game | no |
-| 4173 | 0x006051a0 | mission_settings_get_shadow_quality_idx |  | game | no |
-| 4174 | 0x006051f0 | mission_settings_set_particles_quality |  | game | no |
-| 4175 | 0x00605220 | mission_get_scene_bounds |  | game | no |
-| 4176 | 0x00605250 | scene_accumulate_frame_bounds |  | game | no |
-| 4177 | 0x00605340 | mission_actor_cache_store | C_mission::FrmActBuff_StoreActor | game | no |
+| 4161 | 0x00604a10 | string_append_cstr_in_place |  | game | yes |
+| 4162 | 0x00604b20 | scene_register_frame_by_name_cb |  | game | yes |
+| 4163 | 0x00604c20 | frame_map_destroy |  | game | yes |
+| 4164 | 0x00604ce0 | mission_fade_in_object | C_mission::AddTimeTransparentObject | game | yes |
+| 4165 | 0x00604ef0 | mission_finish_object_fade_ins | C_mission::FinishTimeTransparentObjects | game | yes |
+| 4166 | 0x00604f70 | mission_update_settings | C_mission::UpdateSettings | game | yes |
+| 4167 | 0x00605010 | mission_restore_settings | C_mission::RestoreSettings | game | yes |
+| 4168 | 0x00605060 | mission_settings_set_details_scale |  | game | yes |
+| 4169 | 0x006050a0 | mission_settings_set_draw_distance_scale |  | game | yes |
+| 4170 | 0x006050e0 | mission_settings_set_effects_quality |  | game | yes |
+| 4171 | 0x00605110 | mission_settings_set_sounds_quality |  | game | yes |
+| 4172 | 0x00605140 | mission_settings_set_shadow_quality |  | game | yes |
+| 4173 | 0x006051a0 | mission_settings_get_shadow_quality_idx |  | game | yes |
+| 4174 | 0x006051f0 | mission_settings_set_particles_quality |  | game | yes |
+| 4175 | 0x00605220 | mission_get_scene_bounds |  | game | yes |
+| 4176 | 0x00605250 | scene_accumulate_frame_bounds |  | game | yes |
+| 4177 | 0x00605340 | mission_actor_cache_store | C_mission::FrmActBuff_StoreActor | game | yes |
 | 4178 | 0x00605630 | car_clear_all_seat_owners | ClearCarSeats | game | no |
-| 4179 | 0x00605670 | mission_model_cache_store | C_mission::FrmActBuff_StoreModel | game | no |
-| 4180 | 0x006058e0 | mission_actor_cache_take | C_mission::FrmActBuff_GetActor | game | no |
-| 4181 | 0x00605a30 | mission_model_cache_take | C_mission::FrmActBuff_GetModel | game | no |
-| 4182 | 0x00605b30 | mission_active_actor_store | C_mission::FrmActBuff_StoreActiveActor | game | no |
-| 4183 | 0x00605d40 | mission_active_actor_drop | C_mission::FrmActBuff_RemoveActiveActor | game | no |
-| 4184 | 0x00605dd0 | mission_active_actor_take | C_mission::FrmActBuff_IsActiveActor | game | no |
-| 4185 | 0x00605e90 | mission_actor_sound_cache_store | C_mission::FrmActBuff_StoreActorSound | game | no |
-| 4186 | 0x00606100 | mission_actor_sound_cache_take | C_mission::FrmActBuff_GetActorSound | game | no |
-| 4187 | 0x006061d0 | mission_carry_caches_clear | C_mission::FrmActBuff_ClearAll | game | no |
-| 4188 | 0x00606370 | i3d_dummy_set_bound_box |  | game | no |
-| 4189 | 0x00606390 | mission_get_uv_scroll |  | game | no |
-| 4190 | 0x006063a0 | vec_dword_push_back_by_ref |  | game | no |
-| 4191 | 0x00606550 | vec_count_stride_0x10 |  | game | no |
-| 4192 | 0x00606570 | vec_count_stride_0xc |  | game | no |
+| 4179 | 0x00605670 | mission_model_cache_store | C_mission::FrmActBuff_StoreModel | game | yes |
+| 4180 | 0x006058e0 | mission_actor_cache_take | C_mission::FrmActBuff_GetActor | game | yes |
+| 4181 | 0x00605a30 | mission_model_cache_take | C_mission::FrmActBuff_GetModel | game | yes |
+| 4182 | 0x00605b30 | mission_active_actor_store | C_mission::FrmActBuff_StoreActiveActor | game | yes |
+| 4183 | 0x00605d40 | mission_active_actor_drop | C_mission::FrmActBuff_RemoveActiveActor | game | yes |
+| 4184 | 0x00605dd0 | mission_active_actor_take | C_mission::FrmActBuff_IsActiveActor | game | yes |
+| 4185 | 0x00605e90 | mission_actor_sound_cache_store | C_mission::FrmActBuff_StoreActorSound | game | yes |
+| 4186 | 0x00606100 | mission_actor_sound_cache_take | C_mission::FrmActBuff_GetActorSound | game | yes |
+| 4187 | 0x006061d0 | mission_carry_caches_clear | C_mission::FrmActBuff_ClearAll | game | yes |
+| 4188 | 0x00606370 | i3d_dummy_set_bound_box |  | game | yes |
+| 4189 | 0x00606390 | mission_get_uv_scroll |  | game | yes |
+| 4190 | 0x006063a0 | vec_dword_push_back_by_ref |  | game | yes |
+| 4191 | 0x00606550 | vec_count_stride_0x10 |  | game | yes |
+| 4192 | 0x00606570 | vec_count_stride_0xc |  | game | yes |
 | 4193 | 0x00606590 | roads_nodes_clear | std::__vector_deleter<13S_road_node_1,Q23std26allocator<13S_road_node_1>>::clear | game | yes |
 | 4194 | 0x006065c0 | actor_mark_scene_placed |  | game | yes |
-| 4195 | 0x006065d0 | vec_index_addr_stride_0x8 |  | game | no |
-| 4196 | 0x006065e0 | frame_map_at_or_insert |  | game | no |
-| 4197 | 0x00606690 | i3d_cache_items_clear |  | game | no |
+| 4195 | 0x006065d0 | vec_index_addr_stride_0x8 |  | game | yes |
+| 4196 | 0x006065e0 | frame_map_at_or_insert |  | game | yes |
+| 4197 | 0x00606690 | i3d_cache_items_clear |  | game | yes |
 | 4198 | 0x00606700 | roads_crossings_erase_range | std::__vector_imp<17S_road_crossing_1,Q23std30allocator<17S_road_crossing_1>,0>::erase | game | yes |
-| 4199 | 0x00606750 | game_ctor |  | game | no |
-| 4200 | 0x00606e20 | game_dtor |  | game | no |
+| 4199 | 0x00606750 | game_ctor |  | game | yes |
+| 4200 | 0x00606e20 | game_dtor |  | game | yes |
 | 4201 | 0x00607400 | uv_scroll_clear_channels |  | game | no |
 | 4202 | 0x00607450 | glass_shatter_dtor |  | game | no |
-| 4203 | 0x00607500 | folded_vector_pair_free_at_0x04_0x14_00607500 |  | game | no |
-| 4204 | 0x00607530 | frame_map_insert |  | game | no |
-| 4205 | 0x00607610 | frame_map_ctor |  | game | no |
-| 4206 | 0x00607640 | frame_map_begin |  | game | no |
-| 4207 | 0x00607650 | frame_map_pair_construct |  | game | no |
-| 4208 | 0x00607670 | i3d_cache_items_erase_range |  | game | no |
-| 4209 | 0x00607710 | chunk_get_dta_handle |  | game | no |
-| 4210 | 0x00607720 | chunk_read_dword_and_leave |  | game | no |
-| 4211 | 0x00607820 | frame_map_insert_00607820 |  | game | no |
-| 4212 | 0x00607a80 | frame_map_erase_node |  | game | no |
-| 4213 | 0x00607e70 | frame_map_destroy_subtree |  | game | no |
-| 4214 | 0x00607ec0 | frame_map_init |  | game | no |
+| 4203 | 0x00607500 | folded_vector_pair_free_at_0x04_0x14_00607500 |  | game | yes |
+| 4204 | 0x00607530 | frame_map_insert |  | game | yes |
+| 4205 | 0x00607610 | frame_map_ctor |  | game | yes |
+| 4206 | 0x00607640 | frame_map_begin |  | game | yes |
+| 4207 | 0x00607650 | frame_map_pair_construct |  | game | yes |
+| 4208 | 0x00607670 | i3d_cache_items_erase_range |  | game | yes |
+| 4209 | 0x00607710 | chunk_get_dta_handle |  | game | yes |
+| 4210 | 0x00607720 | chunk_read_dword_and_leave |  | game | yes |
+| 4211 | 0x00607820 | frame_map_insert_00607820 |  | game | yes |
+| 4212 | 0x00607a80 | frame_map_erase_node |  | game | yes |
+| 4213 | 0x00607e70 | frame_map_destroy_subtree |  | game | yes |
+| 4214 | 0x00607ec0 | frame_map_init |  | game | yes |
 | 4215 | 0x00607f40 | stl_fill_n_stride_0x1c |  | library | no |
-| 4216 | 0x00607f70 | frame_map_insert_node |  | game | no |
-| 4217 | 0x006081e0 | frame_map_rotate_left |  | game | no |
-| 4218 | 0x00608240 | frame_map_rotate_right |  | game | no |
-| 4219 | 0x006082a0 | frame_map_alloc_node |  | game | no |
-| 4220 | 0x006082c0 | frame_map_iter_decrement |  | game | no |
-| 4221 | 0x00608320 | frame_map_iter_increment |  | game | no |
-| 4222 | 0x00608370 | frame_map_pair_copy_construct |  | game | no |
+| 4216 | 0x00607f70 | frame_map_insert_node |  | game | yes |
+| 4217 | 0x006081e0 | frame_map_rotate_left |  | game | yes |
+| 4218 | 0x00608240 | frame_map_rotate_right |  | game | yes |
+| 4219 | 0x006082a0 | frame_map_alloc_node |  | game | yes |
+| 4220 | 0x006082c0 | frame_map_iter_decrement |  | game | yes |
+| 4221 | 0x00608320 | frame_map_iter_increment |  | game | yes |
+| 4222 | 0x00608370 | frame_map_pair_copy_construct |  | game | yes |
 | 4223 | 0x00608390 | crt_static_init_guard |  | library | no |
 | 4224 | 0x006083b0 | crt_register_atexit_stub |  | library | no |
 | 4225 | 0x006083c0 | web_node_dtor | C_web_node::{dtor} | game | yes |
@@ -4262,8 +4262,8 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 4250 | 0x0060afd0 | web_path_sort_nodes_by_x | C_web_path::SortNodesByX | game | yes |
 | 4251 | 0x0060b120 | web_path_is_sorted_by_x | C_web_path::IsSorted | game | yes |
 | 4252 | 0x0060b150 | web_path_clear_marker_bits | C_web_path::DeRiciConns | game | yes |
-| 4253 | 0x0060b1a0 | stub_noop_args8_0060b1a0 |  | empty | no |
-| 4254 | 0x0060b1b0 | vector_uint_append_all | _STDVECTCOPY | game | no |
+| 4253 | 0x0060b1a0 | stub_noop_args8_0060b1a0 |  | empty | yes |
+| 4254 | 0x0060b1b0 | vector_uint_append_all | _STDVECTCOPY | game | yes |
 | 4255 | 0x0060b370 | web_graph_dfs_expand | nodeproc | game | yes |
 | 4256 | 0x0060b680 | web_path_find_path_jipo | C_web_path::FindPathCompFuncJIPO | game | yes |
 | 4257 | 0x0060b6f0 | web_conn_ctor | C_web_connection::{ctor} | game | yes |
@@ -4271,54 +4271,54 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 4259 | 0x0060b710 | web_node_ctor | C_web_node::{ctor} | game | yes |
 | 4260 | 0x0060b740 | crt_static_init_guard_0060b740 |  | start-up | no |
 | 4261 | 0x0060b760 | crt_atexit_register_0060b760 |  | start-up | no |
-| 4262 | 0x0060b770 | best_time_ctor | C_best_time::{ctor} | game | no |
-| 4263 | 0x0060b7a0 | circuit_ctor | C_circuit::{ctor} | game | no |
+| 4262 | 0x0060b770 | best_time_ctor | C_best_time::{ctor} | game | yes |
+| 4263 | 0x0060b7a0 | circuit_ctor | C_circuit::{ctor} | game | yes |
 | 4264 | 0x0060b880 | circuit_dtor | C_circuit::{dtor} | game | no |
-| 4265 | 0x0060ba00 | circuit_load_gates_from_scene | C_circuit::LoadGatesFromScene | game | no |
-| 4266 | 0x0060bda0 | circuit_get_first_gate | C_circuit::GetFirstGate | game | no |
-| 4267 | 0x0060bdc0 | circuit_clear_gates | C_circuit::ClearGates | game | no |
-| 4268 | 0x0060be10 | circuit_clear_paths | C_circuit::ClearPaths | game | no |
-| 4269 | 0x0060be70 | circuit_clear_race_cams | C_circuit::ClearRaceCams | game | no |
-| 4270 | 0x0060bed0 | circuit_load_path | C_circuit::LoadPaths | game | no |
-| 4271 | 0x0060bfb0 | circuit_determine_race_cams | C_circuit::DetermineRaceCams | game | no |
-| 4272 | 0x0060c0a0 | circuit_save_best_times | C_circuit::SaveBestTimes | game | no |
-| 4273 | 0x0060c130 | circuit_load_best_times | C_circuit::LoadBestTimesDta | game | no |
-| 4274 | 0x0060c360 | circuit_get_class_qualify_time_min |  | game | no |
-| 4275 | 0x0060c380 | circuit_get_class_qualify_time_max |  | game | no |
+| 4265 | 0x0060ba00 | circuit_load_gates_from_scene | C_circuit::LoadGatesFromScene | game | yes |
+| 4266 | 0x0060bda0 | circuit_get_first_gate | C_circuit::GetFirstGate | game | yes |
+| 4267 | 0x0060bdc0 | circuit_clear_gates | C_circuit::ClearGates | game | yes |
+| 4268 | 0x0060be10 | circuit_clear_paths | C_circuit::ClearPaths | game | yes |
+| 4269 | 0x0060be70 | circuit_clear_race_cams | C_circuit::ClearRaceCams | game | yes |
+| 4270 | 0x0060bed0 | circuit_load_path | C_circuit::LoadPaths | game | yes |
+| 4271 | 0x0060bfb0 | circuit_determine_race_cams | C_circuit::DetermineRaceCams | game | yes |
+| 4272 | 0x0060c0a0 | circuit_save_best_times | C_circuit::SaveBestTimes | game | yes |
+| 4273 | 0x0060c130 | circuit_load_best_times | C_circuit::LoadBestTimesDta | game | yes |
+| 4274 | 0x0060c360 | circuit_get_class_qualify_time_min |  | game | yes |
+| 4275 | 0x0060c380 | circuit_get_class_qualify_time_max |  | game | yes |
 | 4276 | 0x0060c3a0 | champ_circuit_ctor | C_champ_circuit::{ctor} | game | no |
 | 4277 | 0x0060c3e0 | champ_circuit_dtor | C_champ_circuit::{dtor} | game | no |
-| 4278 | 0x0060c450 | champ_circuit_load_profile | C_champ_circuit::LoadProfile | game | no |
-| 4279 | 0x0060c4c0 | champ_circuit_save_profile | C_champ_circuit::SaveProfile | game | no |
-| 4280 | 0x0060c520 | champ_circuit_set_lock_state | C_champ_circuit::SetLockState | game | no |
-| 4281 | 0x0060c540 | champ_circuit_final_positions_set | C_champ_circuit::FinalPositionsSet | game | no |
-| 4282 | 0x0060c640 | championship_ctor | C_championship::{ctor} | game | no |
+| 4278 | 0x0060c450 | champ_circuit_load_profile | C_champ_circuit::LoadProfile | game | yes |
+| 4279 | 0x0060c4c0 | champ_circuit_save_profile | C_champ_circuit::SaveProfile | game | yes |
+| 4280 | 0x0060c520 | champ_circuit_set_lock_state | C_champ_circuit::SetLockState | game | yes |
+| 4281 | 0x0060c540 | champ_circuit_final_positions_set | C_champ_circuit::FinalPositionsSet | game | yes |
+| 4282 | 0x0060c640 | championship_ctor | C_championship::{ctor} | game | yes |
 | 4283 | 0x0060c6a0 | championship_dtor | C_championship::{dtor} | game | no |
-| 4284 | 0x0060c7d0 | championship_add_circuit | C_championship::AddCircuit | game | no |
-| 4285 | 0x0060c980 | championship_load_profile | C_championship::LoadProfile | game | no |
-| 4286 | 0x0060c9f0 | championship_save_profile | C_championship::SaveProfile | game | no |
-| 4287 | 0x0060ca60 | championship_set_opponents | C_championship::SetOpponents | game | no |
-| 4288 | 0x0060cc60 | racing_fill_champ_results | C_racing::FillChampResults | game | no |
-| 4289 | 0x0060cda0 | opponent_ctor | C_opponent::{ctor} | game | no |
-| 4290 | 0x0060ce50 | opponent_ctor_with_id | C_opponent::{ctor} | game | no |
-| 4291 | 0x0060cf00 | opponent_dtor | C_opponent::{dtor} | game | no |
-| 4292 | 0x0060cf10 | opponent_game_done | C_opponent::GameDone | game | no |
-| 4293 | 0x0060cfa0 | opponent_game_init | C_opponent::GameInit | game | no |
-| 4294 | 0x0060e000 | opponent_create_driver | C_opponent::CreateDriver | game | no |
-| 4295 | 0x0060e0d0 | opponent_recover | C_opponent::Recover | game | no |
-| 4296 | 0x0060eb40 | opponent_do_recover | C_opponent::DoRecover | game | no |
-| 4297 | 0x0060ed10 | opponent_tick_recover | C_opponent::TickRecover | game | no |
-| 4298 | 0x0060ee40 | opponent_create_driver_path | C_opponent::CreateDriverPath | game | no |
-| 4299 | 0x0060f6c0 | racing_set_race_camera_index | C_racing::SetRCamIndex | game | no |
+| 4284 | 0x0060c7d0 | championship_add_circuit | C_championship::AddCircuit | game | yes |
+| 4285 | 0x0060c980 | championship_load_profile | C_championship::LoadProfile | game | yes |
+| 4286 | 0x0060c9f0 | championship_save_profile | C_championship::SaveProfile | game | yes |
+| 4287 | 0x0060ca60 | championship_set_opponents | C_championship::SetOpponents | game | yes |
+| 4288 | 0x0060cc60 | racing_fill_champ_results | C_racing::FillChampResults | game | yes |
+| 4289 | 0x0060cda0 | opponent_ctor | C_opponent::{ctor} | game | yes |
+| 4290 | 0x0060ce50 | opponent_ctor_with_id | C_opponent::{ctor} | game | yes |
+| 4291 | 0x0060cf00 | opponent_dtor | C_opponent::{dtor} | game | yes |
+| 4292 | 0x0060cf10 | opponent_game_done | C_opponent::GameDone | game | yes |
+| 4293 | 0x0060cfa0 | opponent_game_init | C_opponent::GameInit | game | yes |
+| 4294 | 0x0060e000 | opponent_create_driver | C_opponent::CreateDriver | game | yes |
+| 4295 | 0x0060e0d0 | opponent_recover | C_opponent::Recover | game | yes |
+| 4296 | 0x0060eb40 | opponent_do_recover | C_opponent::DoRecover | game | yes |
+| 4297 | 0x0060ed10 | opponent_tick_recover | C_opponent::TickRecover | game | yes |
+| 4298 | 0x0060ee40 | opponent_create_driver_path | C_opponent::CreateDriverPath | game | yes |
+| 4299 | 0x0060f6c0 | racing_set_race_camera_index | C_racing::SetRCamIndex | game | yes |
 | 4300 | 0x0060f750 | opponent_get_race_points | C_opponent::GetRacePoints | game | no |
-| 4301 | 0x0060f7c0 | opponent_get_race_points_for_place | C_opponent::GetRacePoints | game | no |
-| 4302 | 0x0060f830 | opponent_set_death | C_opponent::SetDeath | game | no |
-| 4303 | 0x0060f910 | racing_ctor | C_racing::{ctor} | game | no |
+| 4301 | 0x0060f7c0 | opponent_get_race_points_for_place | C_opponent::GetRacePoints | game | yes |
+| 4302 | 0x0060f830 | opponent_set_death | C_opponent::SetDeath | game | yes |
+| 4303 | 0x0060f910 | racing_ctor | C_racing::{ctor} | game | yes |
 | 4304 | 0x0060fb30 | gif_vector_ctor |  | game | no |
 | 4305 | 0x0060fb50 | racing_dtor | C_racing::{dtor} | game | no |
-| 4306 | 0x0060fc90 | racing_load_circuits | C_racing::LoadCircuits | game | no |
-| 4307 | 0x0060ff10 | racing_load_champs | C_racing::LoadChamps | game | no |
-| 4308 | 0x00610230 | racing_get_circuit | C_racing::GetCircuit | game | no |
-| 4309 | 0x00610260 | racing_get_current_circuit | C_racing::GetCurrentCircuit | game | no |
+| 4306 | 0x0060fc90 | racing_load_circuits | C_racing::LoadCircuits | game | yes |
+| 4307 | 0x0060ff10 | racing_load_champs | C_racing::LoadChamps | game | yes |
+| 4308 | 0x00610230 | racing_get_circuit | C_racing::GetCircuit | game | yes |
+| 4309 | 0x00610260 | racing_get_current_circuit | C_racing::GetCurrentCircuit | game | yes |
 | 4310 | 0x00610270 | racing_set_current_champ | C_racing::SetCurrentChamp | game | no |
 | 4311 | 0x006102f0 | racing_set_current_champ_circuit | C_racing::SetCurrentChampCircuit | game | no |
 | 4312 | 0x00610370 | racing_add_opponents | C_racing::AddOpponents | game | no |
@@ -4326,80 +4326,80 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 4314 | 0x00610480 | racing_add_racer_for_ai_slot |  | game | no |
 | 4315 | 0x00610510 | racing_bind_local_player_racer |  | game | no |
 | 4316 | 0x00610540 | racing_add_opponent | C_racing::AddOpponent | game | no |
-| 4317 | 0x006105b0 | racing_generate_opponents | C_racing::GenerateOpponents | game | no |
+| 4317 | 0x006105b0 | racing_generate_opponents | C_racing::GenerateOpponents | game | yes |
 | 4318 | 0x00610810 | racing_clear_opponents | C_racing::ClearOpponents | game | no |
-| 4319 | 0x00610870 | racing_get_opponent_count | C_racing::GetOpponentCount | game | no |
-| 4320 | 0x00610880 | racing_fill_opponent_name_and_model | C_racing::FillOpponentNameModel | game | no |
-| 4321 | 0x00610a10 | racing_place_cars | C_racing::PlaceCars | game | no |
-| 4322 | 0x00610c00 | racing_init_racers | C_racing::InitRacers | game | no |
-| 4323 | 0x00610d40 | race_compare_qualification_time | compareQtime | game | no |
-| 4324 | 0x00610db0 | race_compare_result_points |  | game | no |
-| 4325 | 0x00610dd0 | race_compare_champ_points | compareChampPoint | game | no |
-| 4326 | 0x00610e30 | race_compare_participant_slot |  | game | no |
-| 4327 | 0x00610eb0 | race_compare_position | comparePos | game | no |
-| 4328 | 0x00610fc0 | racing_load_champs_profile | C_racing::LoadChampsProfile | game | no |
-| 4329 | 0x00611050 | racing_save_champs_profile | C_racing::SaveChampsProfile | game | no |
-| 4330 | 0x006110e0 | racing_load_best_times | C_racing::LoadBestTimes | game | no |
-| 4331 | 0x00611140 | racing_save_best_times | C_racing::SaveBestTimes | game | no |
+| 4319 | 0x00610870 | racing_get_opponent_count | C_racing::GetOpponentCount | game | yes |
+| 4320 | 0x00610880 | racing_fill_opponent_name_and_model | C_racing::FillOpponentNameModel | game | yes |
+| 4321 | 0x00610a10 | racing_place_cars | C_racing::PlaceCars | game | yes |
+| 4322 | 0x00610c00 | racing_init_racers | C_racing::InitRacers | game | yes |
+| 4323 | 0x00610d40 | race_compare_qualification_time | compareQtime | game | yes |
+| 4324 | 0x00610db0 | race_compare_result_points |  | game | yes |
+| 4325 | 0x00610dd0 | race_compare_champ_points | compareChampPoint | game | yes |
+| 4326 | 0x00610e30 | race_compare_participant_slot |  | game | yes |
+| 4327 | 0x00610eb0 | race_compare_position | comparePos | game | yes |
+| 4328 | 0x00610fc0 | racing_load_champs_profile | C_racing::LoadChampsProfile | game | yes |
+| 4329 | 0x00611050 | racing_save_champs_profile | C_racing::SaveChampsProfile | game | yes |
+| 4330 | 0x006110e0 | racing_load_best_times | C_racing::LoadBestTimes | game | yes |
+| 4331 | 0x00611140 | racing_save_best_times | C_racing::SaveBestTimes | game | yes |
 | 4332 | 0x006111a0 | racing_can_run_race | C_racing::CanRunRace | game | no |
-| 4333 | 0x006111e0 | racing_game_init | C_racing::GameInit | game | no |
-| 4334 | 0x00611380 | racing_game_done | C_racing::GameDone | game | no |
-| 4335 | 0x00611430 | racing_activate_racers | C_racing::ActivateRacers | game | no |
-| 4336 | 0x00611630 | opponent_play_death | C_opponent::PlayDeath | game | no |
-| 4337 | 0x00611700 | opponent_tick | C_opponent::Tick | game | no |
-| 4338 | 0x006117e0 | opponent_tick_overtake | C_opponent::TickObjizdecka | game | no |
-| 4339 | 0x00611d10 | opponent_end_overtake | C_opponent::EndOjed | game | no |
-| 4340 | 0x00611f90 | opponent_test_node_vs_cars | C_opponent::ObjzTestNodeValidCars | game | no |
-| 4341 | 0x00612100 | opponent_test_node_vs_track_edges | C_opponent::ObjzTestNodeValid | game | no |
-| 4342 | 0x00612290 | opponent_overtake | C_opponent::Ojed | game | no |
-| 4343 | 0x006137c0 | opponent_fill_path_node | C_opponent::FillObjzNode | game | no |
-| 4344 | 0x00613880 | opponent_get_next_driver_route | C_opponent::GetNextDriverRoute | game | no |
-| 4345 | 0x006138d0 | opponent_get_prev_driver_route | C_opponent::GetPrevDriverRoute | game | no |
-| 4346 | 0x00613920 | opponent_get_next_driver_route_from | C_opponent::GetNextDriverRoute | game | no |
-| 4347 | 0x00613970 | opponent_get_prev_driver_route_from | C_opponent::GetPrevDriverRoute | game | no |
-| 4348 | 0x006139c0 | racing_tick | C_racing::Tick | game | no |
-| 4349 | 0x006141e0 | racing_next_finish_place |  | game | no |
-| 4350 | 0x00614220 | opponent_finish | C_opponent::Finish | game | no |
+| 4333 | 0x006111e0 | racing_game_init | C_racing::GameInit | game | yes |
+| 4334 | 0x00611380 | racing_game_done | C_racing::GameDone | game | yes |
+| 4335 | 0x00611430 | racing_activate_racers | C_racing::ActivateRacers | game | yes |
+| 4336 | 0x00611630 | opponent_play_death | C_opponent::PlayDeath | game | yes |
+| 4337 | 0x00611700 | opponent_tick | C_opponent::Tick | game | yes |
+| 4338 | 0x006117e0 | opponent_tick_overtake | C_opponent::TickObjizdecka | game | yes |
+| 4339 | 0x00611d10 | opponent_end_overtake | C_opponent::EndOjed | game | yes |
+| 4340 | 0x00611f90 | opponent_test_node_vs_cars | C_opponent::ObjzTestNodeValidCars | game | yes |
+| 4341 | 0x00612100 | opponent_test_node_vs_track_edges | C_opponent::ObjzTestNodeValid | game | yes |
+| 4342 | 0x00612290 | opponent_overtake | C_opponent::Ojed | game | yes |
+| 4343 | 0x006137c0 | opponent_fill_path_node | C_opponent::FillObjzNode | game | yes |
+| 4344 | 0x00613880 | opponent_get_next_driver_route | C_opponent::GetNextDriverRoute | game | yes |
+| 4345 | 0x006138d0 | opponent_get_prev_driver_route | C_opponent::GetPrevDriverRoute | game | yes |
+| 4346 | 0x00613920 | opponent_get_next_driver_route_from | C_opponent::GetNextDriverRoute | game | yes |
+| 4347 | 0x00613970 | opponent_get_prev_driver_route_from | C_opponent::GetPrevDriverRoute | game | yes |
+| 4348 | 0x006139c0 | racing_tick | C_racing::Tick | game | yes |
+| 4349 | 0x006141e0 | racing_next_finish_place |  | game | yes |
+| 4350 | 0x00614220 | opponent_finish | C_opponent::Finish | game | yes |
 | 4351 | 0x00614280 | racing_set_phase |  | game | no |
-| 4352 | 0x00614290 | racing_show_time_banner | C_racing::FlushText | game | no |
-| 4353 | 0x00614340 | racing_test_best_lap | C_racing::TestBestLap | game | no |
-| 4354 | 0x00614660 | racing_test_best_race | C_racing::TestBestRace | game | no |
-| 4355 | 0x00614820 | racing_end_race | C_racing::EndRace | game | no |
-| 4356 | 0x00614db0 | racing_set_current_circuit | C_racing::SetCurrentCircuit | game | no |
-| 4357 | 0x00614dd0 | racing_generate_qualification | C_racing::GenerateQualification | game | no |
-| 4358 | 0x00614ee0 | racing_get_difficulty_scale | C_racing::GetDifficulty2 | game | no |
-| 4359 | 0x00614f30 | racing_get_power_coeff_by_difficulty | C_racing::GetPowerCoeffByDifficulty | game | no |
-| 4360 | 0x00614fd0 | racing_pause_clock_begin |  | game | no |
-| 4361 | 0x00614ff0 | racing_pause_clock_end |  | game | no |
+| 4352 | 0x00614290 | racing_show_time_banner | C_racing::FlushText | game | yes |
+| 4353 | 0x00614340 | racing_test_best_lap | C_racing::TestBestLap | game | yes |
+| 4354 | 0x00614660 | racing_test_best_race | C_racing::TestBestRace | game | yes |
+| 4355 | 0x00614820 | racing_end_race | C_racing::EndRace | game | yes |
+| 4356 | 0x00614db0 | racing_set_current_circuit | C_racing::SetCurrentCircuit | game | yes |
+| 4357 | 0x00614dd0 | racing_generate_qualification | C_racing::GenerateQualification | game | yes |
+| 4358 | 0x00614ee0 | racing_get_difficulty_scale | C_racing::GetDifficulty2 | game | yes |
+| 4359 | 0x00614f30 | racing_get_power_coeff_by_difficulty | C_racing::GetPowerCoeffByDifficulty | game | yes |
+| 4360 | 0x00614fd0 | racing_pause_clock_begin |  | game | yes |
+| 4361 | 0x00614ff0 | racing_pause_clock_end |  | game | yes |
 | 4362 | 0x00615020 | racing_toggle_results_visibility | C_racing::GMenuTogleResultsVisibility | game | no |
 | 4363 | 0x00615030 | racing_get_results_visibility | C_racing::GMenuGetResultsVisibility | game | no |
-| 4364 | 0x00615060 | championship_get_results | C_championship::GetResults | game | no |
-| 4365 | 0x00615080 | championship_get_position | C_championship::GetChampionshipPos | game | no |
+| 4364 | 0x00615060 | championship_get_results | C_championship::GetResults | game | yes |
+| 4365 | 0x00615080 | championship_get_position | C_championship::GetChampionshipPos | game | yes |
 | 4366 | 0x006150a0 | racing_get_replay_setup_size |  | game | no |
 | 4367 | 0x006150c0 | racing_save_replay_setup |  | game | no |
 | 4368 | 0x00615120 | racing_load_replay_setup | C_racing::LoadReplay | game | no |
-| 4369 | 0x006151d0 | racing_get_current_circuit_id | C_racing::GetCurrentCircuitID | game | no |
+| 4369 | 0x006151d0 | racing_get_current_circuit_id | C_racing::GetCurrentCircuitID | game | yes |
 | 4370 | 0x00615200 | racing_get_current_champ_id | C_racing::GetCurrentChampID | game | no |
-| 4371 | 0x00615230 | racing_get_segment_id_for_car | GetSegmentIdFromCarIdG | game | no |
+| 4371 | 0x00615230 | racing_get_segment_id_for_car | GetSegmentIdFromCarIdG | game | yes |
 | 4372 | 0x006152d0 | racing_set_player_racer_model |  | game | no |
 | 4373 | 0x00615330 | racing_remove_racer_for_player |  | game | no |
 | 4374 | 0x00615370 | racing_remove_racer_for_ai_slot |  | game | no |
 | 4375 | 0x006153b0 | racing_remove_opponent_at |  | game | no |
 | 4376 | 0x006154c0 | racing_find_opponent_by_player |  | game | no |
 | 4377 | 0x00615500 | racing_find_opponent_by_ai_slot |  | game | no |
-| 4378 | 0x00615540 | line2d_intersect_params | PrusecikPrimek | game | no |
-| 4379 | 0x00615610 | seg2d_intersect_in_range | PrusecikUsecek | game | no |
-| 4380 | 0x00615710 | racing_set_damage_enabled | C_racing::SetDamage | game | no |
-| 4381 | 0x00615810 | racing_spawn_winners_scene |  | game | no |
-| 4382 | 0x00616070 | racing_release_winners_scene |  | game | no |
-| 4383 | 0x006160e0 | racing_fake_final_positions | C_racing::FakeFinalPositions | game | no |
-| 4384 | 0x00616150 | racing_test_gate | C_racing::TestGate | game | no |
-| 4385 | 0x00616200 | racing_test_all_gates | C_racing::TestAllGates | game | no |
-| 4386 | 0x00616280 | racing_test_gate_crossing | C_racing::InternTestGate | game | no |
-| 4387 | 0x00616510 | racing_do_gates | C_racing::DoGates | game | no |
-| 4388 | 0x00616ce0 | racing_is_last_champ_circuit | C_racing::IsLastChampCircuit | game | no |
-| 4389 | 0x00616d30 | racing_update_driver_power_coeff | C_racing::UpdateDriverPowerC | game | no |
-| 4390 | 0x00616e10 | racing_get_distance_by_gates | C_racing::GetDistanceByGates | game | no |
+| 4378 | 0x00615540 | line2d_intersect_params | PrusecikPrimek | game | yes |
+| 4379 | 0x00615610 | seg2d_intersect_in_range | PrusecikUsecek | game | yes |
+| 4380 | 0x00615710 | racing_set_damage_enabled | C_racing::SetDamage | game | yes |
+| 4381 | 0x00615810 | racing_spawn_winners_scene |  | game | yes |
+| 4382 | 0x00616070 | racing_release_winners_scene |  | game | yes |
+| 4383 | 0x006160e0 | racing_fake_final_positions | C_racing::FakeFinalPositions | game | yes |
+| 4384 | 0x00616150 | racing_test_gate | C_racing::TestGate | game | yes |
+| 4385 | 0x00616200 | racing_test_all_gates | C_racing::TestAllGates | game | yes |
+| 4386 | 0x00616280 | racing_test_gate_crossing | C_racing::InternTestGate | game | yes |
+| 4387 | 0x00616510 | racing_do_gates | C_racing::DoGates | game | yes |
+| 4388 | 0x00616ce0 | racing_is_last_champ_circuit | C_racing::IsLastChampCircuit | game | yes |
+| 4389 | 0x00616d30 | racing_update_driver_power_coeff | C_racing::UpdateDriverPowerC | game | yes |
+| 4390 | 0x00616e10 | racing_get_distance_by_gates | C_racing::GetDistanceByGates | game | yes |
 | 4391 | 0x00616f20 | racing_predict_car_collision | C_racing::TestniPredvidaciKolize | game | no |
 | 4392 | 0x00617430 | racing_fill_driver_curve | C_racing::FillDriverCurve | game | no |
 | 4393 | 0x00617a60 | crt_static_init_guard_00617a60 |  | start-up | no |
@@ -4431,26 +4431,26 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 4419 | 0x0061aca0 | roads_crossings_insert_n | std::__vector_imp<17S_road_crossing_1,Q23std30allocator<17S_road_crossing_1>,0>::insert | game | yes |
 | 4420 | 0x0061aff0 | crt_static_init_guard_0061aff0 |  | start-up | no |
 | 4421 | 0x0061b010 | crt_atexit_register_0061b010 |  | start-up | no |
-| 4422 | 0x0061b020 | thunk_zero_vector_006f96b0_static_ctor |  | start-up | no |
-| 4423 | 0x0061b030 | zero_vector_006f96b0_static_ctor |  | start-up | no |
+| 4422 | 0x0061b020 | thunk_zero_vector_006f96b0_static_init |  | start-up | yes |
+| 4423 | 0x0061b030 | zero_vector_006f96b0_static_init |  | start-up | yes |
 | 4424 | 0x0061b050 | crt_static_init_guard_0061b050 |  | start-up | no |
 | 4425 | 0x0061b070 | crt_atexit_register_0061b070 |  | start-up | no |
-| 4426 | 0x0061b080 | thunk_dir8_unit_xz_006f96c0_static_init |  | start-up | no |
-| 4427 | 0x0061b090 | dir8_unit_xz_006f96c0_static_init |  | start-up | no |
-| 4428 | 0x0061b190 | thunk_dir8_square_xz_006f9590_static_init |  | start-up | no |
-| 4429 | 0x0061b1a0 | dir8_square_xz_006f9590_static_init |  | start-up | no |
-| 4430 | 0x0061b2a0 | thunk_dir16_square_xz_006f95f0_static_init |  | start-up | no |
-| 4431 | 0x0061b2b0 | dir16_square_xz_006f95f0_static_init |  | start-up | no |
-| 4432 | 0x0061b4a0 | sound_group_static_init |  | start-up | no |
-| 4433 | 0x0061b4b0 | sound_group_static_ctor |  | start-up | no |
-| 4434 | 0x0061b4d0 | sound_group_register_atexit_dtor |  | start-up | no |
-| 4435 | 0x0061b4e0 | sound_group_static_dtor |  | start-up | no |
-| 4436 | 0x0061b500 | sound_table_static_init |  | start-up | no |
-| 4437 | 0x0061b510 | sound_table_static_ctor |  | start-up | no |
-| 4438 | 0x0061b520 | sound_table_register_atexit_dtor |  | start-up | no |
-| 4439 | 0x0061b530 | sound_table_static_dtor |  | start-up | no |
-| 4440 | 0x0061b540 | compass_activate | C_compass::Activate | game | no |
-| 4441 | 0x0061b5e0 | screen_fade_tick | C_silver_screen::Tick | game | no |
+| 4426 | 0x0061b080 | thunk_dir8_unit_xz_006f96c0_static_init |  | start-up | yes |
+| 4427 | 0x0061b090 | dir8_unit_xz_006f96c0_static_init |  | start-up | yes |
+| 4428 | 0x0061b190 | thunk_dir8_square_xz_006f9590_static_init |  | start-up | yes |
+| 4429 | 0x0061b1a0 | dir8_square_xz_006f9590_static_init |  | start-up | yes |
+| 4430 | 0x0061b2a0 | thunk_dir16_square_xz_006f95f0_static_init |  | start-up | yes |
+| 4431 | 0x0061b2b0 | dir16_square_xz_006f95f0_static_init |  | start-up | yes |
+| 4432 | 0x0061b4a0 | sound_group_static_init |  | start-up | yes |
+| 4433 | 0x0061b4b0 | sound_group_static_ctor |  | start-up | yes |
+| 4434 | 0x0061b4d0 | sound_group_register_atexit_dtor |  | start-up | yes |
+| 4435 | 0x0061b4e0 | sound_group_static_dtor |  | start-up | yes |
+| 4436 | 0x0061b500 | sound_table_static_init |  | start-up | yes |
+| 4437 | 0x0061b510 | sound_table_static_ctor |  | start-up | yes |
+| 4438 | 0x0061b520 | sound_table_register_atexit_dtor |  | start-up | yes |
+| 4439 | 0x0061b530 | sound_table_static_dtor |  | start-up | yes |
+| 4440 | 0x0061b540 | compass_activate | C_compass::Activate | game | yes |
+| 4441 | 0x0061b5e0 | screen_fade_tick | C_silver_screen::Tick | game | yes |
 | 4442 | 0x0061b650 | fire_ctor | C_fire::{ctor} | game | no |
 | 4443 | 0x0061b670 | fire_dtor | C_fire::{dtor} | game | no |
 | 4444 | 0x0061b6a0 | fire_init | C_fire::Init | game | no |
@@ -4467,34 +4467,34 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 4455 | 0x0061c430 | using_object_save_game_get_size | C_using_object::SaveGameGetSize | game | yes |
 | 4456 | 0x0061c4b0 | using_object_save_game_save | C_using_object::SaveGameSave | game | yes |
 | 4457 | 0x0061c750 | using_object_save_game_load | C_using_object::SaveGameLoad | game | yes |
-| 4458 | 0x0061cba0 | sound_table_ctor | C_sound_table::{ctor} | game | no |
-| 4459 | 0x0061cbd0 | sound_table_dtor | C_sound_table::{dtor} | game | no |
-| 4460 | 0x0061cc30 | sound_table_free_tables | C_sound_table::FreeTables | game | no |
-| 4461 | 0x0061cd00 | sound_table_add_group | C_sound_table::AddGroup | game | no |
-| 4462 | 0x0061cd50 | sound_table_del_group | C_sound_table::DelGroup | game | no |
-| 4463 | 0x0061ce50 | sound_table_add_sound | C_sound_table::AddSound | game | no |
-| 4464 | 0x0061cef0 | sound_table_del_sound | C_sound_table::DelSound | game | no |
-| 4465 | 0x0061cfe0 | sound_table_get_record_by_id | C_sound_table::GetTableFromIDX | game | no |
-| 4466 | 0x0061d040 | sound_table_set_file_name | C_sound_table::SetFileName | game | no |
-| 4467 | 0x0061d0a0 | sound_table_sort_variants_by_weight | C_sound_table::OptimalizeTable | game | no |
-| 4468 | 0x0061d160 | sound_table_load_tables | C_sound_table::LoadTables | game | no |
-| 4469 | 0x0061d3b0 | sound_table_save_tables | C_sound_table::SaveTables | game | no |
-| 4470 | 0x0061d5f0 | sound_table_construct_sound | C_sound_table::ConstructSound | game | no |
-| 4471 | 0x0061d7d0 | thunk_sound_table_construct_sound | C_sound_table::TestConstructSound | jump stub | no |
-| 4472 | 0x0061d7e0 | sound_table_clear_invisible_flag | C_sound_table::ClearInvisibleFlag | game | no |
-| 4473 | 0x0061d820 | sound_arena_emit_sound | soundArena::SoundEmit | game | no |
-| 4474 | 0x0061d970 | sound_arena_update_entity_sound_contacts | soundArena::GetSounds | game | no |
-| 4475 | 0x0061dac0 | sound_arena_init | soundArena::Init | game | no |
-| 4476 | 0x0061dae0 | sound_arena_invalidate_actor | soundArena::InvalidateActor | game | no |
-| 4477 | 0x0061db10 | sound_table_record_list_erase_range |  | game | no |
+| 4458 | 0x0061cba0 | sound_table_ctor | C_sound_table::{ctor} | game | yes |
+| 4459 | 0x0061cbd0 | sound_table_dtor | C_sound_table::{dtor} | game | yes |
+| 4460 | 0x0061cc30 | sound_table_free_tables | C_sound_table::FreeTables | game | yes |
+| 4461 | 0x0061cd00 | sound_table_add_group | C_sound_table::AddGroup | game | yes |
+| 4462 | 0x0061cd50 | sound_table_del_group | C_sound_table::DelGroup | game | yes |
+| 4463 | 0x0061ce50 | sound_table_add_sound | C_sound_table::AddSound | game | yes |
+| 4464 | 0x0061cef0 | sound_table_del_sound | C_sound_table::DelSound | game | yes |
+| 4465 | 0x0061cfe0 | sound_table_get_record_by_id | C_sound_table::GetTableFromIDX | game | yes |
+| 4466 | 0x0061d040 | sound_table_set_file_name | C_sound_table::SetFileName | game | yes |
+| 4467 | 0x0061d0a0 | sound_table_sort_variants_by_weight | C_sound_table::OptimalizeTable | game | yes |
+| 4468 | 0x0061d160 | sound_table_load_tables | C_sound_table::LoadTables | game | yes |
+| 4469 | 0x0061d3b0 | sound_table_save_tables | C_sound_table::SaveTables | game | yes |
+| 4470 | 0x0061d5f0 | sound_table_construct_sound | C_sound_table::ConstructSound | game | yes |
+| 4471 | 0x0061d7d0 | sound_table_test_construct_sound | C_sound_table::TestConstructSound | game | yes |
+| 4472 | 0x0061d7e0 | sound_table_clear_invisible_flag | C_sound_table::ClearInvisibleFlag | game | yes |
+| 4473 | 0x0061d820 | sound_arena_emit_sound | soundArena::SoundEmit | game | yes |
+| 4474 | 0x0061d970 | sound_arena_update_entity_sound_contacts | soundArena::GetSounds | game | yes |
+| 4475 | 0x0061dac0 | sound_arena_init | soundArena::Init | game | yes |
+| 4476 | 0x0061dae0 | sound_arena_invalidate_actor | soundArena::InvalidateActor | game | yes |
+| 4477 | 0x0061db10 | sound_table_record_list_erase_range |  | game | yes |
 | 4478 | 0x0061db60 | std_vector10_erase_range |  | library | no |
-| 4479 | 0x0061dbb0 | sound_table_get_num_sounds | C_sound_table::GetNumSounds | game | no |
-| 4480 | 0x0061dbe0 | sound_table_record_list_insert_n | std::__vector_imp<Q213C_sound_table13S_sound_table,Q23std43allocator<Q213C_sound_table13S_sound_table>,0>::insert | game | no |
+| 4479 | 0x0061dbb0 | sound_table_get_num_sounds | C_sound_table::GetNumSounds | game | yes |
+| 4480 | 0x0061dbe0 | sound_table_record_list_insert_n | std::__vector_imp<Q213C_sound_table13S_sound_table,Q23std43allocator<Q213C_sound_table13S_sound_table>,0>::insert | game | yes |
 | 4481 | 0x0061df00 | crt_static_init_guard_0061df00 |  | start-up | no |
 | 4482 | 0x0061df20 | crt_atexit_register_0061df20 |  | start-up | no |
 | 4483 | 0x0061df30 | uv_scroll_channel_tick | S_tshift_elem::Tick | game | no |
-| 4484 | 0x0061e010 | folded_vector_ctor_at_0x04 | C_tshift::{ctor} | game | no |
-| 4485 | 0x0061e030 | folded_vector_free_at_0x04 | C_tshift::{dtor} | game | no |
+| 4484 | 0x0061e010 | folded_vector_ctor_at_0x04 | C_tshift::{ctor} | game | yes |
+| 4485 | 0x0061e030 | folded_vector_free_at_0x04 | C_tshift::{dtor} | game | yes |
 | 4486 | 0x0061e050 | uv_scroll_tick | C_tshift::Tick | game | no |
 | 4487 | 0x0061e0d0 | crt_static_init_guard_0061e0d0 |  | start-up | no |
 | 4488 | 0x0061e0f0 | crt_atexit_register_0061e0f0 |  | start-up | no |
@@ -4532,12 +4532,12 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 4520 | 0x00623b00 | std_vector44_insert_at |  | library | no |
 | 4521 | 0x00623e10 | crt_static_init_guard_00623e10 |  | start-up | no |
 | 4522 | 0x00623e30 | crt_atexit_register_00623e30 |  | start-up | no |
-| 4523 | 0x00623e40 | winmain |  | game | no |
+| 4523 | 0x00623e40 | winmain |  | game | yes |
 | 4524 | 0x00623ea0 | crt_static_init_guard_00623ea0 |  | start-up | no |
 | 4525 | 0x00623ec0 | crt_atexit_register_00623ec0 |  | start-up | no |
-| 4526 | 0x00623ed0 | win_message_box |  | game | no |
-| 4527 | 0x00623f80 | win_load_string_resource |  | game | no |
-| 4528 | 0x00623fa0 | win_set_app_icon |  | game | no |
+| 4526 | 0x00623ed0 | win_message_box |  | game | yes |
+| 4527 | 0x00623f80 | win_load_string_resource |  | game | yes |
+| 4528 | 0x00623fa0 | win_set_app_icon |  | game | yes |
 | 4529 | 0x00623fc0 | cd_find_game_file |  | game | no |
 | 4530 | 0x00624070 | cd_require_disc |  | game | no |
 | 4531 | 0x006240b0 | cd_file_exists |  | game | no |
@@ -4579,7 +4579,7 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 4567 | 0x0062439a | TEV |  | jump stub | no |
 | 4568 | 0x006243a0 | ISndGetDriver |  | jump stub | no |
 | 4569 | 0x006243a6 | I3D_visual::UpdateWBoundProc |  | jump stub | no |
-| 4570 | 0x006243ac | operator_delete | operator delete | game | no |
+| 4570 | 0x006243ac | operator_delete | operator delete | game | yes |
 | 4571 | 0x006243b7 | std_string_xlen |  | library | no |
 | 4572 | 0x00624411 | std_logic_error_ctor_from_string |  | library | no |
 | 4573 | 0x00624475 | std_logic_error_what | std::logic_error::what | library | no |
@@ -4994,8 +4994,8 @@ Every function definition in `Game-ghidra.exe.readable.c`, recovered from the de
 | 4982 | 0x00633560 | crashreport_module_string_vector_assign |  | game | no |
 | 4983 | 0x00633770 | crashreport_symbol_vector_assign |  | game | no |
 | 4984 | 0x00633a10 | crashreport_symbol_scalar_deleting_dtor |  | game | no |
-| 4985 | 0x00633a40 | string_range_copy_assign |  | game | no |
-| 4986 | 0x00633a90 | string_ref_construct_at_cdecl |  | game | no |
+| 4985 | 0x00633a40 | string_range_copy_assign |  | game | yes |
+| 4986 | 0x00633a90 | string_ref_construct_at_cdecl |  | game | yes |
 | 4987 | 0x00633ab0 | ifstream_ctor |  | library | no |
 | 4988 | 0x00633b36 | ifstream_scalar_deleting_dtor |  | library | no |
 | 4989 | 0x00633b61 | ifstream_dtor |  | library | no |

@@ -1,6 +1,6 @@
 # `bendable_plant` — a patch of cloned props that bends and springs back (entity kind `0x1d`)
 
-**Created** 2026-08-14 14:23 +0200 · **Modified** 2026-12-25 19:42 +0100
+**Created** 2026-08-14 14:23 +0200 · **Modified** 2026-12-31 15:19 +0100
 
 A `C_actor` subclass whose single instance is a **clump**, not one object: it grows a patch of cloned
 props around its own frame, publishes each clone as a dynamic-collision record, and runs a damped
@@ -40,18 +40,18 @@ and the frame `+0x68`, whose CHILD frames are the clone prototypes.
 
 ```c
 typedef struct C_bendable_plant {             // : C_actor, 0xa0 bytes; base +0x00..+0x70
-    /* +0x70 */ uint8_t                elem_alloc;   // [H] allocator byte of the element vector
-    /* +0x74 */ S_bendable_element    *elem_begin;   // [H] one record per clone, stride 0x74 (§1a)
-    /* +0x78 */ S_bendable_element    *elem_end;     // [H] one past the last clone's record
-    /* +0x7c */ S_bendable_element    *elem_cap;     // [H] end of the element vector's storage
+    /* +0x70 */ vector_S_bendable_element elements;   // [H] one element per plant, stride 0x74 (§1a)
     /* +0x80 */ float                  radius;       // [H] scatter radius; ctor 1.0; persisted
     /* +0x84 */ uint32_t               clone_count[7]; // [H] clones per child-frame index 0..6; persisted
 } C_bendable_plant;
 ```
 
-**Why seven counts, and what each entry is.** Entry `i` is the number of clones grown from child
-frame `i` of the actor's frame; `bendable_plant_game_init` walks `i` = 0..6 and clones the child
-only when its frame type (`frame+0x110`) is 1, an `OBJ_` model. Seven is a designer limit:
+`vector_S_bendable_element` is the project's usual vector head of `0x10` bytes: `alloc` (+0x00, a byte
+nobody sets), `begin` (+0x04), `end` (+0x08) and `cap` (+0x0c).
+
+**Why seven counts, and what each entry is.** Entry `i` is the number of plants grown from child
+frame `i` of the actor's frame, the child itself included; `bendable_plant_game_init` walks `i` = 0..6
+and uses the child only when its frame type (`frame+0x110`) is 1, an `OBJ_` model. Seven is a designer limit:
 the ctor zeroes seven dwords, `bendable_plant_duplicate_from` copies seven, and `SaveData` writes the
 array as one `0x1c`-byte block. Nothing in the binary derives the number.
 
@@ -60,27 +60,25 @@ exactly `+0x80` (4 bytes) and `+0x84` (`0x1c` bytes), `bendable_plant_load_data`
 and `bendable_plant_duplicate_from` copies the same pair. The clones are never persisted;
 `bendable_plant_game_init` rebuilds them.
 
-### 1a. `S_bendable_element` — one clone, `0x74` bytes
+### 1a. `S_bendable_element` — one plant, `0x74` bytes
 
-A dynamic-collision record with the class's own simulation tail. The type name is the project's;
+A whole dynamic-collision object (`structs/collision_records.md`) with the class's own simulation tail. The type name is the project's;
 there is no PS2 class to supply one.
 
 ```c
 typedef struct S_bendable_element {           // 0x74 bytes
-    /* +0x00 */ uint32_t          coll_type;     // [H] 0x47, this class's dyn-coll type
-    /* +0x10 */ float             pos[3];        // [H] the ground-snapped point, +0.2 on Y
-    /* +0x1c */ float             radius;        // [H] the record's collision radius, 0.4
-    /* +0x44 */ C_bendable_plant *owner;         // [H] back-pointer the collision arm tests
-    /* +0x48 */ float             tilt[3];       // [H] the current lean; Y pinned to 1.0
-    /* +0x54 */ float             prev_tilt[3];  // [H] the Verlet history
-    /* +0x60 */ float             accel[3];      // [H] spring force plus the push of §4b
+    /* +0x00 */ tDynamicCollObject coll;         // [H] the plant's sphere in the dynamic grid, type 0x47, radius 0.4
+    /* +0x48 */ S_vector          tilt;          // [H] the current lean; Y pinned to 1.0
+    /* +0x54 */ S_vector          prev_tilt;     // [H] the Verlet history
+    /* +0x60 */ S_vector          accel;         // [H] spring force plus the push of §4b
     /* +0x6c */ float             stiffness;     // [H] per clone, rand * 2/32767 + 0.25 = 0.25 .. 2.25
     /* +0x70 */ I3D_frame        *frame;         // [H] the clone's own frame
 } S_bendable_element;
 ```
 
-The bytes between `+0x04` and `+0x10` and between `+0x20` and `+0x44` belong to the generic
-dynamic-collision record (`structs/collision.md` §5c); this class writes none of them.
+Of `coll` the class fills four members: `type` = `DYN_COLL_PLANT` (`0x47`), `centre`, the plant's place
+plus 0.2 on Y, `radius` = 0.4 and `owner`, the patch. `bucket` is the collision world's; the others keep
+the 0 of the cleared record. `mask` 0 means that no query leaves the plants out.
 
 ## 2. Field evidence
 
@@ -90,10 +88,7 @@ of the two collision callers.
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x70 | elem_alloc | H | `bendable_plant_ctor` | - | the vector header `bendable_plant_element_vector_insert` receives |
-| +0x74 | elem_begin | H | `bendable_plant_ctor`, `bendable_plant_dtor`, `bendable_plant_element_vector_insert` | `bendable_plant_dtor` (frees it), `bendable_plant_game_init`, `bendable_plant_game_done`, `bendable_plant_ai` | - |
-| +0x78 | elem_end | H | `bendable_plant_ctor`, `bendable_plant_dtor`, `bendable_plant_game_done` (= begin), `bendable_plant_element_vector_insert` | `bendable_plant_game_init`, `bendable_plant_game_done`, `bendable_plant_ai` | - |
-| +0x7c | elem_cap | H | `bendable_plant_ctor`, `bendable_plant_dtor`, `bendable_plant_element_vector_insert` | `bendable_plant_element_vector_insert` | - |
+| +0x70 | elements | H | `bendable_plant_ctor`, `bendable_plant_dtor`, `bendable_plant_game_done` (end = begin), `bendable_plant_element_vector_insert` | `bendable_plant_dtor` (frees the memory), `bendable_plant_game_init`, `bendable_plant_game_done`, `bendable_plant_ai`, `bendable_plant_element_vector_insert` | the head is the insert's `this` |
 | +0x80 | radius | H | `bendable_plant_ctor` (1.0), `bendable_plant_load_data`, `bendable_plant_duplicate_from` | `bendable_plant_save_data`, `bendable_plant_game_init`, `bendable_plant_duplicate_from` (its source) | - |
 | +0x84 | clone_count | H | `bendable_plant_ctor` (zeroes seven), `bendable_plant_load_data`, `bendable_plant_duplicate_from` | `bendable_plant_save_data`, `bendable_plant_game_init`, `bendable_plant_duplicate_from` (its source) | §1 |
 
@@ -101,13 +96,10 @@ of the two collision callers.
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x00 | coll_type | H | `bendable_plant_game_init` | `collision_line_in_dynamics_inner`, `collision_sphere_in_dynamics` (their `case 0x47:` arms) | - |
-| +0x10 | pos | H | `bendable_plant_game_init` | - | the generic dyn-coll readers are not censused (Open item 1) |
-| +0x1c | radius | H | `bendable_plant_game_init` | - | Open item 1 |
-| +0x44 | owner | H | `bendable_plant_game_init` | `collision_line_in_dynamics_inner`, `collision_sphere_in_dynamics` | both arms call the push only when `owner + 0x10` is `0x1d` |
-| +0x48 | tilt | H | `bendable_plant_ai` | `bendable_plant_ai` | - |
-| +0x54 | prev_tilt | H | `bendable_plant_ai` | `bendable_plant_ai` | - |
-| +0x60 | accel | H | `bendable_plant_ai`, `bendable_plant_push_element` | `bendable_plant_ai`, `bendable_plant_push_element` | - |
+| +0x00 | coll | H | `bendable_plant_game_init` | `bendable_plant_game_done` (by address), `collision_line_in_dynamics_inner`, `collision_sphere_in_dynamics` (their `case 0x47:` arms) | both arms call the push only when the kind of `coll.owner` is `0x1d`; the readers of `centre` and `radius`: Open item 1 |
+| +0x48 | tilt | H | `bendable_plant_ai`, `bendable_plant_game_init` | `bendable_plant_ai` | - |
+| +0x54 | prev_tilt | H | `bendable_plant_ai`, `bendable_plant_game_init` | `bendable_plant_ai` | - |
+| +0x60 | accel | H | `bendable_plant_ai`, `bendable_plant_push_element`, `bendable_plant_game_init` | `bendable_plant_ai`, `bendable_plant_push_element` | - |
 | +0x6c | stiffness | H | `bendable_plant_game_init` | `bendable_plant_ai` | - |
 | +0x70 | frame | H | `bendable_plant_game_init` | `bendable_plant_ai`, `bendable_plant_game_done` (releases it) | - |
 
@@ -144,7 +136,7 @@ The class has no accessor.
 | 0x004af150 | `bendable_plant_load_data` | - | slot 20; the same pair, each behind a remaining-bytes guard |
 | 0x004af230 | `bendable_plant_duplicate_from` | - | slot 21; copies `+0x80` and the seven counts |
 | 0x004af270 | `bendable_plant_game_init` | - | slot 25; grows the patch (§4a) |
-| 0x004af6b0 | `bendable_plant_game_done` | - | slot 26; erases every record from the collision world and releases every clone frame |
+| 0x004af6b0 | `bendable_plant_game_done` | - | slot 26; takes every element out of the collision world, gives up its reference to the plant's frame and empties the vector; the pattern itself stays with the patch's model |
 | 0x004af7b0 | `bendable_plant_ai` | - | slot 13; the spring integrator (§4b) |
 
 ### 3d. Free helpers
@@ -162,13 +154,16 @@ and only if something physically passes through it.
 
 ### 4a. How a patch is grown (`bendable_plant_game_init`)
 
-For each child-frame index `i` in 0..6 whose frame type (`frame+0x110`) is **1** (an `OBJ_` model),
-the prototype is cloned `clone_count[i]` times. Each clone:
+First the patch's frame is turned to look along +z. For each child-frame index `i` in 0..6 whose frame
+type (`frame+0x110`) is **1** (an `OBJ_` model), `clone_count[i]` plants are made: the **first is the
+child itself**, with one more reference, the others are duplicates of it. Each plant:
 
-1. gets a fresh visual of class `I3D_VISUAL_OBJECT` from the I3D driver;
-2. is placed at `sqrt(rand * 1/32768) * radius` from the centre, at angle `rand * 0.00019175345`
+1. gets, if it is a duplicate, a fresh visual of class `I3D_VISUAL_OBJECT` from the I3D driver, linked
+   to the patch's frame;
+2. is placed at `sqrt(rand * 1/32767) * radius` from the centre, at angle `rand * 0.00019175345`
    (= 2π/32767): **uniform sampling of a disc**, not of a square;
-3. is dropped onto the ground by `collision_test_line_vertical_thunk`;
+3. is dropped onto the ground by `collision_test_line_vertical_thunk`, a line from 1.0 above to 1.0
+   below the height of the patch; without a hit it stays at that height;
 4. gets the frame-move flag rewrite `& 0xfffffedf | 0x40000000`;
 5. is published with `collision_dyn_insert`.
 
@@ -177,8 +172,8 @@ the prototype is cloned `clone_count[i]` times. Each clone:
 `bendable_plant_ai(dt)` per clone:
 
 * **Verlet step**: `tilt += (tilt − prev) * 0.93 + accel * dt²`, then `prev = tilt`.
-* **Restoring force**: `accel = normalize(−tilt) * 20.0 * stiffness`, a spring pulling the lean back
-  to zero at the clone's own random stiffness.
+* **Restoring force**: `accel = −tilt * 20.0 * stiffness`, a linear spring: the more the clone leans, the
+  stronger the pull back to zero, at the clone's own random stiffness.
 * **Upright pin**: the tilt's Y component is forced to `1.0`, so the clone leans about its base and
   can never fall over.
 * **Orientation**: an orthonormal basis is built from `(tilt.x, 1.0, tilt.z)` via `vec3_cross_to`
@@ -190,11 +185,12 @@ so a prototype must be modelled upright in its own mesh space: a flat mesh that 
 rotation stands up would lie flat once cloned. This is read from `bendable_plant_ai` and not
 observed in game.
 
-`bendable_plant_push_element(record, query)` is the only thing that ever disturbs it:
+`bendable_plant_push_element(element, query)` is the only thing that ever disturbs it. The query is a
+`tCLineParam` or a `tCSphereParam`; both begin with a start point and the way from it, `delta`:
 
 ```
-accel.x += query.dir.x * 100.0        // query +0x0c
-accel.z += query.dir.z * 100.0        // query +0x14
+accel.x += query.delta.x * 100.0      // query +0x0c
+accel.z += query.delta.z * 100.0      // query +0x14
 // then both are scaled together so neither exceeds +-5.0: the push DIRECTION survives the clamp
 ```
 
@@ -282,8 +278,9 @@ the shipped game.
   unit. `Game.exe` carries no source-file strings at all, so the file's name is not recoverable from
   either build.
 
-Every function in this class is graded on the PC body alone (there is no second body to diff), and
-none carries a `PS2 twin:` line.
+Every function in this class is graded on the PC body alone (there is no second body to diff); its
+docblock says `PS2 twin: none`. That there is no twin is graded CONFIRMED by the user's decision, not by
+a body diff.
 
 **The MISE09 storm** is not this class. The shipped models include `strom morph.4ds` /
 `strom morph1.4ds` / `truckmorph.4ds` / `TE-hadicemorph.4ds`, and the PS2 carries
@@ -302,5 +299,5 @@ MISE09 `rmorf.bin` files of §6 are what it plays.
 
 ## 9. Open items
 
-1. **The element's generic collision fields:** which collision functions read `pos` (`+0x10`) and
-   `radius` (`+0x1c`) of a type-`0x47` record is not censused; the cells are `-`.
+1. **The element's generic collision fields:** which collision functions read `coll.centre` (`+0x10`) and
+   `coll.radius` (`+0x1c`) of a type-`0x47` record is not censused.

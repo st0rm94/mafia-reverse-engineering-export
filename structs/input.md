@@ -1,6 +1,6 @@
 # `C_input` — the PC input manager
 
-**Created** 2026-08-31 22:48 +0200 · **Modified** 2026-12-22 08:41 +0100
+**Created** 2026-08-31 22:48 +0200 · **Modified** 2026-12-30 14:00 +0100
 
 The PC's keyboard / mouse / joystick binding layer, one file-scope object at **`0x006f92e0`**. It
 owns the 60 rebindable **actions** the Controls screen exposes, resolves them into two per-action
@@ -162,7 +162,7 @@ callers, and body reads of `input_ctor`, `input_set_binding`, `input_clear_bindi
 | +0xa0 | mouse_range_x | H | `input_ctor` (20.0), `input_set_mouse_axis_range` | `input_update` | `loadsave_apply_key_bindings` sets 400 |
 | +0xa4 | mouse_range_y | H | `input_ctor` (20.0), `input_set_mouse_axis_range` | `input_update` | as `+0xa0` |
 | +0xa8 | mouse_range_wheel | H | `input_ctor` (20.0), `input_set_mouse_axis_range` | `input_update` | as `+0xa0` |
-| +0xac | bindings | H | `input_ctor`, `input_dtor`, `input_release_all`, `input_clear_bindings` (`end = begin`), `input_set_binding` (grows it, copies the record) | `input_set_binding`, `input_get_binding`, `input_update`, `engine_game_loop` | `engine_game_loop` derives the action count as `(end − begin) / 0xc` |
+| +0xac | bindings | H | `input_ctor`, `input_dtor`, `input_release_all`, `input_clear_bindings` (`end = begin`), `input_set_binding` (grows it, copies the record) | `input_set_binding`, `input_get_binding`, `input_update`, `engine_game_loop`, `race_game_loop` | `engine_game_loop` derives the action count as `(end − begin) / 0xc` |
 | +0xbc | sampled_values | H | `input_ctor`, `input_dtor`, `input_release_all`, `input_clear_bindings`, `input_set_binding` (grows it), `input_update` | `input_get_action_values`, `input_get_action_value` | selector 0 (§2a) |
 | +0xcc | oneshot_values | H | `input_ctor`, `input_dtor`, `input_release_all`, `input_clear_bindings`, `input_set_binding` (grows it), `input_update` | `input_get_action_values`, `input_get_action_value` | selector 1 (§2a) |
 | +0xe0 | prev_key_mask | H | `input_init_devices` (all ones), `input_update` | `input_update` | edge detection for keyboard bindings |

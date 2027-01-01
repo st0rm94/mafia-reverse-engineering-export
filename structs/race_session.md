@@ -1,6 +1,6 @@
 # The race and multiplayer session drivers
 
-**Created** 2026-08-27 20:16 +0200 · **Modified** 2026-11-17 10:40 +0100
+**Created** 2026-08-27 20:16 +0200 · **Modified** 2026-12-30 14:00 +0100
 
 This is **not a class.** It is a translation unit of **fourteen global free functions** that drive a game-mode session: the two race frame loops,
 the race runner, the two menu loops, the networked-load handshake, the winners replay and the mission-6 circuit race. It sits directly above
@@ -109,9 +109,9 @@ The unit has no function with a `this`.
 | PC VA | PC name | PS2 twin | PS2 VA | Status | Role |
 |---|---|---|---|---|---|
 | 0x00594770 | `race_open_menu_scene` | `OpenMenuScene__Fv` | 0x0038f9f0 | CONFIRMED | opens `00menu`, clears every peer's `scene_loaded` and `load_progress` when a session is active, then `game_init` |
-| 0x005947e0 | `race_winners_replay_begin` | - | - | - | loads the difference file and the replay (the `ch` pair for a last championship round), widescreen bars, `g_cutscene_active` |
-| 0x005948f0 | `race_winners_replay_end` | - | - | - | undoes the begin, and sets `clear_differences_request` |
-| 0x005949c0 | `race_game_loop` | `GameLoopSingle1__Fv` | 0x0038fac0 | CONFIRMED | the offline race frame loop, including the winners sequence |
+| 0x005947e0 | `race_winners_replay_begin` | - | - | - | starts the winners' scene: loads the difference file and the recorded sequence (the `ch` pair after the last round of a championship), locks the camera, letterbox, `g_cutscene_active` |
+| 0x005948f0 | `race_winners_replay_end` | - | - | - | ends the winners' scene: drops the differences on the next `game_tick`, restores camera, HUD and actors, clears `g_cutscene_active` |
+| 0x005949c0 | `race_game_loop` | `GameLoopSingle1__Fv` | 0x0038fac0 | CONFIRMED | the offline race frame loop, for the mission and the racing menu, with the winners' scene of a menu race (§5) |
 | 0x00594e90 | `race_game_loop_net` | - | - | - | the networked race frame loop; returns whether to go on |
 | 0x00595390 | `race_net_load_sync` | - | - | - | scene announce, load screens, actor GUID table |
 | 0x00595a30 | `race_run` | `RunRacing__FRUi` | 0x0038ff60 | CONFIRMED | loads a circuit, runs one race, returns the next screen |
@@ -120,8 +120,8 @@ The unit has no function with a `this`.
 | 0x00595fb0 | `net_host_session_start` | - | - | - | connect, name by mode, password, create as host, open the lobby |
 | 0x00596280 | `net_open_session_browser` | - | - | - | connect, enumerate, open the join list |
 | 0x00596370 | `net_multiplayer_run` | - | - | - | the Multiplayer menu loop; frees `g_racing` on exit |
-| 0x00596ad0 | `race_mission6_init` | `RacingMisse06__FUiUiUiUi` | 0x00390450 | CONFIRMED | script `racing_mission6_init` (§6) |
-| 0x00596bd0 | `race_mission6_execute_loop` | `RacingMisse06ExecuteLoop__Fv` | 0x00390560 | CONFIRMED | runs the race for script `racing_mission6_start` (§6) |
+| 0x00596ad0 | `race_mission6_init` | `RacingMisse06__FUiUiUiUi` | 0x00390450 | CONFIRMED | script `racing_mission6_init` (§6): builds `C_racing` and sets the race up; does nothing when there is one |
+| 0x00596bd0 | `race_mission6_execute_loop` | `RacingMisse06ExecuteLoop__Fv` | 0x00390560 | CONFIRMED | runs the race for script `racing_mission6_start` and returns an `E_mission_race_result` (§6) |
 
 ## 4. The translation unit
 
@@ -162,10 +162,21 @@ race_run --+-- offline   --> race_game_loop
 `net_host_session_start` names the session by `game_mode`, 1 Deathmatch, 2 Team Deathmatch, 3 Single Race, 4 Championship, and only the last two have
 a start arm here.
 
-`race_game_loop` also owns the **winners sequence**: when `player_entrant.place_settled` goes true it ends the race, fakes the final positions, calls
-`racing_spawn_winners_scene`, and wraps a recorded replay in `race_winners_replay_begin` / `_end`. The replay loads the scene-change file `difrace.chg`
-or, for the last round of a championship, `difracech.chg`, and plays `records\recordrace.rep` or `records\recordracech.rep` through the `C_recorder`
-system.
+`race_game_loop` calls `racing_end_race` in the frame in which `player_entrant.place_settled` is first seen (`structs/racing.md` §5c), and then:
+
+| Race | What follows |
+|---|---|
+| the mission race | returns |
+| `rerun_race` is set (a qualifying, RETRY RACE, SHOW REPLAY) | returns, `race_run` starts the race again |
+| practice, qualifying | returns |
+| `RACE_MODE_RACE` of the racing menu | the winners' scene, until its recorded sequence has ended |
+
+The **winners' scene** gives every racer a place (`racing_fake_final_positions`), builds the first three (`racing_spawn_winners_scene`) and runs the shipped sequence between
+`race_winners_replay_begin` and `_end`: the scene differences `difrace.chg` and `records\recordrace.rep`, after the last round of a championship
+`difracech.chg` and `records\recordracech.rep`, played by the `C_recorder` system. The `ch` pair is not in the shipped files.
+
+ESC opens the game menu in every race. Its result is an `E_race_screen_result`: `RACE_SCREEN_EXIT_GAME` leaves the loop at once without a place, `RACE_SCREEN_SKIP_RACE`
+takes the player out of the race (`opponent_set_death`), `RACE_SCREEN_RESUME_GAME` goes on. The time in the menu does not count as race time.
 
 ## 6. The mission-6 circuit race
 
@@ -192,14 +203,15 @@ The two bodies define the parameters the reference leaves as `???`:
 `race_state` to 2 through `game_set_race_state`, then returns from the dispatcher so the script waits; `game_tick` runs the whole race synchronously, writes
 the outcome to the variable as a float and sets `race_state` to 10. The value `race_mission6_execute_loop` returns:
 
-| Return | When |
-|---|---|
-| 1 | `player_entrant.finish_place` is 1 |
-| 2 | `finish_place` is 0 |
-| 0 | any other `finish_place` |
-| 3 | `g_racing+0x03` is clear |
+| `E_mission_race_result` | Name | When | What the script `xvlajka2` of `MISE06-AUTODROM` does |
+|---|---|---|---|
+| 0 | `MISSION_RACE_LOST` | any place but 1: finished behind, wrecked, dead or Skip Race | ends the mission as failed |
+| 1 | `MISSION_RACE_WON` | `player_entrant.finish_place` is 1 | goes on to `MISE06-OSLAVA` |
+| 2 | `MISSION_RACE_LEFT` | `finish_place` is 0: left through Exit Game, or the game stopped running | ends the mission as failed |
+| 3 | `MISSION_RACE_NONE` | `mission6_race` is clear, no race was run | just ends |
 
-The reference reads these as 1 won, 2 lost, 0 other and 3 unset.
+The reference reads these as 1 won, 2 lost, 0 other and 3 unset; in the code a lost race is 0, and 2 is a race without a place. Only the place is tested, not
+`retired` (`structs/racing.md` §8e).
 
 ## 7. PC vs PS2
 
@@ -229,7 +241,7 @@ implementation of the same beat, which is why they have no PS2 twin.
 | `race_mission6_init` passes the opponent count straight through | `RacingMisse06` clamps it to **5** | a shipped behavioural difference |
 | `race_menu_run` case `0x2e` calls `net_multiplayer_run` | - | the PS2 build has no networking at all |
 | `race_run` branches into `race_net_load_sync` and `race_game_loop_net` | - | the same reason |
-| - | `ZpicenyPleaseWait`, `LSI_CdTrayCheck`, `LSI_TestOurCD`, `C_cache_base_block::Tick`, `C_silver_screen::Tick`, `PauseAllSounds`, `PlayAllSounds` | PS2-port-only calls inside `GameLoopSingle1` (CD tray, streaming cache, loading screen) |
+| - | `ZpicenyPleaseWait`, `LSI_CdTrayCheck`, `LSI_TestOurCD`, `C_silver_screen::Tick`, `PauseAllSounds`, `PlayAllSounds` | PS2-port-only calls inside `GameLoopSingle1` (CD tray, loading screen) |
 
 ### 7d. The symbol evidence for free functions
 

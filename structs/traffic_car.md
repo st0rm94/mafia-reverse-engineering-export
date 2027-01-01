@@ -1,6 +1,6 @@
 # `C_traffic_car` — entity kind `0xc`, the ambient-traffic MANAGER
 
-**Created** 2026-08-17 15:33 +0200 · **Modified** 2026-12-25 19:27 +0100
+**Created** 2026-08-17 15:33 +0200 · **Modified** 2026-12-26 00:39 +0100
 
 It is not "an ambient car". The class is one actor, and that actor is the **manager of the whole cruising
 population**, so one instance owns the car elements, the gangster crews, the adopted elements, the traffic-side view of
@@ -207,7 +207,7 @@ cells were read from the bodies.
 | +0x230 | spawn_distance | H | `traffic_car_activate_elements` | `traffic_car_activate_elements`, `traffic_car_get_next_pos_info`, `traffic_car_find_last_crossing` | the spawn point must lie farther than this x 0.7..1.0 (by the angle to `query_direction`) from `query_position` |
 | +0x234 | types | H | `traffic_car_ctor`, `traffic_car_dtor`, `traffic_car_duplicate_from`, `traffic_car_load_data` | `traffic_car_dtor`, `traffic_car_duplicate_from`, `traffic_car_game_init`, `traffic_car_load_data`, `traffic_car_save_data` | - |
 | +0x238 | type_count | H | `traffic_car_ctor`, `traffic_car_duplicate_from`, `traffic_car_load_data` | `traffic_car_duplicate_from`, `traffic_car_game_done`, `traffic_car_game_init`, `traffic_car_load_data`, `traffic_car_save_data` | - |
-| +0x23c | query_position | H | `traffic_car_ai` | `traffic_car_ai`, `traffic_car_find_last_crossing`, `traffic_car_get_next_pos_info` | - |
+| +0x23c | query_position | H | `traffic_car_ai` | `traffic_car_ai`, `traffic_car_find_last_crossing`, `traffic_car_get_next_pos_info`, `traffic_car_activate_elements` | - |
 | +0x248 | query_direction | H | `traffic_car_ai` | `traffic_car_ai`, `traffic_car_find_last_crossing`, `traffic_car_get_next_pos_info` | - |
 | +0x254 | roads | H | `traffic_car_game_init` | `traffic_car_ai`, `traffic_car_clear_lane_blocking`, `traffic_car_deactivate_element`, `traffic_car_find_last_crossing`, `traffic_car_game_init`, `traffic_car_get_next_pos_info`, `traffic_car_lock_crossing`, `traffic_car_activate_elements` | - |
 | +0x258 | player | H | `traffic_car_ai`, `traffic_car_game_init` | `traffic_car_ai` | - |

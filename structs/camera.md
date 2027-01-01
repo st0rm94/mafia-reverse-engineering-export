@@ -1,6 +1,6 @@
 # `G_Camera` — the camera manager
 
-**Created** 2026-09-01 22:14 +0200 · **Modified** 2026-12-25 00:15 +0100
+**Created** 2026-09-01 22:14 +0200 · **Modified** 2026-12-30 12:36 +0100
 
 The camera manager of the game: it owns the camera mode, drives the `I3D_camera`, follows the
 player on foot and in a vehicle, and runs the dialogue, lock, look-to, sniper, death and race
@@ -122,8 +122,8 @@ mention of each name in the decomp.
 | +0x00 | link_frame | H | `camera_reset` (= 0), `camera_link_to_frame` | `camera_begin_mode` | the link also selects mode `0x11` |
 | +0x04 | i3d_camera | H | `camera_reset` (= 0), `camera_set_i3d_camera` | `camera_tick`, `camera_apply_desired_pos`, `camera_apply_desired_pos_car`, `camera_begin_mode`, `camera_end_mode`, `camera_free_look`, `camera_free_look_base`, `camera_lock_at`, `camera_lock_at_human_pair`, `camera_push_mode`, `camera_pop_mode`, `camera_dialog_stop`, `camera_set_look_to`, `camera_set_sniper_fov` | every pose write goes to `frame+0x80..+0x88` |
 | +0x08 | player | H | `camera_reset` (= 0), `camera_set_player` | `camera_tick`, `camera_apply_desired_pos`, `camera_begin_mode` | - |
-| +0x0c | car | H | `camera_reset` (= 0), `camera_set_car` | `camera_get_car`, `camera_tick`, `camera_apply_desired_pos_car`, `camera_begin_mode`, `camera_end_mode` | `camera_end_mode` re-shows the driver model through it. The `car_setspeed` script arm reads it through `game_get_camera` and re-binds the camera when it equals the car just reset |
-| +0x10 | mode | H | `camera_reset`, `camera_set_car`, `camera_set_mode`, `camera_set_climbing_into_car` | `camera_tick`, `camera_begin_mode`, `camera_end_mode`, `camera_enable_free_look`, `camera_lock_at`, `camera_lock_at_human_pair`, `camera_unlock`, `camera_push_mode`, `camera_dialog_look`, `camera_dialog_start`, `camera_dialog_stop`, `camera_is_in_dialog`, `camera_set_sniper_fov`, `camera_set_sniper_mode`, `camera_set_climbing_into_car`, `player_save_game_load`, `player_ai_walk`, `player_ai`, `player_hit`, `player_add_shot_accuracy_penalty`, `player_indicator_set_aimed`, `player_set_sniper_mode` | every mode predicate tests it (§4) |
+| +0x0c | car | H | `camera_reset` (= 0), `camera_set_car` | `camera_get_car`, `camera_tick`, `camera_apply_desired_pos_car`, `camera_begin_mode`, `camera_end_mode`, `opponent_do_recover` | `camera_end_mode` re-shows the driver model through it. The `car_setspeed` script arm reads it through `game_get_camera` and re-binds the camera when it equals the car just reset |
+| +0x10 | mode | H | `camera_reset`, `camera_set_car`, `camera_set_mode`, `camera_set_climbing_into_car` | `camera_tick`, `camera_begin_mode`, `camera_end_mode`, `camera_enable_free_look`, `camera_lock_at`, `camera_lock_at_human_pair`, `camera_unlock`, `camera_push_mode`, `camera_dialog_look`, `camera_dialog_start`, `camera_dialog_stop`, `camera_is_in_dialog`, `camera_set_sniper_fov`, `camera_set_sniper_mode`, `camera_set_climbing_into_car`, `player_save_game_load`, `player_ai_walk`, `player_ai`, `player_hit`, `player_add_shot_accuracy_penalty`, `player_indicator_set_aimed`, `player_set_sniper_mode`, `game_done` | every mode predicate tests it (§4) |
 | +0x14 | restore_mode | H | `camera_reset`, `camera_begin_mode` (record `+0x04`) | `camera_set_mode` | `camera_set_mode(-1)` reads it back |
 | +0x18 | mode_flags | H | `camera_begin_mode` (record `+0x40`) | `camera_tick`, `camera_begin_mode` | bit 1 hides the player model, bit 2 suppresses the fade reset and the `g_camera_look_from_eyes` clear (§4) |
 | +0x1c | mode_params | H | `camera_reset`, `camera_begin_mode` | `camera_tick`, `camera_apply_desired_pos` | §1 |
@@ -138,7 +138,7 @@ mention of each name in the decomp.
 | +0x58 | swing_enabled | H | `camera_reset` (= 0), `camera_set_swing` | `camera_tick`, `camera_apply_desired_pos`, `camera_pop_mode` | - |
 | +0x5c | swing_amount | H | `camera_set_swing` | `camera_tick`, `camera_apply_desired_pos` | `camera_apply_desired_pos` tilts the up vector by `sin(g_camera_swing_phase · π) × swing_amount` |
 | +0x60 | swing_frame | H | `camera_reset` (= 0), `camera_set_swing` | `camera_set_swing`, `camera_tick`, `camera_apply_desired_pos` | - |
-| +0x64 | snap_next | H | `camera_set_car`, `camera_set_climbing_into_car`, `camera_tick`, `camera_snap_next_update` (= 1); `camera_begin_mode`, `camera_pop_mode(1)` and the end of the tick | `camera_tick`, `camera_apply_desired_pos` | ¹ |
+| +0x64 | snap_next | H | `camera_set_car`, `camera_set_climbing_into_car`, `camera_tick`, `camera_snap_next_update` (= 1); `camera_begin_mode`, `camera_pop_mode(1)` and the end of the tick, `engine_new_mission`, `racing_activate_racers` | `camera_tick`, `camera_apply_desired_pos` | ¹ |
 | +0x68 | mode_stack | H | `camera_ctor`, `camera_dtor`, `camera_reset`, `camera_push_mode`, `camera_pop_mode` | `camera_push_mode`, `camera_pop_mode`, `camera_game_done`, `camera_dtor` | stride `0x10` (§1a) |
 | +0x78 | race_cameras | H | `camera_ctor`, `camera_dtor`, `camera_add_race_camera`, `camera_remove_race_camera` | `camera_tick`, `camera_add_race_camera`, `camera_remove_race_camera`, `camera_init_race_cameras`, `camera_get_race_camera_at` | stride 4 (§4b) |
 | +0x88 | look_to_frame | H | `camera_set_look_to` | `camera_tick` | - |

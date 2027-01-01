@@ -1,6 +1,6 @@
 # `C_smoke_trail` — entity kind `0xf`, the pieces an explosion throws
 
-**Created** 2026-08-17 11:24 +0200 · **Modified** 2026-12-25 19:42 +0100
+**Created** 2026-08-17 11:24 +0200 · **Modified** 2026-12-31 20:12 +0100
 
 `C_smoke_trail` is a **`C_bottle` subclass**, the same family as `C_cartridge` (`structs/cartridge.md`),
 `C_grenade` (`structs/grenade.md`) and the bottle itself (`structs/bottle.md`). It is a short-lived,
@@ -36,7 +36,7 @@ typedef struct C_smoke_trail {                // 0x138 bytes
 |---|---|---|
 | `+0x10` | kind | the constructor writes `0xf` |
 | `+0x65` | save-exclusion byte (`structs/actor.md` §2) | `smoke_trail_game_init` sets 1 |
-| `+0x68` | the `C_actor` model frame | an `'OBJ_'` frame showing the `2stone.i3d` mesh; `smoke_trail_update` calls its `Tick`, `smoke_trail_game_done` releases it |
+| `+0x68` | the `C_actor` model frame | an `'OBJ_'` frame showing the `2stone.i3d` mesh; `smoke_trail_update` calls its `Tick`, `smoke_trail_game_done` gives back one reference (§4) |
 | `+0x6d` | `may_broadcast` | cleared by the constructor; the host-role guard of the chained `bottle_ai_tick` reads it, so a smoke trail never broadcasts |
 | `+0x7c` | `flight_speed` | the retire test of §4 |
 | `+0x80` | `fall_accum` | the retire test of §4 |
@@ -52,7 +52,7 @@ such offset is a row of §1a.
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x0 | base | H | `smoke_trail_ctor`, `smoke_trail_dtor`, `smoke_trail_game_init` | `smoke_trail_ai_tick`, `smoke_trail_game_done`, `smoke_trail_update`, `game_new_smoke_trail` | the rows of §1a |
+| +0x0 | base | H | `smoke_trail_ctor`, `smoke_trail_dtor`, `smoke_trail_game_init` | `smoke_trail_ai_tick`, `smoke_trail_game_done`, `smoke_trail_update`, `game_new_smoke_trail`, `game_init` | the rows of §1a |
 
 ## 3. Method family
 
@@ -90,7 +90,7 @@ None: every function does more than one load or store.
 | 0x004f61b0 | `smoke_trail_update` | `Update__13C_smoke_trailFUi` | 0x00212010 | CONFIRMED | slot 14; `bottle_update`, then the frame's `Tick` |
 | 0x004f61d0 | `thunk_bottle_net_apply_remote_state` | `NetDirect__13C_smoke_trailFUi` | 0x00212060 | STRUCTURAL | slot 15; a 5-byte `jmp` to `bottle_net_apply_remote_state`, also `C_cartridge`'s slot 15 |
 | 0x004f61e0 | `smoke_trail_game_init` | `GameInit__13C_smoke_trailFv` | 0x00212070 | CONFIRMED | slot 25; `bottle_game_init`, then the seeds of §1 |
-| 0x004f6240 | `smoke_trail_game_done` | `GameDone__13C_smoke_trailFv` | 0x002120d0 | CONFIRMED | slot 26; `bottle_game_done`, then releases the frame |
+| 0x004f6240 | `smoke_trail_game_done` | `GameDone__13C_smoke_trailFv` | 0x002120d0 | CONFIRMED | slot 26; `bottle_game_done`, then hides and unlinks the frame and gives back one reference to it |
 
 ¹ A scan of the data sections for `0x0048af90` as a pointer shows 3 owning vtables: `C_cartridge`,
 `C_grenade`, `C_smoke_trail`. Its docblock carries this twin and `C_grenade`'s. No other shared
@@ -105,9 +105,11 @@ None.
 
 **Where they come from.** `smoke_trail_ctor` has exactly one caller, `game_init`, which builds 32
 smoke trails into a ring at `C_game+0x324` (cursor `+0x3a4`); the entity factory has no `0xf` arm.
-`game_new_smoke_trail` re-arms the next one in the ring with a random direction and length, and its
-only caller is `game_new_explosion`, which fires 8 + a random number of them per explosion when the
-detail level is above 1 (`structs/game.md` §3). Each one gets an `'OBJ_'` frame sharing the mesh
+`game_new_smoke_trail` launches the next one of the ring: `cached_world_pos` gets the point of the
+explosion, `bottle_set_flight_impulse` a random upward direction with a speed of 10 to 15. Its only
+caller is `game_new_explosion`, which throws 8 to 13 of them per explosion with `effects_quality` 2
+(`structs/game.md` §3). The cursor does not pass a piece that is still in `temp_actors`: while the oldest one
+flies, no further piece is thrown. Each one gets an `'OBJ_'` frame sharing the mesh
 of `2stone.i3d` (a single `Box02` mesh with the texture `0LASFALT.BMP`) and is initialised with
 it through slot 18.
 
@@ -119,20 +121,37 @@ it through slot 18.
 test**, which has two independent arms:
 
 ```c
-if ((+0x7c <= 1e-08 && +0x80 <= 1e-08) || 50.0 < +0x80) {
+if ((flight_speed <= 1e-08 && fall_accum <= 1e-08) || 50.0 < fall_accum) {
     game_invalidate_actor(this, 0);
     game_remove_temporary_actor(this);
 }
 ```
 
-That is, the flight has come to rest, **or** the fall accumulator has passed 50.0. No function of
-the class or of its `C_bottle` base calls the particle manager. `game_remove_temporary_actor` is the
+That is, the flight has come to rest, **or** the fall accumulator has passed 50.0, five seconds of falling.
+**No smoke comes from this class:** no function of it or of its `C_bottle` base calls the particle manager; the word
+stands in the class name only. `game_remove_temporary_actor` is the
 deferred retire queue (`structs/game.md`), so the actor disappears at the end of the frame rather than
 mid-tick.
 
-**Teardown.** `smoke_trail_game_done` chains `bottle_game_done` and then releases the model frame with
-three virtual calls, in this order: `SetOn(false)` (`0x24`), `LinkTo(0, 0)` (`0x2c`) and `Release`
-(`0x00`).
+**After every flight** `smoke_trail_game_done` chains `bottle_game_done` and then makes three virtual calls on the
+model frame, in this order: `SetOn(false)` (`0x24`), `LinkTo(0, 0)` (`0x2c`) and `Release` (`0x00`). The last gives back
+one reference; the field `frame` keeps its pointer.
+
+**The life of a piece:**
+
+| Step | Who | What | Actor `ref_count` | Frame reference count |
+|---|---|---|---|---|
+| made | `game_init`, 32 times | frame with the mesh, constructor, `Init`, frame off, `smoke_trail_game_init` once | 1 | 1 |
+| thrown | `game_new_smoke_trail` | `game_add_temporary_actor` (runs `smoke_trail_game_init` again), frame on, `bottle_set_flight_impulse` | 2 | 2 |
+| flies | `smoke_trail_ai_tick` | `bottle_ai_tick`: hits the static world and dynamic objects, bounces with 0.4 of the speed | 2 | 2 |
+| ends | `smoke_trail_ai_tick` | the retire test: switched off and queued | 2 | 2 |
+| removed | `game_remove_temporary_actor_now` | `smoke_trail_game_done`, then the actor's release | 1 | 1 |
+| waits | - | object and hidden frame stay in the ring until the cursor comes round | 1 | 1 |
+| end of the game | `game_done_intern` | both released | 0 | 0 |
+
+Both counts end where they began. One small leak (static reading): `actor_game_init` makes the 4-byte owner cell of the
+frame when the ring is filled and sets `owns_frame_owner_block` 1; at the first launch it finds the cell and sets the byte
+to 0, so `actor_game_done` never frees the cell of a piece that has flown.
 
 **A damaged car's smoke is not this class.** It comes from `vehicle_update_motor_particles`: once
 the engine damage pool `C_Vehicle+0x234` drops below the threshold `+0x248` while the car is

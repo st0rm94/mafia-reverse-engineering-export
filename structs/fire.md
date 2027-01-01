@@ -1,6 +1,6 @@
 # `C_fire` — the timed fire effect
 
-**Created** 2026-09-04 00:21 +0200 · **Modified** 2026-11-17 22:38 +0100
+**Created** 2026-09-04 00:21 +0200 · **Modified** 2026-12-29 00:44 +0100
 
 A self-retiring fire: a particle effect plus, above a lifetime threshold, a looping sound,
 both bound to a parent `I3D_frame`. While it burns it hurts whatever stands in it, and it counts
@@ -41,7 +41,7 @@ typedef struct C_fire {
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
 | +0x0 | pos | H | `fire_init` | `fire_init`, `fire_tick` | transformed by the parent's world matrix for the damage test |
-| +0xc | parent | H | `fire_init` | `fire_init`, `fire_tick` | its owning actor takes the pulse too (§4) |
+| +0xc | parent | H | `fire_init` | `fire_init`, `fire_tick`, `game_invalidate_actor` | its owning actor takes the pulse too (§4) |
 | +0x10 | lifetime_ms | H | `fire_init`, `fire_tick` | `fire_tick` | below 2000 it also sets the sound volume, `lifetime * 0.0005` |
 | +0x14 | radius_sq | H | `fire_init` | `fire_tick` | compared with the squared distance of each temporary actor |
 | +0x18 | damage_rate | H | `fire_init` | `fire_tick` | damage = lifetime in seconds × this |

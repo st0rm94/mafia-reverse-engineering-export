@@ -1,6 +1,6 @@
 # `C_pumper` — the gas-station attendant (kind `0x19`)
 
-**Created** 2026-07-13 11:46 +0200 · **Modified** 2026-12-25 19:42 +0100
+**Created** 2026-07-13 11:46 +0200 · **Modified** 2026-12-31 20:12 +0100
 
 The NPC who stands at the fuel pump, walks out to a stopped car, refuels it, charges you for it, and
 smokes and fidgets in between.
@@ -30,7 +30,7 @@ typedef struct C_pumper {                     // : C_actor, 0x2ac bytes; base +0
     /* +0x74 */ float second_speed;                // [U] ctor 0.5; no reader (.text scan)
     /* +0x78 */ uint32_t pump_node_id;             // [H] web node where he waits (designer; ctor 0x29a)
     /* +0x7c */ uint32_t post_node_id;             // [H] web node at the car (designer; ctor 0x29b)
-    /* +0x80 */ uint32_t script_id;                // [H] the number in every `_pumpa*_%i` frame name
+    /* +0x80 */ uint32_t script_id;                // [H] the number at the end of every `_pumpa*%i` frame name
     /* +0x84 */ uint32_t speech_line_id;           // [H] his own line (designer; ctor 0x497cc = 301004)
     /* +0x88 */ uint32_t sound_ids[6];             // [H] sounds.dat ids, one per sound slot (§6)
     /* +0xa0 */ int32_t cigarette_smoke;           // [H] particle on the right-hand cigarette, -1 = none
@@ -50,19 +50,19 @@ typedef struct C_pumper {                     // : C_actor, 0x2ac bytes; base +0
     /* +0x20c */ C_web_node *next_node;             // [H] the node he walks to
     /* +0x210 */ C_web_node *prev_node;             // [H] the node he left
     /* +0x214 */ C_web_node *third_node;            // [U] ctor 0, saved as a node index; no reader (.text scan)
-    /* +0x218 */ I3D_frame *station_frame;          // [H] `_pumpa_%i`, the car's target
-    /* +0x21c */ I3D_frame *camera_frame;           // [H] `_pumpa_camera_%i`, the refuel camera position
-    /* +0x220 */ tDynamicCollObject *coll_box;      // [H] type 0x42, allocated 0x48 bytes
-    /* +0x224 */ tDynamicCollObject *coll_sphere;   // [H] type 0x40, allocated 0x48 bytes
+    /* +0x218 */ I3D_frame *station_frame;          // [H] `_pumpa%i`, the car's target
+    /* +0x21c */ I3D_frame *camera_frame;           // [H] `_pumpa_camera%i`, the refuel camera position
+    /* +0x220 */ tDynamicCollObject *coll_sphere;   // [H] owned; type 0x42, a sphere, mask 0x100002
+    /* +0x224 */ tDynamicCollObject *coll_box;      // [H] owned; type 0x40, an oriented box, mask 0x100001
     /* +0x228 */ uint32_t resnap_timer;             // [H] ms to the next ground snap
     /* +0x22c */ uint32_t resnap_period;            // [H] `rand_range() + 100` ms; ctor 200
     /* +0x230 */ uint32_t speech_channel;           // [H] the channel of the running line
-    /* +0x234 */ I3D_model *hose;                   // [H] `_pumpa_hadice_%i`, a model frame (type 9)
-    /* +0x238 */ I3D_frame *cigarette_hand;         // [H] `_pumpa_cigaro_%i`, right hand
-    /* +0x23c */ I3D_frame *pack_hand;              // [H] `_pumpa_cigaro_box_%i`, right hand
-    /* +0x240 */ I3D_frame *cigarette_mouth;        // [H] `_pumpa_xcigaro_%i`, on `neck`
-    /* +0x244 */ I3D_frame *pack_left_hand;         // [H] `_pumpa_xcigaro_box_%i`, left hand
-    /* +0x248 */ I3D_frame *pump_frame;             // [H] `_pumpa_pumpa_%i`; off = he panics
+    /* +0x234 */ I3D_model *hose;                   // [H] `_pumpa_hadice%i`, a model frame (type 9)
+    /* +0x238 */ I3D_frame *cigarette_hand;         // [H] own model, right hand; after GameDone `_pumpa_cigaro%i`
+    /* +0x23c */ I3D_frame *pack_hand;              // [H] own model, right hand; after GameDone `_pumpa_cigaro_box%i`
+    /* +0x240 */ I3D_frame *cigarette_mouth;        // [H] own model, on `neck`; after GameDone `_pumpa_xcigaro%i`
+    /* +0x244 */ I3D_frame *pack_left_hand;         // [H] own model, left hand; after GameDone `_pumpa_xcigaro_box%i`
+    /* +0x248 */ I3D_frame *pump_frame;             // [H] `_pumpa_pumpa%i`; off = he panics
     /* +0x24c */ C_car *served_car;                 // [H] the car being refuelled
     /* +0x250 */ uint32_t refuel_duration;          // [H] ms between the 0x2a and 0x2b clip events, at least 1000
     /* +0x254 */ float fuel_per_ms;                 // [H] (capacity - fuel) / refuel_duration
@@ -76,8 +76,8 @@ typedef struct C_pumper {                     // : C_actor, 0x2ac bytes; base +0
 ```
 
 **`sound_ids[6]` and `sounds[6]`** are parallel: slot 0 is the footstep, slots 1 to 5 the hose and
-pump sounds of §6. Six is the bound of `pumper_init_sound` (`param < 6`) and of the loops in
-`pumper_init_sounds` and `pumper_release_sounds`.
+pump sounds of §6, where the enum of the index stands. Six (`PUMPER_SOUND_COUNT`) is the bound of
+`pumper_init_sound` and of the loops in `pumper_init_sounds` and `pumper_release_sounds`.
 
 **The three particle handles** are three separate fields, not an array: each is created at its own
 clip event (§4) and destroyed by name in `pumper_update`, `pumper_panic`, `pumper_game_done` and
@@ -118,8 +118,8 @@ hand-added cell was read in its body.
 | +0x214 | third_node | U | `pumper_ctor`, `pumper_save_game_load` | `pumper_save_game_save` | ctor 0, saved as a node index; no reader (.text scan); Open item 3 |
 | +0x218 | station_frame | H | `pumper_ctor`, `pumper_game_init` | `pumper_can_pump`, `pumper_start_refuel` | - |
 | +0x21c | camera_frame | H | `pumper_game_init` | `pumper_save_game_load`, `pumper_start_refuel` | - |
-| +0x220 | coll_box | H | `pumper_ai`, `pumper_ctor`, `pumper_game_init`, `pumper_release_colls` | `pumper_ai`, `pumper_game_init`, `pumper_release_colls`, `pumper_snap_to_ground`, `pumper_update` | - |
-| +0x224 | coll_sphere | H | `pumper_ai`, `pumper_ctor`, `pumper_game_init`, `pumper_release_colls` | `pumper_ai`, `pumper_game_init`, `pumper_release_colls`, `pumper_update` | - |
+| +0x220 | coll_sphere | H | `pumper_ai`, `pumper_ctor`, `pumper_game_init`, `pumper_release_colls` | `pumper_ai`, `pumper_game_init`, `pumper_release_colls`, `pumper_snap_to_ground`, `pumper_update` | - |
+| +0x224 | coll_box | H | `pumper_ai`, `pumper_ctor`, `pumper_game_init`, `pumper_release_colls` | `pumper_ai`, `pumper_game_init`, `pumper_release_colls`, `pumper_update` | - |
 | +0x228 | resnap_timer | H | `pumper_ai`, `pumper_ctor`, `pumper_game_init`, `pumper_update` | `pumper_update` | - |
 | +0x22c | resnap_period | H | `pumper_ai`, `pumper_ctor`, `pumper_game_init`, `pumper_update` | `pumper_update` | ctor 200 |
 | +0x230 | speech_channel | H | `pumper_choose_next_action`, `pumper_ctor`, `pumper_start_refuel` | `pumper_ai`, `pumper_choose_next_action`, `pumper_start_refuel` | - |
@@ -187,7 +187,7 @@ MSVC emitted into this object: all its callsites erase from a cache item vector,
 
 | PC VA | PC name | PS2 twin | PS2 VA | Status | Role |
 |---|---|---|---|---|---|
-| 0x004d32d0 | `pumper_is_in_panic` | `IsInPanic__8C_pumperFv` | 0x001db600 | CONFIRMED | `action == 0x11`; sole caller `pumper_script_can_pump` |
+| 0x004d32d0 | `pumper_is_in_panic` | `IsInPanic__8C_pumperFv` | 0x001db600 | CONFIRMED | `action == PUMPER_PANIC`; sole caller `pumper_script_can_pump` |
 
 ### 3c. Behaviour
 
@@ -203,26 +203,27 @@ MSVC emitted into this object: all its callsites erase from a cache item vector,
 | 0x004d0460 | `pumper_hit` | `Hit__8C_pumperF10E_hit_typeRC8S_vectorRC8S_vectorRC8S_vectorfP7C_actorUiP9I3D_frame` | 0x001d8140 | CONFIRMED | slot 31; §5 |
 | 0x004d04d0 | `pumper_ai` | `AI__8C_pumperFUi` | 0x001d8240 | CONFIRMED | slot 13; the per-action dispatch (§2a), the respawn of §5, the clip tick |
 | 0x004d0c10 | `pumper_ai_walk` | `AI_walk__8C_pumperFUi` | 0x001d8ca0 | CONFIRMED | steps toward `next_node` at `walk_speed`; on arrival `pumper_choose_next_action` |
-| 0x004d0e80 | `pumper_ai_turn` | `AI_turn__8C_pumperFUiRC8S_vector` | 0x001d8fb0 | CONFIRMED | faces the target; beyond ±π/4 it starts a turn clip and returns 0 |
+| 0x004d0e80 | `pumper_ai_turn` | `AI_turn__8C_pumperFUiRC8S_vector` | 0x001d8fb0 | CONFIRMED | turns him toward the target by one radian per second; beyond ±π/4 it also starts a turn clip (`left1`, `right1`) and returns false: he does not walk yet |
 | 0x004d1000 | `pumper_update` | `Update__8C_pumperFUi` | 0x001d91b0 | CONFIRMED | slot 14; the pump-frame watch, the frame pose, the ground resnap, both coll objects, the smoke timers |
 | 0x004d12d0 | `pumper_snap_to_ground` | `ground__8C_pumperFv` | 0x001d9500 | CONFIRMED | a vertical line test from 1.0 above him, ignoring his two coll objects |
 | 0x004d1380 | `pumper_set_anim` | `SetAnim__8C_pumperFf` | 0x001d95d0 | CONFIRMED | starts `anim_pending` when it differs from `anim_applied` |
 | 0x004d13f0 | `pumper_choose_next_action` | `ChooseNextAction__8C_pumperFv` | 0x001d9680 | CONFIRMED | the transition table of §2a |
 | 0x004d1bb0 | `pumper_advance_to_next_node` | `NextNode__8C_pumperFv` | 0x001d9e30 | CONFIRMED | walks the node's connections down to the first flag-`2` node that is not `prev_node` |
-| 0x004d1c30 | `pumper_start_refuel` | `Start__8C_pumperFP5C_car` | 0x001d9ec0 | CONFIRMED | §5; sole caller `player_do_action_button_in_car` |
+| 0x004d1c30 | `pumper_start_refuel` | `Start__8C_pumperFP5C_car` | 0x001d9ec0 | CONFIRMED | §5; returns true when he has begun, the sole caller `player_do_action_button_in_car` does not read it |
 | 0x004d2070 | `pumper_can_pump` | `CanPump__8C_pumperFP5C_car` | 0x001da1e0 | CONFIRMED | §5a; returns an `E_pump_answer` |
-| 0x004d2840 | `pumper_start_pump_fuel` | `StartPumpFuel__8C_pumperFv` | 0x001da910 | CONFIRMED | clip event `0x2a`: `fuel_flowing` = 1, starts the pump loop (slot 3) |
-| 0x004d2870 | `pumper_end_pump_fuel` | `EndPumpFuel__8C_pumperFv` | 0x001da970 | CONFIRMED | clip event `0x2b`: `fuel_flowing` = 0, tank to capacity, score − 500, stops slot 3 |
-| 0x004d28c0 | `pumper_init_sounds` | `InitSounds__8C_pumperFv` | 0x001da9d0 | CONFIRMED | `pumper_init_sound` for slots 0..5 |
+| 0x004d2840 | `pumper_start_pump_fuel` | `StartPumpFuel__8C_pumperFv` | 0x001da910 | CONFIRMED | `NOTIFY_FUEL_START`: `fuel_flowing` = 1, starts `PUMPER_SOUND_FUEL_LOOP` |
+| 0x004d2870 | `pumper_end_pump_fuel` | `EndPumpFuel__8C_pumperFv` | 0x001da970 | CONFIRMED | `NOTIFY_FUEL_STOP`: `fuel_flowing` = 0, tank to capacity, score − 500, stops `PUMPER_SOUND_FUEL_LOOP` |
+| 0x004d28c0 | `pumper_init_sounds` | `InitSounds__8C_pumperFv` | 0x001da9d0 | CONFIRMED | `pumper_init_sound` for every slot of `E_pumper_sound` |
 | 0x004d28e0 | `pumper_init_sound` | `InitSound__8C_pumperFUi` | 0x001daa20 | CONFIRMED | takes one slot from the mission sound cache, else builds it from `sound_ids` |
 | 0x004d29a0 | `pumper_release_sounds` | `ReleaseSounds__8C_pumperFv` | 0x001dab40 | CONFIRMED | gives every slot back to the mission sound cache |
+| 0x004d29e0 | `pumper_get_special_anim_name` | `GetSpecAnimName__8C_pumperF18E_anim_pumper_spec` | 0x001dabc0 | CONFIRMED | the file name of a special clip, §5b; `this` is not used |
 | 0x004d2a70 | `pumper_panic` | `PumperPanic__8C_pumperFv` | 0x001dac70 | CONFIRMED | §5; returns the new model frame, or 0 while he is working |
 | 0x004d2c30 | `pumper_save_game_get_size` | `SaveGameGetSize__8C_pumperFv` | 0x001dae60 | CONFIRMED | slot 22; `actor_save_game_get_size() + 0x60` |
 | 0x004d2c40 | `pumper_save_game_save` | `SaveGameSave__8C_pumperFPPv` | 0x001dae80 | CONFIRMED | slot 23; record type 5 |
-| 0x004d2e80 | `pumper_save_game_load` | `SaveGameLoad__8C_pumperFPPv` | 0x001db150 | CONFIRMED | slot 24; the same record back |
-| 0x004d3210 | `pumper_play_sound` | `PlaySound__8C_pumperFUib` | 0x001db510 | CONFIRMED | slot's play / stop by the bool argument |
+| 0x004d2e80 | `pumper_save_game_load` | `SaveGameLoad__8C_pumperFPPv` | 0x001db150 | CONFIRMED | slot 24; the record back, with the exceptions of §6 |
+| 0x004d3210 | `pumper_play_sound` | `PlaySound__8C_pumperFUib` | 0x001db510 | CONFIRMED | switches the sound of a slot on or off by the bool argument; nothing for `PUMPER_SOUND_COUNT` and above or an empty slot |
 | 0x004d3240 | `pumper_release_colls` | `ReleaseColls__8C_pumperFv` | 0x001db560 | CONFIRMED | `collision_dyn_erase` + free, for both coll objects |
-| 0x004d32b0 | `pumper_is_pumping` | `IsPumping__8C_pumperFv` | 0x001db5c0 | CONFIRMED | true for action `0` and `2..10`: *working*, not *fuel is flowing* |
+| 0x004d32b0 | `pumper_is_pumping` | `IsPumping__8C_pumperFv` | 0x001db5c0 | CONFIRMED | true for `PUMPER_WALK` and the actions 2..10: *working*, not *fuel is flowing* |
 | 0x00574a40 | `stub_noop_args0_00574a40` | `Death__8C_pumperFv` | 0x001d8230 | base-stub | slot 29, the `C_actor` default; `pumper_panic` and `pumper_dtor` call it too |
 
 ### 3d. Free helpers
@@ -230,36 +231,56 @@ MSVC emitted into this object: all its callsites erase from a cache item vector,
 | PC VA | PC name | PS2 twin | PS2 VA | Status | Role |
 |---|---|---|---|---|---|
 | 0x004d2460 | `pumper_notify_callback` | `pumper_notify_callback__FP9I3D_frame21LS3D_CALLBACK_MESSAGEUiUi` | 0x001da5b0 | CONFIRMED | §4; registered on the `notify` child frame |
-| 0x004d29e0 | `pumper_get_special_anim_name` | `GetSpecAnimName__8C_pumperF18E_anim_pumper_spec` | 0x001dabc0 | CONFIRMED | maps ids `0x10000..0x10008` to the clip names of §5 |
 | 0x004d32e0 | `pumper_script_can_pump` | `ScriptCanPump__8C_pumperFUi` | 0x001db610 | CONFIRMED | finds the kind-`0x19` actor with `script_id` == argument in the mission list; -1 none, 0 in panic, 1 fine; caller `program_process_command` |
 
 ## 4. `pumper_notify_callback` — the seam between clip and gameplay
 
 `pumper_game_init` registers it on the attendant's `notify` child frame. The animation machine fires
-message ids out of the clip, the callback finds the actor through the frame (kind must be `0x19`) and
-turns them into actions:
+note ids out of the clip, the callback finds the actor through the parent of the frame (kind must be
+`0x19`) and turns them into actions. The names are the constants of the enum `E_notify_event`, which
+`human_notify_callback` shares (`structs/human.md` §2p):
 
-| Message | Effect |
-|---|---|
-| `0x2a` | `pumper_start_pump_fuel`: **the fuel transfer begins here** |
-| `0x2b` | `pumper_end_pump_fuel`: and ends here |
-| `1`, `2` | sound slot 0, the footstep |
-| `0x2e` / `0x2f` / `0x30` / `0x31` | sound slots 1 / 5 / 2 / 4: hose up, hose down, open, close |
-| `0x3c` / `0x3d` | show the pack (`pack_hand`) / the cigarette (`cigarette_hand`) |
-| `0x3e` | smoke particles (types `0x18`, `0x27`) from the two cigarettes; `smoke_period` = 1000 |
-| `0x3f` / `0x40` | hide the pack / hide the cigarette and destroy `cigarette_smoke` |
-| `0x41` | exhale: particle type `0x19` at the `neck` frame into `mouth_smoke`; `smoke_period` = 6500 |
-| `0x42` / `0x43` | move the pack from the right hand to the left hand / back |
-| `0x44` / `0x45` | move the cigarette from the right hand to the mouth / back |
+| Note | Name | Effect |
+|---|---|---|
+| `0x1` | `NOTIFY_FOOT_RIGHT` | `PUMPER_SOUND_STEP` |
+| `0x2` | `NOTIFY_FOOT_LEFT` | `PUMPER_SOUND_STEP` |
+| `0x2a` | `NOTIFY_FUEL_START` | `pumper_start_pump_fuel`: **the fuel transfer begins here** |
+| `0x2b` | `NOTIFY_FUEL_STOP` | `pumper_end_pump_fuel`: and ends here |
+| `0x2e` | `NOTIFY_HOSE_UP` | `PUMPER_SOUND_HOSE_UP` |
+| `0x2f` | `NOTIFY_HOSE_DOWN` | `PUMPER_SOUND_HOSE_DOWN` |
+| `0x30` | `NOTIFY_TANK_OPEN` | `PUMPER_SOUND_TANK_OPEN` |
+| `0x31` | `NOTIFY_TANK_CLOSE` | `PUMPER_SOUND_TANK_CLOSE` |
+| `0x3c` | `NOTIFY_PACK_SHOW` | shows `pack_hand` |
+| `0x3d` | `NOTIFY_CIGARETTE_SHOW` | shows `cigarette_hand` |
+| `0x3e` | `NOTIFY_CIGARETTE_LIT` | smoke at both cigarettes: particle type `0x18` into `cigarette_smoke`, `0x27` into `second_smoke`; `smoke_period` = 1000 |
+| `0x3f` | `NOTIFY_PACK_HIDE` | hides `pack_hand` |
+| `0x40` | `NOTIFY_CIGARETTE_HIDE` | hides `cigarette_hand` and destroys `cigarette_smoke` |
+| `0x41` | `NOTIFY_EXHALE` | particle type `0x19` at the `neck` frame into `mouth_smoke`; `smoke_period` = 6500 |
+| `0x42` | `NOTIFY_PACK_TO_LEFT_HAND` | `pack_hand` off, `pack_left_hand` on |
+| `0x43` | `NOTIFY_PACK_TO_RIGHT_HAND` | `pack_left_hand` off, `pack_hand` on |
+| `0x44` | `NOTIFY_CIGARETTE_TO_MOUTH` | `cigarette_hand` off, `cigarette_mouth` on |
+| `0x45` | `NOTIFY_CIGARETTE_TO_HAND` | `cigarette_mouth` off, `cigarette_hand` on |
+
+**The notes in the shipped clips** (`anims/*.5DS`, object `notify`; the times assume 25 frames per second):
+
+| Clip | Length | Notes |
+|---|---|---|
+| `pumpar` (id `0x153`) | 22920 ms | `0x2e` 1280, `0x30` 4600, `0x2a` 6800, `0x2b` 15200, `0x31` 16840, `0x2f` 20800 |
+| `KurakZapaleni` | 15000 ms | `0x3c` 1680, `0x42` 2400, `0x3d` 3520, `0x44` 4400, `0x3e` 6040, `0x43` 8240, `0x3f` 9760, `0x45` 10640, `0x41` 13800 |
+| `KurakPotahnuti` | 4080 ms | `0x41` 3800 |
+| `KurakZahozeni` | 8360 ms | `0x40` 3600, `0x41` 5000 |
+| `Nuda03` | 7240 ms | five notes `0x10`, for which the callback has no arm, then `0x1` |
+| `turn1`, `walk1` | 1160 ms, 1000 ms | `0x1`, `0x2` |
+
+So the fuel flows for 8400 ms, whatever is missing: `fuel_per_ms` spreads the missing fuel over that time.
 
 The refuel is **animation-driven**, not timer-driven: the money changes hands when the clip reaches
 its notify frame.
 
 ## 5. What the attendant does
 
-* **Idle.** At the pump node, in actions 1 and 0xb..0x10: `pumper_get_special_anim_name` supplies
-  `Nuda01`, `Nuda02`, `Nuda03`, `NudaStativ` (boredom) and `KurakZapaleni`, `KurakPotahnuti`,
-  `KurakLoop`, `KurakZahozeni` (the smoker: light up, drag, smoke, throw away), and `turn1`.
+* **Idle.** At the pump node, in actions 1 and 0xb..0x10, he fidgets or smokes with the special clips
+  of §5b.
 * **The request.** `player_do_action_button_in_car`, the action button while sitting in a car at a
   station, finds the kind-`0x19` actor and calls `pumper_can_pump`; on `PUMP_WILL_SERVE` it shows a menu and calls
   `pumper_start_refuel`. That function asks `pumper_can_pump` again and enters action 7: it speaks
@@ -275,7 +296,8 @@ its notify frame.
   fuel) / `refuel_duration` and starts the hose. The clip events do the rest (§4): while `fuel_flowing`
   action 5 adds fuel every frame; `pumper_end_pump_fuel` sets the tank to capacity through
   `vehicle_set_fuel` and calls **`game_freeride_score_set(score − 500)`**.
-  Back at the pump node, action 0 hands the car back: it moves it by the forward row, `car_reset`,
+  Back at the pump node, action 0 hands the car back: it moves it 1.0 along its right axis (row 0 of
+  its world matrix), `car_reset`,
   `camera_set_car`, engine on, `car+0x211c` − 1, controls unlocked, `served_car` = 0.
 * **Panic.** `pumper_hit` and `pumper_on_collision` (the latter only for an actor other than
   `served_car`) act **only when `pumper_is_pumping` is false**, that is in action 1 or above 10; in
@@ -297,53 +319,108 @@ after `PUMP_REFUSED`.
 
 | Check | On failure |
 |---|---|
-| `station_frame` set and `action != 0x11` | `PUMP_NO` |
-| the car's FUEL dummy within **6.0** of the station | `PUMP_NO` |
-| no owner under `police_manager_are_cops_after_player` | banner textdb 805 *"First I gotta lose the cops!"*, `PUMP_REFUSED` |
+| `station_frame` set and `action != PUMPER_PANIC` | `PUMP_NO` |
+| the car's FUEL dummy at most **6.0** from the station | `PUMP_NO` |
+| nobody in seat 0, or `police_manager_are_cops_after_player` false (it asks about the player, whoever sits there) | banner textdb 805 *"First I gotta lose the cops!"*, `PUMP_REFUSED` |
 | `pursuit_event_is_car_chased` false | the same banner, `PUMP_REFUSED` |
-| the car's position within **4.0** of the station, and its forward within π/4 of the station's | banner textdb 804 *"Move to the pump to refuel."*, `PUMP_REFUSED` |
-| speed (`car+0x688`) below 0.1001 | `PUMP_REFUSED`, no banner |
+| the car's position at most **4.0** from the station | banner textdb 804 *"Move to the pump to refuel."*, `PUMP_REFUSED` |
+| speed (`car+0x688`) at most 0.1001 | `PUMP_REFUSED`, no banner |
+| its forward at most π/4 off the station's | banner textdb 804, `PUMP_REFUSED` |
 | all passed | `PUMP_WILL_SERVE` |
+
+A full tank, the player's score and whether the attendant is at work are not tested. The side of the tank
+is not tested either.
 
 `police_manager_are_cops_after_player` has this one caller. It is true if any live officer is assigned
 to the player, **or** if a pursuit record for him carries a committed police_state (`+0x3c`) or the
 wanted substate (`+0x50`) with identity settled (`+0x51 == 0`).
 
+### 5b. The special clips
+
+`anim_pending` holds a row of `g_anim_info_table` or, from `0x10000` on, one of these; `pumper_get_special_anim_name`
+gives the file name (with `.I3D`; `Nuda` = boredom, `Kurak` = smoker):
+
+| Clip | File | Action |
+|---|---|---|
+| `0x10000` | `Nuda01` | `PUMPER_FIDGET`, with its track |
+| `0x10001` | `Nuda02` | `PUMPER_FIDGET`, with its track |
+| `0x10002` | `Nuda03` | `PUMPER_FIDGET` |
+| `0x10003` | `NudaStativ` | `PUMPER_FIDGET_PAUSE` |
+| `0x10004` | `KurakZapaleni` | `PUMPER_SMOKE_LIGHT_UP` |
+| `0x10005` | `KurakZahozeni` | `PUMPER_SMOKE_THROW_AWAY` |
+| `0x10006` | `KurakPotahnuti` | `PUMPER_SMOKE_DRAG` |
+| `0x10007` | `KurakLoop` | `PUMPER_SMOKE` |
+| `0x10008` | `turn1` | `PUMPER_TURN_AFTER_REFUEL`, with its track |
+
 ## 6. The six sound slots
 
+The index is the 4-byte enum `E_pumper_sound`, the type of the parameter `slot_index` of
+`pumper_init_sound` and `pumper_play_sound`; the names are this project's, `PUMPER_SOUND_COUNT` is 6.
 `pumper_init_sound` hands the id of each slot to `sound_table_construct_sound`. The ids resolve in the
 shipped `tables\sounds.dat` (`structs/sound_table.md` §5). Every shipped attendant record in the scene
 files stores exactly the constructor defaults below.
 
-| Slot | Id | `sounds.dat` record (group) | File | Played by |
-|---|---|---|---|---|
-| 0 | 30 | `Asfalt` (Steps) | `s011.wav` .. `s015.wav` | clip events 1, 2 |
-| 1 | 121 | `pumpa_hadice up` (Actors) | `pumpa1.wav` | clip event `0x2e` |
-| 2 | 122 | `pumpa_open` (Actors) | `pumpa2.wav` | clip event `0x30` |
-| 3 | 123 | `pumpa_tankovani` (Actors) | `pumpa3.wav` | `pumper_start_pump_fuel`, a loop |
-| 4 | 124 | `pumpa_close` (Actors) | `pumpa4.wav` | clip event `0x31` |
-| 5 | 125 | `pumpa_hadice down` (Actors) | `pumpa5.wav` | clip event `0x2f` |
+| Slot | Name | Id | `sounds.dat` record (group) | File | Played by |
+|---|---|---|---|---|---|
+| 0 | `PUMPER_SOUND_STEP` | 30 | `Asfalt` (Steps) | `s011.wav` .. `s015.wav` | `NOTIFY_FOOT_RIGHT`, `NOTIFY_FOOT_LEFT` |
+| 1 | `PUMPER_SOUND_HOSE_UP` | 121 | `pumpa_hadice up` (Actors) | `pumpa1.wav` | `NOTIFY_HOSE_UP` |
+| 2 | `PUMPER_SOUND_TANK_OPEN` | 122 | `pumpa_open` (Actors) | `pumpa2.wav` | `NOTIFY_TANK_OPEN` |
+| 3 | `PUMPER_SOUND_FUEL_LOOP` | 123 | `pumpa_tankovani` (Actors) | `pumpa3.wav` | `pumper_start_pump_fuel`, a loop |
+| 4 | `PUMPER_SOUND_TANK_CLOSE` | 124 | `pumpa_close` (Actors) | `pumpa4.wav` | `NOTIFY_TANK_CLOSE` |
+| 5 | `PUMPER_SOUND_HOSE_DOWN` | 125 | `pumpa_hadice down` (Actors) | `pumpa5.wav` | `NOTIFY_HOSE_DOWN` |
 
 **Savegame:** record type **5**, payload `actor_save_game_get_size() + 0x60`: `unread_cc` `+4`,
 `action` `+8`, position `+0xc`, forward `+0x18`, `anim_pending` `+0x24`, both clip flags `+0x28`, the
 clip's progress as a fraction `+0x2c`, the hose's time `+0x30`, the three nodes as indices `+0x34`, the
 served car's `+0x18` id `+0x40`, `refuel_duration`, `fuel_per_ms`, `fuel_flowing`, `dwell_period`,
 `dwell_timer`, `repeat_count`, and the shown bit of the four cigarette frames `+0x59..+0x5c`.
-`pumper_save_game_load` restores every saved field except `refuel_duration` (record `+0x44`).
+`pumper_save_game_load` restores every saved field except `refuel_duration` (record `+0x44`). Then it calls
+`pumper_update` once with 0 ms.
+
+**Where the loader does not give the saved state back** (static reading, not confirmed in game):
+
+| Saved | What the loader does |
+|---|---|
+| the shown bits of `cigarette_mouth` (`+0x5b`) and `pack_left_hand` (`+0x5c`) | it tests these two frames and switches `cigarette_hand` and `pack_hand` with their bits, after it has switched them with their own (`+0x59`, `+0x5a`): a cigarette in the right hand goes out of sight |
+| a refuelling in `PUMPER_WALK`, `PUMPER_TURN_AFTER_REFUEL`, `PUMPER_REFUEL`, `PUMPER_SAY_OWN_LINE` or `PUMPER_AT_CAR` | it raises `brake_hold_count` of `served_car` by one, locks the controls when the driver is the player, and sets the camera. The car's own record holds the raised count too, and cars are loaded first: the count stays one too high after the refuelling |
+| the same actions | it reads the driver in seat 0 without a test for an empty seat |
+| the other actions at the car | the records of the car and of the player restore brake and lock; the camera is not set |
+| the four `PUMPER_SMOKE` actions | new smoke at `cigarette_hand`; `second_smoke` is not made again |
+| `PUMPER_PANIC` | his frame is hidden and his collision objects are released |
 
 ## 7. The scene props it needs
 
 `pumper_game_init` formats every frame name from `script_id` and looks it up in the scene. The
-vocabulary, from the string literals in that function:
+vocabulary, from the string literals in that function (`0x0064c1d8` .. `0x0064c29c`; no underscore
+before the number):
 
-`_pumpa_pumpa_%i` · `_pumpa_hadice_%i` (the hose) · `_pumpa_cigaro_%i` / `_pumpa_cigaro_box_%i` ·
-`_pumpa_xcigaro_%i` / `_pumpa_xcigaro_box_%i` · `_pumpa_camera_%i` · `_pumpa_%i`, plus the `base` and
+`_pumpa_pumpa%i` · `_pumpa_hadice%i` (the hose) · `_pumpa_cigaro%i` / `_pumpa_cigaro_box%i` ·
+`_pumpa_xcigaro%i` / `_pumpa_xcigaro_box%i` · `_pumpa_camera%i` · `_pumpa%i`, plus the `base` and
 `notify` child frames and the two FMV cigarette models `FMVcigara.i3d` / `FMVcigareta2.I3D`.
 
-No shipped scene carries the four cigarette frames, so `pumper_game_init` always builds them from the
-FMV models: `FMVcigareta2.I3D` for the two cigarettes (linked to `r_hand` and `neck`) and
-`FMVcigara.i3d` for the two packs (linked to `r_hand` and `l_hand`). The hose and the pump frames are
-scene frames.
+The four cigarette frames of the scene are not used as props. `pumper_game_init` looks each one up below
+his own frame, hides it when it exists, and always builds new models: `FMVcigareta2.I3D` for the two
+cigarettes (linked to `r_hand` and `neck`) and `FMVcigara.i3d` for the two packs (linked to `r_hand` and
+`l_hand`). They start switched off. `pumper_game_done` releases the models, looks the frames of the scene
+up again, stores them in the same fields and shows them. No shipped scene carries these four frames. The
+hose, the station, the camera and the pump are scene frames.
+
+**What `pumper_game_init` makes, and where it goes** (the destructor frees none of it):
+
+| Made | Stored in | Given back |
+|---|---|---|
+| four prop models | `cigarette_hand`, `pack_hand`, `cigarette_mouth`, `pack_left_hand`; NULL when the file cannot be loaded | `pumper_game_done` |
+| a copy of each loaded model | the model cache | stays in the cache |
+| a reference to the hose's animation set (clip id `0x154`, `pumpar hadice.i3d`) | `hose_anim_set` | at once; the field keeps the pointer |
+| a reference to the refuelling clip's set (clip id `0x153`, `pumpar.i3d`), read for its two notes | - | at once |
+| two collision objects, a sphere and an oriented box | `coll_sphere`, `coll_box` | `pumper_release_colls` |
+| six sounds | `sounds` | `pumper_release_sounds`, into the mission's sound cache |
+| the callback on the child frame `notify` | the frame | `pumper_game_done` |
+| the hose below the primary sector | `hose_parent` keeps the old parent | `pumper_game_done` links it back |
+
+**The designer record** in the scene file has 0x29 bytes: a version byte 1, which nothing tests,
+`pump_node_id`, `post_node_id`, `speech_line_id`, `script_id` and the six `sound_ids`.
+`pumper_duplicate_from` copies all of it but `script_id`.
 
 ## 8. PC vs PS2
 
@@ -372,7 +449,7 @@ constructor writes; `IsInPanic`, `IsPumping` and `PumperPanic` read or write it 
 | `+0x208` | `+0x29c` | `hose_anim_set` | ctor, `GameInit` |
 | `+0x20c` / `+0x210` / `+0x214` | `+0x2c0` / `+0x2c4` / `+0x2c8` | the three nodes | ctor |
 | `+0x218` | `+0x294` | `station_frame` | ctor |
-| `+0x220` / `+0x224` | `+0x2cc` / `+0x2d0` | `coll_box` / `coll_sphere` | `Update` |
+| `+0x220` / `+0x224` | `+0x2cc` / `+0x2d0` | `coll_sphere` / `coll_box` | `Update` |
 | `+0x228` / `+0x22c` | `+0x138` / `+0x13c` | `resnap_timer` / `resnap_period` | `Update` |
 | `+0x230` | `+0x104` | `speech_channel` | `ChooseNextAction` |
 | `+0x234` | `+0x2a0` | `hose` | `Update` |
@@ -398,12 +475,13 @@ Other cross-build notes:
 * The refuel charge of **500** in `pumper_end_pump_fuel` is identical on PS2.
 * The speech line default `0x497cc` and the speech calls of `ChooseNextAction` are identical on PS2; the
   PS2 notify callback restarts the timer for messages `0x3e` and `0x41` without spawning the smoke
-  particles the PC spawns.
+  particles the PC spawns, and its `GameDone` destroys none.
 * PS2 `Do_AB_OwnerCar__8C_player` calls `Start__8C_pumperFP5C_car`; its PC twin `pumper_start_refuel` is
   correspondingly a callee of `player_do_action_button_in_car`.
 * `Init` and `Death` are real 44 B / 8 B PS2 methods whose PC realisations are **shared** stubs, so they
   are roles, not twins.
 * The MSVC scalar deleting destructor has no PS2 symbol by construction.
+* PS2 `AI_turn` plays clip id 1 to both sides; the PC has 8 (`left1`) and 9 (`right1`).
 * Node stride in the scene node array: PC `0x1e`, PS2 `0x20`.
 * PC `C_game+0x2a1c` ↔ PS2 `C_game+0xe00`, the `C_don_ocas` pedestrian-crowd proxy that
   `pumper_on_collision` / `pumper_hit` forward to, an independent witness for `structs/pedestrian.md`'s
@@ -418,9 +496,9 @@ record `police_manager_are_cops_after_player` reads) · `structs/sound_table.md`
 
 ## 10. Open items
 
-1. **In game: the charge.** Does the 500 charge apply exactly as the code says, and does refuelling
-   still work while a *different* car of yours is under pursuit? `pumper_can_pump` tests the owner,
-   not the car you sit in.
+1. **In game: the charge.** By the code 500 is taken at every refuelling, also with a full tank and with
+   fewer than 500 points. Does refuelling still work while a *different* car of yours is under pursuit?
+   `pumper_can_pump` asks the police about the player and the pursuit list about the car at the pump.
 2. **In game: panic.** Shoot the attendant in action 1 and watch the crowd take over his model; walk
    200 units away and watch him come back. Shots in action 0 or 2..10 should do nothing.
 3. **Fields with no reader.** `second_speed` has only the ctor's store (0.5) and `third_node` only the

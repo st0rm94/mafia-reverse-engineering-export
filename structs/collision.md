@@ -1,6 +1,6 @@
 # `g_collision` — the global collision system
 
-**Created** 2026-07-26 13:53 +0200 · **Modified** 2026-12-25 19:27 +0100
+**Created** 2026-07-26 13:53 +0200 · **Modified** 2026-12-29 11:24 +0100
 
 The game's collision service: one **singleton** in static storage that owns the world collision tree
 (static geometry) and a **uniform 2-D grid of dynamic collision objects** (`tDynamicCollObject`),
@@ -494,6 +494,11 @@ four types. Pedestrians register a type-`0x40` object too: `pedestrian_set_model
 `pedestrian_create_model` store the type into the object embedded in the pedestrian record, and
 `pedestrian_activate_free` and `pedestrian_set_anim` insert it (`structs/pedestrian.md` §1a); the
 store and the insert sit in different functions, so the column does not list them.
+
+`E_dyn_coll_type` names them (the binary holds no names): `DYN_COLL_BOX` `0x40`, `DYN_COLL_WORLD_BOX` `0x41`,
+`DYN_COLL_SPHERE` `0x42`, `DYN_COLL_CYLINDER` `0x43`, `DYN_COLL_SPHERE_44` `0x44`, `DYN_COLL_SCALED_BOX` `0x46`, `DYN_COLL_PLANT` `0x47`,
+`DYN_COLL_BLOOD_DECAL` `0x48`. The field stays a plain dword: many callers test its bit `0x40` alone, which every one of the eight
+values has and which means a dynamic object, not a box.
 
 `0x47` and `0x48` are the types whose arms never set the hit result: the `structs/bendable_plant.md`
 clones react to a query and never block it, and a blood decal's sphere only tells the querying actor

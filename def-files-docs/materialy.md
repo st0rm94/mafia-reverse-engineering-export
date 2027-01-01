@@ -1,6 +1,6 @@
 # `tables\materials.def` — surface / material table
 
-**Created** 2026-06-04 11:16 +0200 · **Modified** 2026-12-02 18:39 +0100
+**Created** 2026-06-04 11:16 +0200 · **Modified** 2026-12-27 13:24 +0100
 
 The collision **surface-material table**. Each numeric id names one record. Ids are used as a
 **byte** throughout the engine: a collision contact stores the hit geometry's material id, which
@@ -15,7 +15,7 @@ reference. The original is in Czech; the table below is translated to English.
 * Loaded by `data_load_def_tables` (`0x00592080`) from the DTA archive into the global
   `g_surface_material_table`; record stride **`0x170` (368) bytes**; record count
   `g_num_surface_materials`. Freed by `data_unload_def_tables` (`0x00592240`).
-* The record fields with a located consumer:
+* The record is `S_material_def_record` (`structs/def_tables.md` §1c). Its fields with a located consumer:
 
   | offset | contents | consumer |
   |---|---|---|
@@ -27,7 +27,7 @@ reference. The original is in Czech; the table below is translated to English.
   | `+0x03c` | bullet-mark decal index | `game_tick_shoot` |
   | `+0x040` | hit-particle id | `game_tick_shoot` |
   | `+0x108` .. `+0x12c` | the vehicle surface block (§1a) | `car_load_materials` |
-  | `+0x130` | contact-sound id array, indexed by the contact kind `C_PhThing+0x308` | `physical_object_move_wheel` |
+  | `+0x130` | contact-sound id array, indexed by the contact kind `C_PhThing+0x308`; a grenade takes entry 0 | `physical_object_update`, `grenade_ai_tick` |
 
   The melee column follows the weapon id (`def-files-docs/predmety.md`): `+0x038` for ids 0 and 2
   (empty hands, knuckle-duster), `+0x034` for ids 3, 25, 29 and 31 (knife, crowbar, bottle, sword),

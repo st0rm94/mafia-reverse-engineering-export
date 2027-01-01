@@ -1,6 +1,6 @@
 # `C_detector` — the script trigger volume
 
-**Created** 2026-08-13 00:24 +0200 · **Modified** 2026-12-25 19:42 +0100
+**Created** 2026-08-13 00:24 +0200 · **Modified** 2027-01-01 12:16 +0100
 
 An invisible volume that runs a script when the player enters it, uses it, or hits it. It is the
 class behind the game's own `detector_*` script vocabulary (§4), an actor with a **second base
@@ -15,7 +15,7 @@ class**: a `C_program` script VM embedded at `+0x70` (§4a).
 | PC instance size | `0x128` (`operator_new(0x128)` in `mission_create_actor` `case 5`) |
 | PC constructor | `detector_ctor` @ `0x004793b0` |
 | PC translation unit | `[0x00479370, 0x0047aae0)`: the unit's CRT pair, `crash_obj_get_material_id` (a header-inline body of the previous class), then the `detector_*` functions and three forwarders; the next unit's guard `crt_static_init_guard_0047aae0` opens `C_dog`, whose head holds this class's four adjustor thunks and `detector_get_program`. `detector_get_signal` and `detector_set_signal` (`0x005c8d00`, `0x005c8d10`) are emitted next to the script dispatcher |
-| PS2 class | `C_detector` (tag `10C_detector`), 26 methods, 2 helper-struct statics and 8 `@128@` adjustor thunks: 24 methods, both statics and 4 thunks mapped in §3 (19 CONFIRMED methods and both statics, 3 STRUCTURAL forwarders, 1 base stub, 4 STRUCTURAL thunks); 2 PS2-port-only methods and 4 thunks with no PC function (§7) |
+| PS2 class | `C_detector` (tag `10C_detector`), 26 methods, 2 helper-struct statics and 8 `@128@` adjustor thunks: 24 methods, both statics and 4 thunks mapped in §3 (19 CONFIRMED methods and both statics, 3 STRUCTURAL forwarders, 1 base stub, 4 CONFIRMED thunks); 2 PS2-port-only methods and 4 thunks with no PC function (§7) |
 
 **Confidence tags:** **[H]** body-read + writer + reader · **[M]** inferred · **[U]** not observed.
 
@@ -28,7 +28,7 @@ typedef struct C_detector {                      // 0x128 bytes; PC offsets
     /* +0x000 */ C_actor        base;            // [H] the C_actor band (structs/actor.md)
     /* +0x070 */ C_program      program;         // [H] the script VM, 0x68 bytes (structs/program.md)
     /* +0x0d8 */ uint32_t       inrange_mask;    // [H] human_type mask for detector_inrange (§2a)
-    /* +0x0dc */ uint8_t        signal;          // [H] the script signal byte
+    /* +0x0dc */ bool           signal;          // [H] the script signal
     /* +0x0dd */ uint8_t        waiting_for_use; // [H] set by the use wait, cleared by detector_use
     /* +0x0de */ uint8_t        waiting_for_hit; // [H] set by the hit wait, cleared by detector_hit
     /* +0x0df */ uint8_t        volumes_live;    // [H] gates detector_update and the hit event
@@ -40,10 +40,10 @@ typedef struct C_detector {                      // 0x128 bytes; PC offsets
 } C_detector;
 ```
 
-The three volume arrays are heap arrays of `coll_count` entries, one per `DYNB` frame of the
+The three volume arrays are heap arrays of `coll_count` entries, one per `DYNB` dummy of the
 model, or one when the model has none (§5). `uo` is the record the using-object menu lists
-(`structs/using_object.md` §1a): `detector_create_using_object` fills its position, radius `+0xec`
-= 1.5, owner `+0xfc`, anchor frame `+0x100`, action id `+0x10c` and position pointer `+0x114`.
+(`structs/using_object.md` §1a): `detector_create_using_object` fills its position, `radius_sq` `+0xec`
+= 1.5 (the square of the reach, about 1.22 m), owner `+0xfc`, `frame_filter` `+0x100`, action code `+0x10c` and `self` `+0x114`.
 
 ## 2. Field evidence
 
@@ -54,18 +54,18 @@ every operand with each displacement in their bytes. The `C_program`-facing func
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x000 | base | H | `detector_ctor` (through `actor_ctor`; vtable, kind `+0x10` = 5), `detector_game_init` (`+0x65` = 1 when the script has no instruction), `detector_set_signal` (`+0x65` = 0), `detector_save_game_load` | the `C_actor` methods; `detector_program_process` (the frame `+0x68`, as `this - 8`), `detector_create_dynb_coll` | `+0x65` is the `C_actor` save-exclusion byte (`structs/actor.md` §2): a signalled detector is saved |
-| +0x070 | program | H | `detector_ctor` (through `program_ctor`, sub-vtable `0x0063c0a4`), `detector_game_init` (`program_init`; `program.act_state_owner` `+0xb4` = the detector), `detector_load_data` (the script source), `detector_duplicate_from` | the `C_program` methods of `structs/program.md`; `detector_game_init` (the instruction vector `+0x80` / `+0x84`), `program_process_command` | the embedded base |
+| +0x000 | base | H | `detector_ctor` (through `actor_ctor`; vtable, kind `+0x10` = 5), `detector_game_init` (`+0x65` = 1 when the script has no instruction), `detector_set_signal` (`+0x65` = 0), `detector_save_game_load` | the `C_actor` methods; `detector_program_process` (the frame `+0x68`, as `this - 8`), `detector_create_dynb_coll`, `game_create_easter_egg_detectors`, `detector_dtor`, `detector_init`, `detector_game_done`, `detector_save_game_get_size`, `detector_save_game_save`, `detector_update`, `detector_hit`, `detector_create_colls`, `detector_create_using_object`, `detector_use` | `+0x65` is the `C_actor` save-exclusion byte (`structs/actor.md` §2): a signalled detector is saved |
+| +0x070 | program | H | `detector_ctor` (through `program_ctor`, sub-vtable `0x0063c0a4`), `detector_game_init` (`program_init`; `program.act_state_owner` `+0xb4` = the detector), `detector_load_data` (the script source), `detector_duplicate_from` | the `C_program` methods of `structs/program.md`; `detector_game_init` (the instruction vector `+0x80` / `+0x84`), `program_process_command`, `game_create_easter_egg_detectors`, `game_invalidate_actor`, `detector_dtor`, `detector_game_done`, `detector_save_data`, `detector_save_game_get_size`, `detector_save_game_save`, `detector_save_game_load`, `detector_ai`, `detector_hit`, `detector_use`, `wagon_save_game_load` | the embedded base |
 | +0x0d8 | inrange_mask | H | `detector_init` (= 0), `detector_load_data`, `detector_duplicate_from`, `detector_save_game_load` | `detector_save_data`, `detector_save_game_save`, `detector_program_process` | designer data: the only class field in the scene chunk |
 | +0x0dc | signal | H | `detector_set_signal`, `detector_game_init` (= 0), `detector_save_game_load` | `detector_get_signal`, `detector_save_game_save` | - |
 | +0x0dd | waiting_for_use | H | `detector_create_using_object`, `detector_use`, `detector_game_init` (= 0), `detector_save_game_load` | `detector_use`, `detector_save_game_save`, `detector_save_game_load` | set on load ⇒ `detector_create_using_object` |
 | +0x0de | waiting_for_hit | H | `detector_program_process` (case `0x20`), `detector_hit`, `detector_game_init` (= 0), `detector_save_game_load` | `detector_hit`, `detector_save_game_save`, `detector_save_game_load`, `detector_program_process` | set on load ⇒ `detector_create_colls(0)` |
-| +0x0df | volumes_live | H | `detector_game_init` (= 0), `detector_program_process` (cases `0x154` / `0x155`) | `detector_update`, `detector_hit`, `detector_program_process` | - |
-| +0x0e0 | uo | H | `detector_ctor` (its defaults), `detector_create_using_object` | `detector_create_using_object`, `detector_save_game_save` (the action id `+0x10c`), `using_object_add_object`, `using_object_del_object` (`detector_game_done`; both through its address) | registered in `C_game`'s using-object list |
+| +0x0df | volumes_live | H | `detector_game_init` (= 0), `detector_program_process` (cases `0x154` / `0x155`) | `detector_update`, `detector_hit`, `detector_program_process` | not in the savegame record |
+| +0x0e0 | uo | H | `detector_ctor` (its defaults), `detector_create_using_object` | `detector_create_using_object`, `detector_save_game_save` (the action id `+0x10c`), `using_object_add_object`, `using_object_del_object` (`detector_game_done`; both through its address), `detector_save_game_load`, `detector_use` | registered in `C_game`'s using-object list |
 | +0x118 | colls | H | `detector_game_init` (= 0), `detector_create_colls`, `detector_erase_colls`, `detector_create_dynb_coll` | `detector_update`, `detector_create_colls`, `detector_erase_colls`, `detector_create_dynb_coll` | - |
 | +0x11c | world | H | `detector_game_init` (= 0), `detector_create_colls`, `detector_erase_colls` | `detector_update`, `detector_create_colls`, `detector_erase_colls`, `detector_create_dynb_coll` | - |
 | +0x120 | world_inv | H | `detector_game_init` (= 0), `detector_create_colls`, `detector_erase_colls` | `detector_update`, `detector_create_colls`, `detector_create_dynb_coll`, `detector_erase_colls` | - |
-| +0x124 | coll_count | H | `detector_game_init` (= 0), `detector_create_colls`, `detector_erase_colls`, `detector_create_dynb_coll` | `detector_update`, `detector_create_colls`, `detector_erase_colls`, `detector_create_dynb_coll` | - |
+| +0x124 | coll_count | H | `detector_game_init` (= 0), `detector_create_colls`, `detector_erase_colls`, `detector_create_dynb_coll`, `detector_count_dynb_frames` | `detector_update`, `detector_create_colls`, `detector_erase_colls`, `detector_create_dynb_coll`, `detector_count_dynb_frames` | - |
 
 The savegame record is `0xc` bytes: version byte 1, the `+0xd8` dword, the `+0xdc` / `+0xdd` /
 `+0xde` bytes and the using-object id at `+0x10c`.
@@ -133,7 +133,7 @@ parses every kind-5 record of the shipped scenes exactly to the end of its chunk
 Coverage: **24** of the 26 PS2 `10C_detector` methods are in the tables below: **19 CONFIRMED**,
 **3 STRUCTURAL** (the `C_program` forwarders) and **1 base stub** (`NetDirect`); both helper-struct
 statics are CONFIRMED twins (§3d), and 4 of the 8 `@128@` adjustor thunks have a PC thunk
-(STRUCTURAL, §3c). `ChangeSceneInit` / `ChangeSceneDone` and the other four `@128@` thunks have no
+(CONFIRMED, §3a and §3c). `ChangeSceneInit` / `ChangeSceneDone` and the other four `@128@` thunks have no
 PC function (§7). The scalar-deleting destructor has no PS2 twin; `detector_get_signal` and
 `detector_set_signal` have no PS2 symbol.
 
@@ -146,7 +146,7 @@ PC function (§7). The scalar-deleting destructor has no PS2 twin; `detector_get
 | 0x004793b0 | `detector_ctor` | instance | `__ct__10C_detectorFv` | 0x0014a880 | CONFIRMED | `actor_ctor`, `program_ctor` at `+0x70`, both vtables, kind 5, the `uo` defaults |
 | 0x00479440 | `detector_scalar_deleting_dtor` | instance | - | - | - | MSVC scalar-deleting destructor around `detector_dtor`, vtable slot 16 ¹ |
 | 0x00479460 | `detector_dtor` | instance | `__dt__10C_detectorFv` | 0x0014a930 | CONFIRMED | restores both vtables, `program_dtor`, then the `C_actor` destructor |
-| 0x0047ab10 | `thunk_detector_scalar_deleting_dtor` | instance | `@128@__dt__10C_detectorFv` | 0x0014c780 | STRUCTURAL | sub-vtable slot 0; `sub ecx, 0x70 ; jmp detector_scalar_deleting_dtor` |
+| 0x0047ab10 | `program_base_thunk_detector_scalar_deleting_dtor` | instance | `@128@__dt__10C_detectorFv` | 0x0014c780 | CONFIRMED | sub-vtable slot 0; `sub ecx, 0x70 ; jmp detector_scalar_deleting_dtor` |
 
 ¹ No standalone PS2 twin: GCC carries the free flag inside the destructor.
 
@@ -154,7 +154,7 @@ PC function (§7). The scalar-deleting destructor has no PS2 twin; `detector_get
 
 | PC VA | PC name | PS2 twin | PS2 VA | Status | Role |
 |---|---|---|---|---|---|
-| 0x0047ab50 | `detector_get_program` | `GetProgram__10C_detectorFv` | 0x0014c6f0 | CONFIRMED | slot 35; returns the address `this + 0x7c` (§7a); 0 callsites, one dataref |
+| 0x0047ab50 | `detector_get_program` | `GetProgram__10C_detectorFv` | 0x0014c6f0 | CONFIRMED | slot 35; returns the address `this + 0x7c`, a `vector_S_instruction *` (§7a); 0 callsites, one dataref |
 | 0x005c8d00 | `detector_get_signal` | - | - | - | `return signal`; called from the base dispatcher's `detector_issignal` arm under a `kind == 5` gate. The PS2 build inlines it into its own `Process` arm, so no symbol exists |
 
 ### 3c. Behaviour
@@ -172,19 +172,19 @@ PC function (§7). The scalar-deleting destructor has no PS2 twin; `detector_get
 | 0x00479760 | `detector_save_game_save` | `SaveGameSave__10C_detectorFPPv` | 0x0014acf0 | CONFIRMED | slot 23; the `0xc`-byte record of §2 |
 | 0x004797d0 | `detector_save_game_load` | `SaveGameLoad__10C_detectorFPPv` | 0x0014ad90 | CONFIRMED | slot 24; restores the record and re-arms the waits |
 | 0x004798a0 | `detector_ai` | `AI__10C_detectorFUi` | 0x0014aec0 | CONFIRMED | slot 13; runs the program (`program_call_process`) while its counter is inside the instruction vector, else `program_clear_after_end` |
-| 0x004798e0 | `detector_update` | `Update__10C_detectorFUi` | 0x0014af00 | CONFIRMED | slot 14; re-derives each volume's centre, radius, world matrix and inverse while `volumes_live` |
-| 0x00479b50 | `detector_hit` | `Hit__10C_detectorF10E_hit_typeRC8S_vectorRC8S_vectorRC8S_vectorfP7C_actorUiP9I3D_frame` | 0x0014b2d0 | CONFIRMED | slot 31; releases the hit wait |
-| 0x00479be0 | `detector_create_colls` | `CreateColls__10C_detectorFb` | 0x0014b370 | CONFIRMED | builds the volumes from the `DYNB` frames (§5) |
+| 0x004798e0 | `detector_update` | `Update__10C_detectorFUi` | 0x0014af00 | CONFIRMED | slot 14; re-derives centre, radius, world matrix and inverse while `volumes_live`, that is, for the volume of `detector_createdyncoll` (§5) |
+| 0x00479b50 | `detector_hit` | `Hit__10C_detectorF10E_hit_typeRC8S_vectorRC8S_vectorRC8S_vectorfP7C_actorUiP9I3D_frame` | 0x0014b2d0 | CONFIRMED | slot 31; releases the hit wait; without a wait and with `volumes_live` it raises the script event `60005` |
+| 0x00479be0 | `detector_create_colls` | `CreateColls__10C_detectorFb` | 0x0014b370 | CONFIRMED | builds the volumes from the `DYNB` dummies, or one from the detector's own frame (§5) |
 | 0x0047a610 | `detector_erase_colls` | `EraseColls__10C_detectorFv` | 0x0014bfd0 | CONFIRMED | erases and frees each collision object, then frees the three arrays |
 | 0x0047a6b0 | `detector_create_using_object` | `CreateUO__10C_detectorFib` | 0x0014c0a0 | CONFIRMED | fills `uo` and registers it (`using_object_add_object`) |
-| 0x0047a790 | `detector_use` | `UseDetector__10C_detectorFv` | 0x0014c1a0 | CONFIRMED | releases the use wait |
-| 0x0047a810 | `thunk_program_decode_params` | `DecodeParams__10C_detectorFPcRQ29C_program13S_instruction` | 0x0014c220 | STRUCTURAL | sub-vtable slot 5; a 5-byte forwarder to `program_decode_params` ¹ |
-| 0x0047a820 | `thunk_program_decode_instruction` | `DecodeInstruction__10C_detectorFPcRi` | 0x0014c230 | STRUCTURAL | sub-vtable slot 6; a 5-byte forwarder to `program_decode_instruction` ¹ |
-| 0x0047a830 | `thunk_stub_noop_args8_0060b1a0` | `DecompileCommand__10C_detectorFiPc` | 0x0014c240 | STRUCTURAL | sub-vtable slot 8; a 5-byte forwarder to a shared no-op stub ¹ |
+| 0x0047a790 | `detector_use` | `UseDetector__10C_detectorFv` | 0x0014c1a0 | CONFIRMED | releases the use wait; called from the player's action menu and from an NPC's script command (`entity_process_command`) |
+| 0x0047a810 | `detector_program_decode_params` | `DecodeParams__10C_detectorFPcRQ29C_program13S_instruction` | 0x0014c220 | STRUCTURAL | sub-vtable slot 5; a 5-byte forwarder to `program_decode_params` ¹ |
+| 0x0047a820 | `detector_program_decode_instruction` | `DecodeInstruction__10C_detectorFPcRi` | 0x0014c230 | STRUCTURAL | sub-vtable slot 6; a 5-byte forwarder to `program_decode_instruction` ¹ |
+| 0x0047a830 | `detector_program_decompile_command` | `DecompileCommand__10C_detectorFiPc` | 0x0014c240 | STRUCTURAL | sub-vtable slot 8; a 5-byte forwarder to a shared no-op stub ¹ |
 | 0x0047a840 | `detector_program_process` | `Process__10C_detectorFUi` | 0x0014c250 | CONFIRMED | `this = +0x70` sub-vtable slot 7; the class's script instructions (§6) |
-| 0x0047ab20 | `thunk_detector_save_game_get_size` | `@128@SaveGameGetSize__10C_detectorFv` | 0x0014c770 | STRUCTURAL | sub-vtable slot 2; `sub ecx, 0x70 ; jmp` |
-| 0x0047ab30 | `thunk_detector_save_game_save` | `@128@SaveGameSave__10C_detectorFPPv` | 0x0014c760 | STRUCTURAL | sub-vtable slot 3; `sub ecx, 0x70 ; jmp` |
-| 0x0047ab40 | `thunk_detector_save_game_load` | `@128@SaveGameLoad__10C_detectorFPPv` | 0x0014c750 | STRUCTURAL | sub-vtable slot 4; `sub ecx, 0x70 ; jmp` |
+| 0x0047ab20 | `program_base_thunk_detector_save_game_get_size` | `@128@SaveGameGetSize__10C_detectorFv` | 0x0014c770 | CONFIRMED | sub-vtable slot 2; `sub ecx, 0x70 ; jmp` |
+| 0x0047ab30 | `program_base_thunk_detector_save_game_save` | `@128@SaveGameSave__10C_detectorFPPv` | 0x0014c760 | CONFIRMED | sub-vtable slot 3; `sub ecx, 0x70 ; jmp` |
+| 0x0047ab40 | `program_base_thunk_detector_save_game_load` | `@128@SaveGameLoad__10C_detectorFPPv` | 0x0014c750 | CONFIRMED | sub-vtable slot 4; `sub ecx, 0x70 ; jmp` |
 | 0x005c8d10 | `detector_set_signal` | - | - | - | `+0x65` = 0, then `signal` = the argument; called from the base dispatcher's `detector_setsignal` arm under a `kind == 5` gate; inlined on the PS2 |
 
 ¹ Named after the **target** the forwarder jumps to (`program_decode_params` `0x005afe70`,
@@ -247,29 +247,44 @@ A fifth `C_detector` function sits at the head of the next unit too, `detector_g
 COMDAT placement means a translation-unit sweep files all five under `C_dog`; the same placement
 puts `crash_obj_get_material_id` at the head of THIS unit.
 
-## 5. `DYNB` — the trigger volume is named in the model
+## 5. `DYNB` — the trigger volume is marked in the model
 
-`detector_create_colls` walks the bound frame's subtree twice through the engine's frame
-enumerator: first with `detector_count_dynb_frames` to size the arrays, then with
-`detector_create_dynb_coll` to build them. Both callbacks accept a child frame only if
+`detector_create_colls` walks the dummies below the bound frame twice through the engine's frame
+enumerator (type mask `0x20`): first with `detector_count_dynb_frames` to size the arrays, then with
+`detector_create_dynb_coll` to build them. Both callbacks accept a dummy only if
 
-* its name is at least four characters long, **and**
-* its first four bytes are the literal **`DYNB`** (`0x0064b8dc`), compared as one dword.
+* its **property text** (`I3D_frame.property`, the text the model stores beside the name) is at least
+  four characters long, **and**
+* the first four bytes of that text are the literal **`DYNB`** (`0x0064b8dc`), compared as one dword.
 
-So a level designer marks a trigger's shape by naming dummy frames `DYNB…` in the model. When a
-model has no `DYNB` child at all, the class falls back to a single volume around the frame's own
-bound volume. Each accepted frame becomes one `0x48`-byte `tDynamicCollObject`, and
-`detector_update` re-derives its centre, radius, world matrix and inverse every frame, so a trigger
-glued to a moving frame keeps up.
+The name of the frame does not matter: 83 shipped `.4ds` files hold `DYNB`, always as the property of
+a dummy with a name like `kol1` or `Dummy01` (`9lampic.4ds`: name `kol1`, property `DYNB,0x24`). The
+rest of the text is not read here.
+
+When a model has no such dummy, or for the command `detector_createdyncoll`, the class makes a single
+volume from the detector's own frame. Each volume is one `0x48`-byte `tDynamicCollObject` of type
+`DYN_COLL_BOX`:
+
+| | from a `DYNB` dummy | from the own frame |
+|---|---|---|
+| box | `bbox_min` / `bbox_max` of the dummy, times its scale | the same for a dummy, else `bound_min` / `bound_max` of the frame, times its scale |
+| `mask` | `0x4000` | `0x4002` |
+| `centre` | the dummy's position | the middle of the box |
+| `radius` | half the diagonal times the y part of the scale | the same |
+| `frame` | the detector's frame, not the dummy | the detector's frame |
+
+`detector_update` re-derives centre, radius, world matrix and inverse in every tick only while
+`volumes_live` is set, that is, for the one volume of `detector_createdyncoll`. The volumes of
+`detector_waitforhit` stay where they were made, also when the model moves.
 
 ## 6. `detector_program_process` — the class's script instructions
 
 | code | script command | what the case does |
 |---|---|---|
 | `0x1c` | `detector_inrange` | counts scriptable actors (kind `0x1b` or `2`) within a radius whose human-type mask (`+0x5fc`) intersects `+0xd8` (§2a), writes the count into a script register, then advances |
-| `0x1f` | `detector_waitforuse` | releases any previous using-object, calls `detector_create_using_object`, blocks |
-| `0x20` | `detector_waitforhit` | arms the hit path (`detector_hit` releases it) |
-| `0x25` | `program_storage` | parks the actor in act-state 2 while program `+0x40` is 0; does not advance |
+| `0x1f` | `detector_waitforuse` | releases any previous using-object, calls `detector_create_using_object` with `text_id` and `everywhere == 0` of its arguments (`structs/program.md` §1ak), blocks |
+| `0x20` | `detector_waitforhit` | arms the hit path (`detector_hit` releases it); while `+0xdf` is set it only advances |
+| `0x25` | `program_storage` | parks the actor in act-state 2 while program `+0x40` is 0; does not advance; in a called program (`+0x40` set) it only advances |
 | `0x154` | `detector_createdyncoll` | no-op unless both `+0xde` and `+0xdf` are clear; sets `+0xdf`, then erase + create colls in mode 1 |
 | `0x155` | `detector_erasedyncoll` | when `+0xde` is clear and `+0xdf` set: clears `+0xdf`, then erase colls |
 
@@ -352,14 +367,15 @@ only two in the image that tail into `program_process_command`), but it intercep
 `stub_ret0_args0_00477700` (`return 0`) occupies it in **33** sibling vtables; only a class that
 owns a `C_program` overrides it. The PS2 has exactly three such symbols and they close the set:
 
-| class | PS2 body | its `C_program` base | skew |
+| class | PS2 body | its `C_program` base | the instruction vector inside `C_program` |
 |---|---|---|---|
 | `C_actor` | `return 0;` | - | the default |
 | `C_detector` | `return this + 0x88;` | PS2 `+0x80` | **+8** |
 | `C_entity` | `return this + 0xbf8;` | PS2 `+0xbf0` | **+8** |
 
-On the PC the skew is **`0xc`**: `entity_get_program` returns `entity+0xaa8` over a base at
-`+0xa9c`, and `detector_get_program` returns `+0x7c` over a base at `+0x70`.
+The getter returns the header of the instruction vector (`vector_S_instruction *`), not the `C_program`.
+On the PC that vector starts at `C_program+0xc`: `entity_get_program` returns `entity+0xaa8` over a base
+at `+0xa9c`, and `detector_get_program` returns `+0x7c` over a base at `+0x70`.
 
 `detector_get_program` (`0x0047ab50`) is **not folded**: it has 0 callsites and exactly 1 dataref,
 the single `.rdata` word `0x0063c094`, so it sits in one vtable only and no second class can reach

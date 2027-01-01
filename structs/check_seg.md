@@ -1,6 +1,6 @@
 # `check_seg` / `check_seg_cluster` / `check_seg_clusters` — the map segment index
 
-**Created** 2026-05-27 09:13 +0200 · **Modified** 2026-12-24 01:02 +0100
+**Created** 2026-05-27 09:13 +0200 · **Modified** 2026-12-26 01:52 +0100
 
 A **`check_seg`** is one **map segment**: a spatial bucket that owns a sorted list of
 `C_web_node` array indices plus a handful of typed **"specials"** — navigation geometry (cover
@@ -248,7 +248,7 @@ project's; §4c has the payloads.
 | 0x00449ba0 | `crt_static_init_guard_00449ba0` | - | - | - | - | The unit's opening guard |
 | 0x00449bc0 | `crt_atexit_register_00449bc0` | - | - | - | - | The guard's `atexit` helper |
 | 0x0044a120 | `folded_vector_ctor_at_0x04_0044a120` | instance | - | - | - | Builds `{allocator, vector at +0x04}`; two element strides reach it, so no twin (¹) |
-| 0x00566200 | `vector_dispose_at_0x04` | instance | `__dt__9check_segFv` | 0x00372310 | STRUCTURAL | The realisation of the segment's destructor, a fold of about 300 identical destructors |
+| 0x00566200 | `vector_dispose_at_0x04` | instance | `__dt__9check_segFv` | 0x00372310 | STRUCTURAL | The realisation of the segment's destructor: the one body of all plain vector destructors, 122 calls |
 
 #### `check_seg_cluster`
 

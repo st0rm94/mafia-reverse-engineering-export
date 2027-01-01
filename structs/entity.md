@@ -1,6 +1,6 @@
 # `C_entity` — the scriptable-NPC actor and its AI brain
 
-**Created** 2026-07-10 22:46 +0200 · **Modified** 2026-12-25 19:42 +0100
+**Created** 2026-07-10 22:46 +0200 · **Modified** 2027-01-01 11:16 +0100
 
 `C_entity` derives from `C_human` (kind `0x1b` over `C_human`'s 3). It is the scriptable-NPC
 **AI/perception brain**: it owns a `C_program` (the script VM), perception logs / sensors /
@@ -2733,8 +2733,8 @@ A 4-byte enum; the value also becomes `ai_substate` in AI state 6. The names are
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x00 | unused | M | `entity_script_decode_params` | - | only freed |
-| +0x04 | text | H | `entity_script_decode_params` | - | only freed |
+| +0x00 | unused | M | `entity_script_decode_params`, `text_guard_dtor` | `text_guard_dtor` | only freed |
+| +0x04 | text | H | `entity_script_decode_params`, `text_guard_dtor` | `text_guard_dtor` | only freed |
 
 ### 2da. `U_script_decode_slot`
 
@@ -2831,8 +2831,8 @@ signal, and the lever that anchors the lifecycle block of this table.
 | 0x004114d0 | `entity_ctor` | instance | `__ct__8C_entityFv` | 0x00311300 | CONFIRMED | kind = 0x1b, vtable `0x0063b488` |
 | 0x00411620 | `entity_scalar_deleting_dtor` | instance | - | - | - | MSVC scalar-deleting destructor, vtable slot 16 ¹ |
 | 0x00411640 | `entity_dtor` | instance | `__dt__8C_entityFv` | 0x00311490 | CONFIRMED | base dtor |
-| 0x004255a0 | `dir8_table_normalized_006551a8_static_init` | `g_dir8_table_normalized_006551a8` | - | - | - | fills this unit's copy of the normalised 8-direction table, the same 24 constants as the copy at `0x006550d8` |
-| 0x0043abe0 | `dword_vec_copy_ctor` | a `{byte_flag, begin, end, cap}` dword-vector record | - | - | - | copy constructor: allocates a buffer at exact capacity and copies the leading byte and each dword |
+| 0x004255a0 | `dir8_unit_xz_006551a8_static_init` | `g_dir8_unit_xz_006551a8` | - | - | - | fills this unit's copy of the normalised 8-direction table, the same 24 constants as the copy at `0x006550d8` |
+| 0x0043abe0 | `dword_vec_copy_ctor` | a vector of dwords (`{alloc, begin, end, cap}`) | - | - | - | copy constructor: allocates a buffer at exact capacity and copies the leading byte and each dword |
 | 0x0043b030 | `program_base_thunk_entity_scalar_deleting_dtor` | instance | `@3056@__dt__8C_entity` | - | CONFIRMED | MI adjustor thunk: `C_program*` → `C_entity*`, then jump ³ |
 
 ### 3b. Accessors
@@ -2989,8 +2989,8 @@ classes. They are listed because they live in this unit; none is a `C_entity` me
 | 0x00425390 | `mission_get_game` | - | - | - | returns the `C_game` singleton `*(act_mission+0x24)`; 330+ callsites |
 | 0x004253a0 | `folded_get_dword_0x10` | - | - | - | the ICF-folded kind reader (`structs/actor.md` §3b) |
 | 0x00425420 | `stub_ret0_args4_00425420` | - | - | - | returns 0; the inherited `GetMaterialID` slot 32 of `g_entity_vt` (`structs/actor.md` §3c) |
-| 0x004254f0 | `ambient_ai_set_suspended` | - | - | - | `g_railway_suspended = value`, 1 while the trams stand still; `railway_ai` is its only reader |
-| 0x00427650 | `free_ptr_pair_and_clear` | - | - | - | deletes each of two non-null pointer slots and nulls them |
+| 0x004254f0 | `railway_set_suspended` | - | - | - | `g_railways_suspended = value`, 1 while the trams stand still; `railway_ai` is its only reader |
+| 0x00427650 | `text_guard_dtor` | - | - | - | destructor of `S_text_guard`: frees both pointers that are not NULL and clears them; reached only from the unwind code of `entity_script_decode_params` (`0x006352c0`) |
 | 0x0042dc90 | `vec3_dot_product_free` | - | - | - | a second COMDAT emission of the 3D dot product; 3 callsites, all in `entity_process_command` |
 | 0x0043ac80 | `blocked_con_vector_at` | - | - | - | `std::vector<blocked_con>::operator[]`, `*(this+4) + idx*0x10`; 4 callsites |
 | 0x0043ac90 | `std_vector10_insert_n` | - | - | - | `std::vector::_Insert_n` for 16-byte elements |
@@ -3147,7 +3147,7 @@ dispatcher arms and no factory — see below.
 | 0x29 | `_strafe_him` | `NewStrafeHim` | 0x0c | make a human step aside |
 | 0x2a | `_strafe_beware` | `NewStrafeBeware` | 0x30 | strafe while avoiding a friendly line of fire (takes an `ai_fire_area`) |
 
-The payloads of types `0x21` and `0x1e` are typed in §1b and §1c, those of the other R22 factory
+The payloads of types `0x21` and `0x1e` are typed in §1b and §1c, those of the other factory
 types in §1e to §1ab.
 `police_action_tick_sighting_timers` tests job type 6 (the compare at `0x00446384`) and then reads
 `+0x34` and `+0x5c` with the type-`0x21` layout of §1b from the 12-byte fire payload, so both loads
@@ -3425,4 +3425,4 @@ into one `ai_vis_logs_tick` (`structs/ai_vis_logs.md` §3c); PS2 splits `actionT
 | Item | State |
 |---|---|
 | PS2 perception latency | the round-robin predicts PS2 NPCs notice the player later in crowded scenes than PC NPCs; not tested in game (§9) |
-| R22 payload fields | the `arg_*` and `unk_*` fields of §1e to §1ab are named from their factories only; `entity_action_tick` reads them through its type arms (§2h to §2ae list the readers whose reads the decomp types) |
+| Factory payload fields | the `arg_*` and `unk_*` fields of §1e to §1ab are named from their factories only; `entity_action_tick` reads them through its type arms (§2h to §2ae list the readers whose reads the decomp types) |

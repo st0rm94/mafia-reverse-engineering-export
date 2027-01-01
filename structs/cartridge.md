@@ -1,6 +1,6 @@
 # `C_cartridge` — the ejected shell casing
 
-**Created** 2026-08-12 20:08 +0200 · **Modified** 2026-12-25 17:48 +0100
+**Created** 2026-08-12 20:08 +0200 · **Modified** 2026-12-31 10:05 +0100
 
 A `C_bottle` subclass: the **spent cartridge case flicked out of a firing weapon**. It inherits the whole ballistic arc
 from `C_bottle` and adds only a landing sound and a retirement rule. `cartridge_` maps the PS2 class tag `11C_cartridge` onto a
@@ -25,7 +25,7 @@ The class adds **one** field; `+0x000..+0x137` is `C_bottle` (`structs/bottle.md
 
 ```c
 typedef struct C_cartridge {                  // : C_bottle, 0x13c bytes; base +0x000..+0x137
-    /* +0x138 */ uint8_t is_shotgun_shell;    // [H] 1 = shotgun shell, 0 = any other gun
+    /* +0x138 */ bool is_shotgun_shell;       // [H] true = shotgun shell, false = any other gun
 } C_cartridge;
 ```
 
@@ -45,11 +45,11 @@ Measured by a register-tag census of the class's functions and by reading every 
 | `+0xfc` `coll_registered` | ctor sets 1 | `cartridge_ctor` clears it: no dynamic-collision proxy is registered |
 | `+0xa4` `radius` | `bottle_game_init` computes it from the model's bound volume | `cartridge_game_init` overwrites it with `0.1f` |
 | `+0xa8` `frame_axis` | the second axis passed to `SetDir3`, tumbled each tick | set to `(0, 1, 0)` |
-| `+0x84` `landed_sets_state` | chooses act-state 1 vs 2 at flight end | cleared |
+| `+0x84` `end_sets_act_state` | chooses act-state 1 vs 2 at flight end | cleared |
 | `+0x88` `restitution` | speed kept per bounce, GameInit = `0.4f` | `cartridge_set_shotgun_shell` sets `0.2f` for a shotgun shell, so a shell bounces lower |
 | `+0x100` `bounce_count` | +1 per ground contact in `bottle_ai_tick` | `cartridge_ai_tick` retires the casing past 15 bounces |
 | `+0x104` `on_ground` | the ground ray hit this tick | forces the landing-sound path |
-| `+0x134` `ray_static_only` | clear: the ground ray leaves out mask 2 | `cartridge_game_init` sets it, so a casing's ground ray tests the static world only |
+| `+0x134` `ray_static_only` | clear: the ground ray leaves out mask 2 | `cartridge_game_init` sets it, so a casing's ground ray tests the static world only: it falls through cars, people and boxes |
 | `+0x12c` | part of the saved tail | the surface material id of the last contact, the index into `g_surface_material_table` |
 
 ## 3. Method family
@@ -129,17 +129,17 @@ next slot, wraps at the pool size, and never allocates at runtime. `game_done` a
 
 1. Chain `bottle_ai_tick`, the inherited ballistics.
 2. **Spent?** (`flight_speed` < 0.01 and `fall_accum` < 0.01), or `fall_accum` > 50.0, or `+0x100` > 15.
-3. If spent, or `+0x104` is set, and the player frame is within 100.0 squared units: walk the three `g_cartridge_sounds` slots for a free
+3. If spent, or `+0x104` is set, and the scene's active camera is less than 10 units from the casing: walk the three `g_cartridge_sounds` slots for a free
    one, build a sound from `g_surface_material_table[+0x12c].{+0x28 | +0x2c}`, the column chosen by `is_shotgun_shell`, place the emitter at the
    casing's position, rewrite the emitter frame's flag word `& 0xfffffedf | 0x40000000` (the project's documented sound-emitter
    fingerprint) and attach it to the mission scene.
-4. If spent: `game_invalidate_actor` + `game_remove_temporary_actor`, so the slot returns to the pool; the act-state 2 that
+4. If spent: `game_invalidate_actor` + `game_remove_temporary_actor`, so the casing leaves the actor lists and lies where it is until its ring comes round to it; the act-state 2 that
    `game_remove_temporary_actor` writes is the "spent" state.
 
 ## 6. The vtable — `0x0063be18`, 39 slots
 
 Slot-for-slot aligned with `C_bottle`'s `0x0063b870`; §3 lists the overrides. Holder counts of the shared symbols: `0x00482690` sits in
-16 vtables, `0x0048a4f0` in 13, `0x00462330` in 14.
+16 table entries, `0x0048a4f0` in 13, `0x00462330` in 14 (7 tables, slots 19, 20, 23 and 24).
 
 ## 7. PC vs PS2
 

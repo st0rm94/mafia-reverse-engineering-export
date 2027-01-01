@@ -1,6 +1,6 @@
 # `C_chunk` — the `.dta` archive chunk reader/writer
 
-**Created** 2026-08-14 23:01 +0200 · **Modified** 2026-12-25 17:48 +0100
+**Created** 2026-08-14 23:01 +0200 · **Modified** 2026-12-31 20:12 +0100
 
 `C_chunk` is the small stack object the engine builds over an open `.dta` archive file to walk its
 **chunk tree**: a header of `{id:u16, size:u32}` records that nest, so reading a file means
@@ -34,7 +34,7 @@ typedef struct C_chunk {                    // 0x20 bytes; PC offsets
     /* +0x10 */ uint8_t  is_open;           // [H] 1 between chunk_open_file and the close
     /* +0x14 */ int32_t  dta_handle;        // [H] the rw_data.dll handle, or -1
     /* +0x18 */ uint8_t  write_mode;        // [H] 0 = reading (dtaOpen), 1 = writing (dtaOpenWrite)
-    /* +0x1c */ int32_t  file_size;         // [H] dtaSeek(h, 0, SEEK_END) when reading, else -1; no reader (class census)
+    /* +0x1c */ int32_t  file_size;         // [H] dtaSeek(h, 0, SEEK_END) when reading, else -1; the 100 percent of the load progress
 } C_chunk;
 ```
 
@@ -55,9 +55,7 @@ typedef struct C_chunk_allocator_vtbl { // 0x8 bytes
 
 ### 1b. `S_chunk_header` — the 6-byte header of every chunk
 
-`chunk_enter_next` reads it into two locals; the loaders that walk the tree themselves
-(`cache_base_block_open`, `mission_open_bin`, `particle_data_type_load_data`,
-`particle_manager_load_static_particles`) read it with `dtaRead(handle, &header, 6)` into a stack
+`chunk_enter_next` and the loaders that walk the tree themselves (`cache_base_block_open`, `mission_open_bin`, `particle_data_type_load_data`, `particle_manager_load_static_particles`) read it with `dtaRead(handle, &header, 6)` into a stack
 record and push `tell() - 6 + size` (§4). The record is byte-packed: `size` sits at `+0x02`, and the
 compiler reads it with one 4-byte load there and often reads `id` with a 4-byte load at `+0x00`
 masked to 16 bits.
@@ -76,8 +74,8 @@ member per access, and the header keeps its §2b cells.
 ### 1c. `U_chunk_header_or_uint` — a header slot reused for one dword, 6 bytes
 
 `cache_base_block_open` stores the chunk end offset it pushes on the open-chunk stack in the slot;
-`mission_open_bin` stores string lengths there before the read and a 4-byte `chunk_read` result
-after it.
+`game_load_differences` reads the root header there and later the 4-byte kind of an actor. `mission_open_bin` has a
+slot of the same kind: the root header, the lengths of three names and the id of a weather parameter.
 
 ```c
 typedef union U_chunk_header_or_uint {      // 6 bytes; a stack slot two temporaries share
@@ -144,14 +142,14 @@ operand with each displacement in their bytes. The three `chunk_open_stack_*` he
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x00 | allocator_vt | H | `chunk_ctor` | `chunk_dtor`, `chunk_open_stack_free` (slot 1), `chunk_open_stack_insert_at`, `chunk_open_stack_insert_n` (slots 0 and 1), `web_path_load_nodes`, `mission_open` | `g_chunk_vt`, two slots (§6) |
-| +0x04 | stack_begin | H | `chunk_ctor` (its low byte, the allocator byte), `chunk_open_stack_insert_at`, `chunk_open_stack_insert_n`, `chunk_enter_next` (on a reallocation), `chunk_open_stack_free` (= 0), `chunk_dtor` (= 0) | `chunk_read`, `chunk_close`, `chunk_dtor`, `chunk_enter_next`, `chunk_read_string_and_leave`, `chunk_read_dword_and_leave`, `chunk_open_stack_free`, `chunk_open_stack_insert_at`, `chunk_open_stack_insert_n`, `cache_base_block_open` (open-coded `chunk_read`), `car_load_data_chunk`, `web_path_load_nodes`, `mission_open`, `airplane_load_data`, `bendable_plant_load_data`, `program_load_source_code` | the constructing scopes zero it after `chunk_ctor` |
-| +0x08 | stack_end | H | `chunk_enter_next` (push), `chunk_leave`, `chunk_close`, `chunk_read_string_and_leave`, `chunk_read_dword_and_leave` (pop), `chunk_open_stack_insert_at`, `chunk_open_stack_insert_n`, `chunk_open_stack_free`, `chunk_dtor` | `chunk_read`, `chunk_close`, `chunk_dtor`, `chunk_enter_next`, `chunk_leave`, `chunk_bytes_remaining`, `chunk_read_string_and_leave`, `chunk_read_dword_and_leave`, `chunk_open_stack_insert_at`, `chunk_open_stack_insert_n`, `cache_base_block_open` (open-coded `chunk_read` and `chunk_enter_next`), `car_load_data_chunk`, `particle_data_type_load_data`, `roads_load_data`, `web_path_load_nodes`, `mission_open`, `airplane_load_data`, `bendable_plant_load_data`, `anim_machine_load_track`, `program_load_source_code` | `end - begin >> 2` is the depth; `*(end - 1)` is the current chunk's recorded offset (§4) |
-| +0x0c | stack_cap | H | `chunk_enter_next` (on a reallocation), `chunk_open_stack_insert_at`, `chunk_open_stack_insert_n`, `chunk_open_stack_free` (= 0), `chunk_dtor` (= 0) | `chunk_enter_next`, `chunk_open_stack_insert_at`, `chunk_open_stack_insert_n`, `chunk_open_stack_free`, `chunk_dtor` | the free passes `cap - begin >> 2` to allocator slot 1 |
-| +0x10 | is_open | H | `chunk_open_file` (= 1), `chunk_close` (= 0), `chunk_dtor` (= 0), `mission_open`, `anim_machine_load_track` | `chunk_open_file`, `chunk_read`, `chunk_close`, `chunk_dtor`, `chunk_enter_next`, `chunk_leave`, `chunk_bytes_remaining`, `chunk_read_string_and_leave`, `chunk_get_dta_handle`, `chunk_read_dword_and_leave`, `cache_base_block_open` (open-coded), `car_load_data_chunk`, `car_save_data_chunk`, `particle_data_type_load_data`, `roads_load_data`, `web_path_load_nodes`, `mission_open`, `airplane_load_data`, `airplane_save_data`, `bendable_plant_load_data`, `bendable_plant_save_data`, `roads_save_data`, `anim_machine_load_track`, `program_load_source_code`, `program_save_source_code` | `chunk_open_file` refuses to re-open an open chunk; `chunk_read` returns false when closed |
-| +0x14 | dta_handle | H | `chunk_open_file`, `chunk_close` (= -1), `chunk_dtor` (= -1), `mission_open`, `anim_machine_load_track` | `chunk_open_file`, `chunk_read`, `chunk_close`, `chunk_dtor`, `chunk_enter_next`, `chunk_leave`, `chunk_bytes_remaining`, `chunk_read_string_and_leave`, `chunk_get_dta_handle`, `chunk_read_dword_and_leave`, `cache_base_block_open` (open-coded), `car_load_data_chunk`, `car_save_data_chunk`, `particle_data_type_load_data`, `roads_load_data`, `web_path_load_nodes`, `mission_open`, `airplane_load_data`, `airplane_save_data`, `bendable_plant_load_data`, `bendable_plant_save_data`, `roads_save_data`, `anim_machine_load_track`, `program_load_source_code`, `program_save_source_code` | passed straight to the `rw_data.dll` entry points |
-| +0x18 | write_mode | H | `chunk_open_file`, `mission_open`, `anim_machine_load_track` | `chunk_read`, `chunk_close`, `chunk_dtor`, `chunk_leave`, `chunk_read_string_and_leave`, `chunk_read_dword_and_leave`, `cache_base_block_open` (open-coded `chunk_read`), `car_load_data_chunk`, `car_save_data_chunk`, `particle_data_type_load_data`, `roads_load_data`, `web_path_load_nodes`, `mission_open`, `airplane_load_data`, `airplane_save_data`, `bendable_plant_load_data`, `bendable_plant_save_data`, `roads_save_data`, `anim_machine_load_track`, `program_load_source_code`, `program_save_source_code` | `chunk_read` refuses when set; on ascend or close a write-mode chunk **back-patches its own size** ¹ |
-| +0x1c | file_size | H | `chunk_open_file` | `web_path_load_nodes` | `dtaSeek(h, 0, SEEK_END)` on the read path; `-1` on the write path and when the open fails. No reader in the `chunk_*` bodies nor in the open-coded reads of `cache_base_block_open` (class census; Open item 1) |
+| +0x00 | allocator_vt | H | `chunk_ctor` | `chunk_dtor`, `chunk_open_stack_free` (slot 1), `chunk_enter_next`, `chunk_open_stack_insert_at`, `chunk_open_stack_insert_n` (slots 0 and 1), `web_path_load_nodes`, `mission_open` | `g_chunk_vt`, two slots (§6) |
+| +0x04 | stack_begin | H | `chunk_ctor` (its low byte, the allocator byte), `chunk_open_stack_insert_at`, `chunk_open_stack_insert_n`, `chunk_enter_next` (on a reallocation), `chunk_open_stack_free` (= 0), `chunk_dtor` (= 0) | `chunk_read`, `chunk_close`, `chunk_dtor`, `chunk_enter_next`, `chunk_read_string_and_leave`, `chunk_read_dword_and_leave`, `chunk_open_stack_free`, `chunk_open_stack_insert_at`, `chunk_open_stack_insert_n`, `cache_base_block_open` (open-coded `chunk_read`), `car_load_data_chunk`, `web_path_load_nodes`, `mission_open`, `airplane_load_data`, `bendable_plant_load_data`, `program_load_source_code`, `game_load_differences`, `mission_open_bin`, `racecam_load_data`, `detector_load_data`, `dog_load_data`, `pumper_load_data`, `railway_switch_load_data` | the constructing scopes zero it after `chunk_ctor` |
+| +0x08 | stack_end | H | `chunk_enter_next` (push), `chunk_leave`, `chunk_close`, `chunk_read_string_and_leave`, `chunk_read_dword_and_leave` (pop), `chunk_open_stack_insert_at`, `chunk_open_stack_insert_n`, `chunk_open_stack_free`, `chunk_dtor` | `chunk_read`, `chunk_close`, `chunk_dtor`, `chunk_enter_next`, `chunk_leave`, `chunk_bytes_remaining`, `chunk_read_string_and_leave`, `chunk_read_dword_and_leave`, `chunk_open_stack_insert_at`, `chunk_open_stack_insert_n`, `cache_base_block_open` (open-coded `chunk_read` and `chunk_enter_next`), `car_load_data_chunk`, `particle_data_type_load_data`, `roads_load_data`, `web_path_load_nodes`, `mission_open`, `airplane_load_data`, `bendable_plant_load_data`, `anim_machine_load_track`, `program_load_source_code`, `particle_manager_load_data`, `particle_manager_load_static_particles`, `game_load_differences`, `mission_open_bin`, `racecam_load_data`, `door_load_data`, `detector_load_data`, `dog_load_data`, `pumper_load_data`, `railway_switch_load_data` | `end - begin >> 2` is the depth; `*(end - 1)` is the current chunk's recorded offset (§4) |
+| +0x0c | stack_cap | H | `chunk_enter_next` (on a reallocation), `chunk_open_stack_insert_at`, `chunk_open_stack_insert_n`, `chunk_open_stack_free` (= 0), `chunk_dtor` (= 0) | `chunk_enter_next`, `chunk_open_stack_insert_at`, `chunk_open_stack_insert_n`, `chunk_open_stack_free`, `chunk_dtor`, `mission_open` | the free passes `cap - begin >> 2` to allocator slot 1 |
+| +0x10 | is_open | H | `chunk_open_file` (= 1), `chunk_close` (= 0), `chunk_dtor` (= 0), `mission_open`, `anim_machine_load_track`, `particle_manager_load_data`, `particle_manager_load_static_particles`, `game_load_differences`, `mission_open_bin` | `chunk_open_file`, `chunk_read`, `chunk_close`, `chunk_dtor`, `chunk_enter_next`, `chunk_leave`, `chunk_bytes_remaining`, `chunk_read_string_and_leave`, `chunk_get_dta_handle`, `chunk_read_dword_and_leave`, `cache_base_block_open` (open-coded), `car_load_data_chunk`, `car_save_data_chunk`, `particle_data_type_load_data`, `roads_load_data`, `web_path_load_nodes`, `mission_open`, `airplane_load_data`, `airplane_save_data`, `bendable_plant_load_data`, `bendable_plant_save_data`, `roads_save_data`, `anim_machine_load_track`, `program_load_source_code`, `program_save_source_code`, `particle_manager_load_data`, `particle_manager_load_static_particles`, `game_load_differences`, `mission_open_bin`, `racecam_save_data`, `racecam_load_data`, `door_save_data`, `door_load_data`, `detector_save_data`, `detector_load_data`, `dog_save_data`, `dog_load_data`, `pumper_save_data`, `pumper_load_data`, `railway_switch_save_data`, `railway_switch_load_data` | `chunk_open_file` refuses to re-open an open chunk; `chunk_read` returns false when closed |
+| +0x14 | dta_handle | H | `chunk_open_file`, `chunk_close` (= -1), `chunk_dtor` (= -1), `mission_open`, `anim_machine_load_track`, `particle_manager_load_data`, `particle_manager_load_static_particles`, `game_load_differences`, `mission_open_bin` | `chunk_open_file`, `chunk_read`, `chunk_close`, `chunk_dtor`, `chunk_enter_next`, `chunk_leave`, `chunk_bytes_remaining`, `chunk_read_string_and_leave`, `chunk_get_dta_handle`, `chunk_read_dword_and_leave`, `cache_base_block_open` (open-coded), `car_load_data_chunk`, `car_save_data_chunk`, `particle_data_type_load_data`, `roads_load_data`, `web_path_load_nodes`, `mission_open`, `airplane_load_data`, `airplane_save_data`, `bendable_plant_load_data`, `bendable_plant_save_data`, `roads_save_data`, `anim_machine_load_track`, `program_load_source_code`, `program_save_source_code`, `particle_manager_load_data`, `particle_manager_load_static_particles`, `scene_load_report_progress`, `game_load_differences`, `mission_open_bin`, `racecam_save_data`, `racecam_load_data`, `door_save_data`, `door_load_data`, `detector_save_data`, `detector_load_data`, `dog_save_data`, `dog_load_data`, `pumper_save_data`, `pumper_load_data`, `railway_switch_save_data`, `railway_switch_load_data` | passed straight to the `rw_data.dll` entry points |
+| +0x18 | write_mode | H | `chunk_open_file`, `mission_open`, `anim_machine_load_track`, `particle_manager_load_data`, `particle_manager_load_static_particles`, `game_load_differences`, `mission_open_bin` | `chunk_read`, `chunk_close`, `chunk_dtor`, `chunk_leave`, `chunk_read_string_and_leave`, `chunk_read_dword_and_leave`, `cache_base_block_open` (open-coded `chunk_read`), `car_load_data_chunk`, `car_save_data_chunk`, `particle_data_type_load_data`, `roads_load_data`, `web_path_load_nodes`, `mission_open`, `airplane_load_data`, `airplane_save_data`, `bendable_plant_load_data`, `bendable_plant_save_data`, `roads_save_data`, `anim_machine_load_track`, `program_load_source_code`, `program_save_source_code`, `particle_manager_load_data`, `particle_manager_load_static_particles`, `game_load_differences`, `mission_open_bin`, `racecam_save_data`, `racecam_load_data`, `door_save_data`, `door_load_data`, `detector_save_data`, `detector_load_data`, `dog_save_data`, `dog_load_data`, `pumper_save_data`, `pumper_load_data`, `railway_switch_save_data`, `railway_switch_load_data` | `chunk_read` refuses when set; on ascend or close a write-mode chunk **back-patches its own size** ¹ |
+| +0x1c | file_size | H | `chunk_open_file` | `web_path_load_nodes`, `scene_load_report_progress` | `dtaSeek(h, 0, SEEK_END)` on the read path; `-1` on the write path and when the open fails. `scene_load_report_progress` divides the file position by it (`0x005ffec3`); no `chunk_*` body reads it |
 
 ¹ `dtaSeek(h, 0, CUR)`, subtract the recorded start, `dtaSeek(h, start + 2, SET)`,
 `dtaWrite(&size, 4)`, seek back.
@@ -167,15 +165,15 @@ operand with each displacement in their bytes. The three `chunk_open_stack_*` he
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x00 | id | H | `cache_base_block_open`, `mission_open_bin`, `particle_data_type_load_data`, `particle_manager_load_static_particles` (the 6-byte `dtaRead`) | `cache_base_block_open`, `mission_open_bin`, `particle_data_type_load_data`, `particle_manager_load_static_particles`, `game_load_differences`, `particle_manager_load_data` | the loader's switch value |
-| +0x02 | size | H | `cache_base_block_open`, `mission_open_bin`, `particle_data_type_load_data`, `particle_manager_load_static_particles` (the 6-byte `dtaRead`) | `cache_base_block_open`, `mission_open_bin`, `particle_data_type_load_data`, `particle_manager_load_static_particles`, `game_load_differences`, `particle_manager_load_data` | `tell() - 6 + size` is the chunk's end offset (§4) |
+| +0x00 | id | H | `cache_base_block_open`, `mission_open_bin`, `particle_data_type_load_data`, `particle_manager_load_static_particles` (the 6-byte `dtaRead`) | `cache_base_block_open`, `mission_open_bin`, `particle_data_type_load_data`, `particle_manager_load_static_particles`, `game_load_differences`, `particle_manager_load_data`, `chunk_enter_next` | the loader's switch value |
+| +0x02 | size | H | `cache_base_block_open`, `mission_open_bin`, `particle_data_type_load_data`, `particle_manager_load_static_particles` (the 6-byte `dtaRead`) | `cache_base_block_open`, `mission_open_bin`, `particle_data_type_load_data`, `particle_manager_load_static_particles`, `game_load_differences`, `particle_manager_load_data`, `chunk_enter_next` | `tell() - 6 + size` is the chunk's end offset (§4) |
 
 ### 2c. `U_chunk_header_or_uint`
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x00 | header | H | `cache_base_block_open`, `mission_open_bin` (the 6-byte `dtaRead`) | `cache_base_block_open`, `mission_open_bin`, `game_load_differences` | its fields are §2b's |
-| +0x00 | value | H | `cache_base_block_open` (the end offset), `mission_open_bin` (string lengths, `chunk_read` of 4 bytes) | `cache_base_block_open` (`chunk_open_stack_insert_at`), `mission_open_bin` | - |
+| +0x00 | header | H | `cache_base_block_open`, `game_load_differences` (the 6-byte `dtaRead`) | `cache_base_block_open`, `game_load_differences` | its fields are §2b's |
+| +0x00 | value | H | `cache_base_block_open` (the end offset), `game_load_differences` (`chunk_read` of 4 bytes) | `cache_base_block_open` (`chunk_open_stack_insert_at`), `game_load_differences` | - |
 
 ### 2d. `U_chunk_header_or_vector`
 
@@ -197,7 +195,7 @@ operand with each displacement in their bytes. The three `chunk_open_stack_*` he
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x00 | vtable | H | - | `game_load_differences`, `mission_open_bin`, `particle_manager_load_data` | - |
+| +0x00 | vtable | H | - | `game_load_differences`, `mission_open_bin`, `particle_manager_load_data`, `particle_manager_load_static_particles`, `mission_open` | - |
 
 ### 2g. `U_counter_or_chunk_allocator`
 
@@ -241,30 +239,31 @@ handle (§3c).
 
 | PC VA | PC name | PS2 twin | PS2 VA | Status | Role |
 |---|---|---|---|---|---|
-| 0x00453a50 | `chunk_read` | `Read__7C_chunkFPvi` | 0x003861d0 | CONFIRMED | a bounded read: refuses when closed or in write mode, and refuses a request larger than what remains of the enclosing chunk (the `max(0, remaining) < size` idiom, `structs/bottle.md` §9c) |
-| 0x004be6b0 | `chunk_open_file` | `OpenFile__7C_chunkFPCcb` | 0x0011f7b0 | CONFIRMED | `dtaOpen` / `dtaOpenWrite`, records the handle, seeks to the end for the size on the read path, rewinds, sets `is_open` |
+| 0x00453a50 | `chunk_read` | `Read__7C_chunkFPvi` | 0x003861d0 | CONFIRMED | a bounded read: refuses when closed or in write mode, and refuses a request larger than what remains of the enclosing chunk (the `max(0, remaining) < size` idiom, `structs/bottle.md` §9c); a refused read leaves the position and the destination as they were. Returns 1 when `dtaRead` gave at least that many bytes, else 0 |
+| 0x004be6b0 | `chunk_open_file` | `OpenFile__7C_chunkFPCcb` | 0x0011f7b0 | CONFIRMED | `dtaOpen` / `dtaOpenWrite`, records the handle, seeks to the end for the size on the read path, rewinds, sets `is_open`; refuses when a file is open. It does not touch the chunk stack |
 | 0x00544590 | `chunk_close` | `Close__7C_chunkFv` | 0x0011f3a0 | CONFIRMED | in write mode unwinds the open-chunk stack, back-patching each chunk's size; then `dtaClose`, handle `-1`, `is_open` cleared; returns 1, or 0 when not open (§5) ¹ |
-| 0x005a5fe0 | `chunk_enter_next` | `RAscend__7C_chunkFRUs` | 0x00482e00 | CONFIRMED | reads the 6-byte header, pushes the chunk's end offset, returns the id (§4) ² |
-| 0x005a61b0 | `chunk_leave` | `Descend__7C_chunkFv` | 0x0011f4d0 | CONFIRMED | ascends: the write-mode back-patch, a seek to the recorded offset, a pop. **83 callsites**, 53 in `mission_open_bin`: the most-used `C_chunk` entry point ² |
-| 0x005a6250 | `chunk_bytes_remaining` | `Size__7C_chunkCFv` | 0x00482230 | CONFIRMED | `current_chunk_end - tell()`, 0 on a closed chunk, an empty stack or a failed seek; 18 callsites, each the condition of a `while (remaining) { enter; …; leave; }` loop. It returns what is LEFT, not the chunk size |
-| 0x005a6280 | `chunk_read_string_and_leave` | - | - | - | reads `min(remaining, 999)` bytes as a C string into a `std::string`, then ascends; caps every name in `effects.tbl` and `cache.bin` |
+| 0x005a5fe0 | `chunk_enter_next` | `RAscend__7C_chunkFRUs` | 0x00482e00 | CONFIRMED | reads the 6-byte header, pushes the chunk's end offset, stores the id through its argument and returns 1; 0 without a full header, and then nothing is pushed. It tests neither the end of the parent chunk nor that the child fits into it (§4) ² |
+| 0x005a61b0 | `chunk_leave` | `Descend__7C_chunkFv` | 0x0011f4d0 | CONFIRMED | ascends. Reading: a seek to the recorded end of the chunk, so unread bytes are skipped. Writing: the back-patch, then a seek back to where the file position was. Then a pop. Returns 1, or 0 when not open. **83 callsites**, 53 in `mission_open_bin`: the most-used `C_chunk` entry point ² |
+| 0x005a6250 | `chunk_bytes_remaining` | `Size__7C_chunkCFv` | 0x00482230 | CONFIRMED | `current_chunk_end - tell()`, 0 on a closed file or a failed seek. An empty stack is not tested: the dword before the stack is read then. The result is not clamped, so it is negative after a read past the end, and the callers test it against 0 only. 18 callsites, all conditions of `while (remaining) { enter; …; leave; }` loops. It returns what is LEFT, not the chunk size |
+| 0x005a6280 | `chunk_read_string_and_leave` | - | - | - | reads `min(remaining, 999)` bytes as a C string into a `std::string`, then ascends; the names of `effects.tbl`, `effects.bin` and `scene2.bin` go through it. It adds no 0 behind the bytes: the file must hold the end of the string |
 | 0x00607710 | `chunk_get_dta_handle` | - | - | - | `return is_open ? dta_handle : -1` |
-| 0x00607720 | `chunk_read_dword_and_leave` | - | - | - | reads one dword when at least 4 bytes remain, then performs `chunk_leave`'s pop including the write-mode back-patch, and returns the dword ³ |
+| 0x00607720 | `chunk_read_dword_and_leave` | - | - | - | reads one dword when at least 4 bytes remain, then performs `chunk_leave`'s pop including the write-mode back-patch, and returns the dword; without a complete read the result is an unset stack value ³ |
 
 ¹ The same open test with its 0 return, the same write-path back-patch, `dtaClose` and the 1
 return on both builds: statement-identical.
 ² The PS2 verbs are inverted: `RAscend` reads a SIX-byte header and **pushes** a level, `Descend`
 **pops** one and reads nothing. The PC names follow the behaviour.
-³ Both callers are in `mission_open_bin` and feed the result straight to `mission_create_actor`, so
-the dword is the entity **kind**. A PC fusion of a read and `Descend`; it matches no PS2 method.
+³ Both callers are in `mission_open_bin`. For chunk `0xAE22` the dword is the actor **kind**, the
+argument of `mission_create_actor` (`0x0060403d`); for chunk `0x4090` it is the visual tag, compared
+with the tag of the frame and passed to the driver slot that creates a visual (`0x00602f7a`).
 
 ### 3d. Free helpers
 
 | PC VA | PC name | PS2 twin | PS2 VA | Status | Role |
 |---|---|---|---|---|---|
-| 0x004be660 | `chunk_vector_allocate` | - | - | - | `g_chunk_vt` slot 0: `operator_new(n * 4)`; no callsite, one dataref (the vtable) (§6) |
+| 0x004be660 | `chunk_vector_allocate` | - | - | - | `g_chunk_vt` slot 0: returns `operator_new(n * 4)`; no callsite, one dataref (the vtable) (§6) |
 | 0x00546810 | `chunk_open_stack_free` | - | - | - | the stack vector's free: allocator slot 1, then zeroes `+0x04..+0x0c`; 6 calls, each right after `chunk_close` on the same stack `C_chunk`, and 9 unwind funclets (§5) |
-| 0x005a5c10 | `chunk_open_stack_insert_at` | - | - | - | the stack vector's insert; 18 callsites |
+| 0x005a5c10 | `chunk_open_stack_insert_at` | - | - | - | the stack vector's insert, returns the address of the new entry; a full stack doubles; 18 callsites |
 | 0x005a5db0 | `chunk_open_stack_insert_n` | - | - | - | the stack vector's fill-insert; 1 callsite |
 | 0x00621680 | `std_allocator_deallocate` | - | - | - | `g_chunk_vt` slot 1: `operator_delete(p)`; one dataref (that slot) and one direct callsite in `glass_shatter_init`, which releases a vector unrelated to `C_chunk` (§6; also listed in `structs/glass_shatter.md`) |
 
@@ -306,15 +305,16 @@ of eleven `E8` calls) is listed here with the document that decodes its ids:
 ### 4b. The `.chg` scene-difference files
 
 `game_load_differences` (script command `loaddifferences`) reads one `.chg` file from `Mafia\diff`;
-92 ship. The root chunk must be **1234** (`0x4d2`); its children are:
+92 ship. The root chunk must be **1234** (`0x4d2`); its children are below. The ids are `E_diff_chunk` (the binary holds no names):
+`DIFF_CHUNK_ROOT` 1234, `DIFF_CHUNK_FRAME` 100, `DIFF_CHUNK_ACTOR` 200, `DIFF_CHUNK_BOUND_ACTOR` 400, `DIFF_CHUNK_SCRIPTS` 500.
 
 | Id | Shipped | What `game_load_differences` does with it |
 |---|---:|---|
-| 100 | 4 148 | adds a frame: creates it through the I3D driver, names it, places it under its parent, and loads a model (type 9) or sound (type 4) through the model or sound cache |
-| 200 | 1 178 | adds an actor: the record opens with the kind dword (a 2 becomes `0x1b`), then the actor's own data; `mission_create_actor` of that kind, `Init` on the new frame, `LoadData`, `mission_add_actor`, and records it in the removed-actor difference vector. Shipped kinds: 1 (530), `0x1b` (463, the cutscene characters), 4 (98), `0x21` (77), 9 (7), 5 (3) |
+| 100 | 4 148 | a frame: type, position, scale, rotation, name, parent name. A frame of that name in the scene is used, else one is created; it is placed under its parent (the primary sector without one). Then follow the file of a model (type 9) or of a sound (type 4) with the sound's settings, opened through the cache, or the settings of a light (type 2) with the names of its sectors. A frame that has an actor ends the whole load |
+| 200 | 1 178 | adds an actor: the record opens with the kind dword (a 2 becomes `0x1b`), then the actor's own data; `mission_create_actor` of that kind, `Init` on the frame of the last record 100, `LoadData`, `GameInit`, `mission_add_actor`. The clear finds it through its frame. Shipped kinds: 1 (530), `0x1b` (463, the cutscene characters), 4 (98), `0x21` (77), 9 (7), 5 (3) |
 | 300 | 1 | no arm: skipped |
-| 400 | 190 | binds an actor to an existing frame: the record is a `u32` name length, the frame name and the kind dword; looks the frame up by name and, when the frame has no actor yet, creates one of that kind. Shipped kinds: 1 (143), `0x21` (45), 2 (1), 6 (1) |
-| 500 | 89 | scripts: one `C_program` per entry (`program_ctor`) |
+| 400 | 190 | binds an actor to an existing frame: the record is a `u32` name length, the frame name and the kind dword; looks the frame up by name and, when the frame has no actor yet, creates one of that kind and puts it into `diff_added_actors`; the rest of the record is skipped. Shipped kinds: 1 (143), `0x21` (45), 2 (1), 6 (1) |
+| 500 | 89 | scripts up to the end of the record: one `C_program` each, loaded, started and put into `global_programs` |
 
 ### 4c. `system\taxi_pas.dat` — a script template, not a chunk tree
 
@@ -410,9 +410,7 @@ two element types, so no single PS2 constructor is its twin (the fold note lives
 
 ## 9. Open items
 
-1. **`file_size` (`+0x1c`) has no reader** in the `chunk_*` bodies nor in the open-coded reads of
-   `cache_base_block_open`. The five other loaders that push the open-chunk stack themselves (the
+1. **Cells of the open-coded reads.** The five other loaders that push the open-chunk stack themselves (the
    callers of `chunk_open_stack_insert_at` / `chunk_open_stack_insert_n`: `mission_open_bin`,
    `game_load_differences`, `particle_manager_load_data`, `particle_data_type_load_data`,
-   `particle_manager_load_static_particles`) were not read for it, nor for the cells of
-   `+0x04..+0x18`.
+   `particle_manager_load_static_particles`) were not read for the cells of `+0x04..+0x1c`.

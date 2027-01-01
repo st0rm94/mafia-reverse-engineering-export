@@ -1,6 +1,6 @@
 # `ai_police_board` — the pursuit board singleton
 
-**Created** 2026-05-26 11:43 +0200 · **Modified** 2026-12-25 17:48 +0100
+**Created** 2026-05-26 11:43 +0200 · **Modified** 2027-01-01 12:16 +0100
 
 The singleton that owns and drives every active `police_action` squad (`structs/police-action.md`).
 Functions whose receiver is the board carry the `police_board_` prefix; several of them operate on
@@ -127,11 +127,11 @@ functions, plus the absolute-address scan of §1c.
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x00 | items | H | `ai_animitem_manager_init`, `ai_animitem_manager_clear`, `police_board_dtor`, `thunk_ai_animitem_manager_clear` | `ai_animitem_manager_clear`, `police_board_dtor` | always empty (§1a) |
+| +0x00 | items | H | `ai_animitem_manager_init`, `ai_animitem_manager_clear`, `police_board_dtor`, `police_board_clear_anim_items` | `ai_animitem_manager_clear`, `police_board_dtor` | always empty (§1a) |
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x00 | unread_00 | U | `ai_animitem_manager_clear`, `thunk_ai_animitem_manager_clear` (the erase moves it down) | - | no reader: no item is ever created (§1a, §1b) |
+| +0x00 | unread_00 | U | `ai_animitem_manager_clear`, `police_board_clear_anim_items` (the erase moves it down) | - | no reader: no item is ever created (§1a, §1b) |
 | +0x0c | object | M | `ai_animitem_manager_clear` (nulled) | `ai_animitem_manager_clear` (three virtual calls) | §1b |
 
 ## 3. Method family
@@ -183,12 +183,12 @@ genuinely per-squad methods are in `structs/police-action.md` §3.
 | 0x00448350 | `police_board_broadcast_for_target` | `PanoveJaUzHoVarovalZmetka__18ai_police_nastenkaFP7C_actorP7C_actor` | 0x003711e0 | CONFIRMED | event `0x17` to every squad on the target (§6) |
 | 0x004483b0 | `police_board_is_busted_cutscene_active` | `PanoveHrajeteSiNaPoldy__18ai_police_nastenkaFv` | 0x00371280 | CONFIRMED | `+0x2c != 0` (PS2 `+0x24`); one byte read, no squad walk |
 | 0x004483d0 | `police_board_is_actor_in_pursuit` | `SemTrefenaLocklaKurva__18ai_police_nastenkaFP7C_actor` | 0x003712a0 | CONFIRMED | the actor (kind `0x1b`, or 2 = the player) is a squad's target (`+0x60`) or roster officer; 3 callsites |
-| 0x00448470 | `police_board_suspend_npcs` | `VseckyUbozakyStopni__18ai_police_nastenkaFP7C_actorP7C_actor` | 0x00371360 | CONFIRMED | parks every `C_entity` of the mission and game actor lists by adding 10000 to its AI state `+0xf40` (`structs/entity.md`), skipping the two given actors and type group 2 (the police); also parks `taxi_passenger`, hides the ambient traffic and sets `g_railway_suspended`. Its one caller is `entity_action_tick` case `0x21`, when it captures the player |
+| 0x00448470 | `police_board_suspend_npcs` | `VseckyUbozakyStopni__18ai_police_nastenkaFP7C_actorP7C_actor` | 0x00371360 | CONFIRMED | parks every `C_entity` of the mission and game actor lists by adding 10000 to its AI state `+0xf40` (`structs/entity.md`), skipping the two given actors and type group 2 (the police); also parks `taxi_passenger`, hides the ambient traffic and sets `g_railways_suspended`. Its one caller is `entity_action_tick` case `0x21`, when it captures the player |
 | 0x00448550 | `police_board_resume_npcs` | `VseckyUbozakyRozejdi__18ai_police_nastenkaFP7C_actorP7C_actor` | 0x003714d0 | CONFIRMED | the inverse (subtracts 10000, shows the traffic, clears the flag) when the capture cutscene ends; its first loop does not skip type group 2 and its second does not skip the two given actors |
 | 0x00448620 | `police_board_has_active_group_for_target` | `HosiPrkynkujete__18ai_police_nastenkaFP7C_actor` | 0x00371620 | CONFIRMED | a squad has the target (`+0x60`, PS2 `+0x64`) and the active bit (`+0x50 & 1`, PS2 `+0x54`); 2 callsites |
 | 0x00448690 | `police_board_end_all_pursuits` | `KonecSmeny__18ai_police_nastenkaFv` | 0x003716a0 | CONFIRMED | scene end: ends every squad in reverse order, then the item clear (§5) |
 | 0x004486f0 | `police_board_release_all_group_vehicles` | `ZastavMotorizovaneJednotky__18ai_police_nastenkaFv` | 0x00371720 | CONFIRMED | deactivates each squad's car (`+0x5c`) and detaches the officers; called only by `program_process_command` case `0x183` = `M7_ZASTAVZKURVENEPOLISE` |
-| 0x004487f0 | `thunk_ai_animitem_manager_clear` | `SrackyPryc__18ai_police_nastenkaFv` | 0x00371880 | CONFIRMED | the board's item clear: a jump to `ai_animitem_manager_clear`, which the PS2 inlines statement for statement (reverse walk, three virtual calls, erase, clear); 2 callsites on each build |
+| 0x004487f0 | `police_board_clear_anim_items` | `SrackyPryc__18ai_police_nastenkaFv` | 0x00371880 | CONFIRMED | the board's item clear: a jump to `ai_animitem_manager_clear`, which the PS2 inlines statement for statement (reverse walk, three virtual calls, erase, clear); 2 callsites on each build |
 | 0x00448800 | `ai_animitem_manager_clear` | `Clear__19ai_animitem_managerFv` | 0x00371890 | CONFIRMED | receiver `ai_animitem_manager`: reverse-walks the items, releases each `object` (§1b), erases; called by `police_board_end_all_pursuits` and through the thunk |
 | 0x00448900 | `ai_animitem_manager_init` | `Init__19ai_animitem_managerFv` | 0x00371960 | CONFIRMED | receiver `ai_animitem_manager`: `end = begin`, no teardown; called by `police_board_reset` |
 
@@ -303,7 +303,7 @@ on the PC and **3000 ms on the PS2**. The callers of the number lookup correspon
 and `ai_modifier::Tick` on the PS2, `entity_ai` and `entity_action_tick` on the PC. The suspend /
 resume pair matches loop for loop (the mission actor list, then `C_game`'s temporary actors), with
 the same exclusions and the same asymmetry in the resume half, `salina_v_kine` ↔
-`g_railway_suspended`, and the taxi passenger at PS2 `+0x28` ↔ PC `+0x30`; the PS2 adds and subtracts
+`g_railways_suspended`, and the taxi passenger at PS2 `+0x28` ↔ PC `+0x30`; the PS2 adds and subtracts
 10000 through `NeserADejchej` / `NeserANedejchej` where the PC writes `+0xf40` directly.
 `police_board_end_all_pursuits` ↔ `KonecSmeny`: PS2 `Done__6C_gameFv` calls it where PC `game_done`
 calls this function.

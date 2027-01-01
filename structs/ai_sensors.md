@@ -1,6 +1,6 @@
 # `ai_sensors` — the three-sense contact system (sight / sound / smell)
 
-**Created** 2026-07-16 10:28 +0200 · **Modified** 2026-12-25 19:42 +0100
+**Created** 2026-07-16 10:28 +0200 · **Modified** 2026-12-26 02:54 +0100
 
 `ai_sensors` is a **sub-object EMBEDDED in `C_entity` at `+0xbb4`** (§4a). It is the NPC's *sensory
 short-term memory*: a set of **contact** records, one per perceived actor per sense, each with a
@@ -87,7 +87,7 @@ The record is measured in the disassembly (§4b); the decompiler renders the sam
 ```c
 typedef struct ai_sound_contact {           // 0x20 bytes; built by sound_arena_update_entity_sound_contacts
     /* +0x00 */ uint32_t time_ms;              // [H] when the sound was registered
-    /* +0x04 */ uint32_t type;                 // [H] 2 = gunfire; zeroed to kill the slot
+    /* +0x04 */ E_sound_slot_type type;        // [H] what made the sound; 0 = free slot
     /* +0x08 */ float    pos[3];               // [H] where the sound was
     /* +0x14 */ C_actor *source;               // [H] the scan key
     /* +0x18 */ float    intensity;            // [H] attenuated loudness
@@ -259,8 +259,7 @@ the **type** field. The two independent derivations agree, which pins:
 ### 4b. The sound-contact record in the disassembly
 
 `ai_sensors_find_sound_contact`'s scan keeps a cursor at `this + 0xc4`, the type of slot 0, and
-reads the actor 0x10 bytes past it; the decompiler renders it as `piVar2 = (int*)(this + 0xc4); …
-param_2 != piVar2[4]`:
+reads the actor 0x10 bytes past it:
 
 ```
   0040f7a3  add  ecx, 0xc4                   ; cursor = this + 0xc4
@@ -275,7 +274,7 @@ The record is the one in §1b.
 
 ```
   <a sound is emitted>                          sound_arena_emit_sound
-        |  registers the sound into the MISSION-owned soundArena @ mission+0x2b3c
+        |  registers the sound into the soundArena of C_game (C_game+0x2b3c)
         v
   entity_ai  ---(x19, once per listening entity)-->  sound_arena_update_entity_sound_contacts
         |  for each live sound: intensity = base - (dist*base)/range

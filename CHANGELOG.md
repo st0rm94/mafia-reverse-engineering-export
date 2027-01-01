@@ -4,6 +4,98 @@ One section per export version (date tag). Counts are measured on the decompilat
 `ghidra/Game-ghidra.exe.annotated.c`, from 2026.12.25 on `ghidra/Game-ghidra.exe.readable.c`) against
 Ghidra's default auto-analysis of `Game.exe` 1.0.
 
+## 2027.01.01 — reviewed functions more than doubled, names and corrections
+
+No file is new and none is gone; the 5,098 functions are the same.
+
+- **Review marks:** 2,281 functions are reviewed, it was 1,036. New areas: base types and engine wrappers (493), game
+  core loop (320), the racing code that the race of mission 5 uses (119), small actor classes such as doors, bottles,
+  bridges, dogs, petrol pumps and wagons (313). Not reviewed are vehicles and traffic, rail and physics, HUD, camera,
+  input, recorder, saves, menus and network.
+- **Decompilation:** 1,715 functions still have locals with the decompiler's names, counted the same way it was 2,497.
+  52 new enums (`E_race_phase`, `E_door_flags`, `E_bridge_state`, `E_scene_chunk`, ...) print as names instead of
+  numbers. The four loose fields of a `std::vector` are now one typed field in `C_racing`, `C_circuit`,
+  `C_championship`, `C_bridge`, `C_dog` and `C_bendable_plant`.
+- **Ghidra database:** `ghidra/Game.exe.gzf` is a fresh export with these types and names. It needs Ghidra 12.2, as
+  before.
+- **Corrections worth knowing:**
+  - `S_matrix::operator*` takes three arguments; the calls in the earlier version lacked the right-hand matrix;
+  - `event_msg_ctor` and its 14 sister constructors: the parameter `sender_id` (once `peer_id`) is `addressee`. It is
+    the peer who gets the message, not the one who sends it;
+  - `C_pumper` (petrol pump attendant): `coll_box` and `coll_sphere` had each other's name. `+0x220` is the sphere,
+    `+0x224` the box;
+  - `actor_apply_explosion_damage`: the locals `hit_point` and `hit_normal` had each other's name;
+  - `C_wagon`: `back_begin[0]` is the node **ahead** of the wagon, only the entries after it are the nodes behind;
+  - `C_clock`: by static reading the hour hand falls back at the first full hour **on the dial**, not after an hour of
+    play (`structs/clock.md` §5a; not yet checked in game);
+  - `basic/artifacts/cheats.md`: a typed code is compared from its first character, and a wrong character throws the
+    typed text away;
+  - `door_net_direct` (was `door_net_apply_remote_state`) applies no remote state: it only lets the door move on.
+- **Types, globals and fields with a new name:**
+  - `S_anim_override` → `S_anim_info`, `vector_S_anim_override` → `vector_S_anim_info`;
+  - `g_railway_suspended` → `g_railways_suspended`, `g_dir8_table` → `g_dir8_square_xz_00655138`,
+    `g_dir8_table_normalized` → `g_dir8_unit_xz_006550d8`, `g_dir8_table_normalized_006551a8` →
+    `g_dir8_unit_xz_006551a8`;
+  - the loose `g_ls3d_setup_*` globals are now fields of the record `g_ls3d_setup`;
+  - slot 38 of the actor vtable: `slot_38` → `apply_net_event_msg`;
+  - engine frames: `dll_0d8` → `bound_world`;
+  - particles: `spin`, `spin_spread` → `velocity_growth`, `velocity_growth_spread` (`C_PData_Phase`,
+    `S_phase_record`), `spin_rate` → `velocity_growth_rate` (`S_particle`), `spawn_rate` → `spawn_interval_ms` and
+    `spawn_fraction` → `since_spawn_ms` (`S_emitter_record`);
+  - `C_opponent.unread_58` → `race_camera_index`, `S_game_save_record.hud_flag_3` → `timer_shown`.
+- **Documentation:** 94 documents updated. The largest changes: `structs/game.md` (how a mission and a scene end, what
+  `game_init` makes, what one `game_tick` does), `structs/racing.md` (the state fields, the end of a race, the
+  difficulty, the path, overtaking and recovery of the racers), `structs/mission.md`, `structs/particle.md`,
+  `structs/pumper.md`, `structs/door.md`, `structs/collision_records.md` (the primitives by kind), `structs/wagon.md`
+  and `basic/artifacts/game-loop.md`.
+- **PS2 twins:** 2,633 → 2,635, and every one of them is now named in the docblock of its own function. Before, five
+  docblocks gave no twin although the list had one, and the list lacked four. `police_action_vector_insert_at` and
+  `gui_widget_create_from_design` left the list: each matches only a part of what the PS2 build does.
+- **Function renames (42).** 13 of them are methods of one class that only jump to another function and were named after
+  the target of the jump. They stand in the game code now, no longer among the jump stubs of the appendix:
+  - `vec3_rotate_by_angle_in_place` → `ai_check_builder_rotate_vect`
+  - `thunk_dir8_table_normalized_static_init` → `thunk_dir8_unit_xz_006550d8_static_init`
+  - `dir8_table_normalized_static_init` → `dir8_unit_xz_006550d8_static_init`
+  - `thunk_dir8_table_static_init` → `thunk_dir8_square_xz_00655138_static_init`
+  - `dir8_table_static_init` → `dir8_square_xz_00655138_static_init`
+  - `ambient_ai_set_suspended` → `railway_set_suspended`
+  - `thunk_dir8_table_normalized_006551a8_static_init` → `thunk_dir8_unit_xz_006551a8_static_init`
+  - `dir8_table_normalized_006551a8_static_init` → `dir8_unit_xz_006551a8_static_init`
+  - `free_ptr_pair_and_clear` → `text_guard_dtor`
+  - `game_telephone_at` → `telephone_vector_at`
+  - `stub_retfalse_args4_0043e0a0` → `ai_follow_manager_must_enter`
+  - `thunk_ai_animitem_manager_clear` → `police_board_clear_anim_items`
+  - `i3d_frame_get_scale` → `i3d_frame_get_world_scale`
+  - `thunk_physical_object_game_done` → `box_new_game_done`
+  - `stl_copy_back_stride_0x18` → `stl_fill_n_stride_0x18`
+  - `thunk_car_copy_carinit_from_actor` → `car_extended_duplicate_from`
+  - `thunk_actor_game_done` → `clock_game_done`
+  - `thunk_actor_save_game_get_size` → `crash_obj_save_game_get_size`
+  - `thunk_program_decode_params` → `detector_program_decode_params`
+  - `thunk_program_decode_instruction` → `detector_program_decode_instruction`
+  - `thunk_stub_noop_args8_0060b1a0` → `detector_program_decompile_command`
+  - `thunk_detector_scalar_deleting_dtor` → `program_base_thunk_detector_scalar_deleting_dtor`
+  - `thunk_detector_save_game_get_size` → `program_base_thunk_detector_save_game_get_size`
+  - `thunk_detector_save_game_save` → `program_base_thunk_detector_save_game_save`
+  - `thunk_detector_save_game_load` → `program_base_thunk_detector_save_game_load`
+  - `door_net_apply_remote_state` → `door_net_direct`
+  - `thunk_physical_object_init_wheel` → `dropout_init_wheel`
+  - `thunk_human_duplicate_from` → `player_duplicate_from`
+  - `thunk_human_death` → `player_death`
+  - `thunk_human_update` → `player_update`
+  - `i3d_sound_data_get_file_name` → `isnd_source_get_file_name`
+  - `i3d_frame_get_lmap_entry_ptr` → `i3d_lit_object_get_level_ptr`
+  - `std_vector_deleter_ensure_alloc` → `i3d_frame_ensure_owner_cell`
+  - `std_vector_deleter_assign_alloc` → `i3d_frame_set_owner_cell`
+  - `game_box_count_owned` → `game_box_count_group`
+  - `game_box_dest_count_owned` → `game_box_dest_count_group`
+  - `game_box_count_owned_on_car` → `game_box_count_group_on_car`
+  - `game_savegame_load_before` → `game_save_game_load_before`
+  - `vec_copy_range_stride0x10` → `copy_assign_range_stride_0x10`
+  - `thunk_zero_vector_006f96b0_static_ctor` → `thunk_zero_vector_006f96b0_static_init`
+  - `zero_vector_006f96b0_static_ctor` → `zero_vector_006f96b0_static_init`
+  - `thunk_sound_table_construct_sound` → `sound_table_test_construct_sound`
+
 ## 2026.12.25 — readable decompilation, review marks, Ghidra 12.2 database
 
 **You need Ghidra 12.2 or newer for the database of this version.**

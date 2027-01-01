@@ -1,6 +1,6 @@
 # Lap gates and the mission 6 lap glitch
 
-**Created** 2026-10-05 17:08 +0200 · **Modified** 2026-12-25 19:27 +0100
+**Created** 2026-10-05 17:08 +0200 · **Modified** 2026-12-29 23:52 +0100
 
 How the PC build of Mafia counts racing laps, why the mission 6 race ("Fair Play", circuit 0,
 scene `MISE06-AUTODROM`) can be finished by driving circles on the grass next to checkpoint 9,
@@ -147,6 +147,9 @@ Tests, in this fixed order: the **current** gate's zone → returns 0; the **nex
 returns +1; the **previous** gate's zone → returns −1; none → returns −100 (also returned when the
 racer has no car).
 
+The probe point is taken from the car before that last test, so a racer without a car would crash
+the game before −100 is returned (static reading; with the shipped car files every racer has a car).
+
 ### 3c. `racing_test_all_gates` — putting a lost racer back
 
 Scans gates 0, 1, 2 … 26 and returns the first whose zone contains the probe point. Because gate
@@ -177,6 +180,16 @@ sort a higher lap counter first.
 
 In network sessions the same branches post event messages instead of changing the lap directly
 (+1: types `0x3f` / `0x3e`; −1 over the finish: `0x41` / `0x40`, for a human / an AI racer).
+
+More of the same function (static reading):
+
+* In a session the machine that owns the car counts a forward lap itself **and** posts the message.
+  Only the step back over the finish is posted alone: the owner's own lap counter and flags stay.
+* When gate 2 becomes current, the timed-lap flag is set as well, and an AI racer's driving path is
+  rebuilt (`C_opponent+0x47`).
+* A lost racer keeps the start-crossing flag and the timed-lap flag, also when he is put on gate 0
+  or gate 2.
+* The place a finisher gets is one check old: the racers are sorted after the gate checks.
 
 ### 3e. How often it runs
 

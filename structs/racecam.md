@@ -1,6 +1,6 @@
 # `C_racecam` — the race-track camera actor
 
-**Created** 2026-08-16 07:38 +0200 · **Modified** 2026-12-25 19:42 +0100
+**Created** 2026-08-16 07:38 +0200 · **Modified** 2026-12-30 11:42 +0100
 
 A **camera placed on the race track**, and nothing else. The class holds one `0x18`-byte
 `G_RaceCamera` record, fills it with defaults when the scene binds it to a frame, and hands that
@@ -63,8 +63,8 @@ functions that take the record (`camera_add_race_camera`, `camera_remove_race_ca
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x00 | base | H | `racecam_ctor` (vtable `g_racecam_vt`, kind `+0x10` = `0x1c`), `racecam_game_init` (`+0x65` = 1, the `C_actor` save-exclusion byte) | the `C_actor` methods of `structs/actor.md`; `racecam_load_data` and `racecam_game_init` (`+0x68`, the actor frame) | the inherited band |
-| +0x70 | race_camera | H | `racecam_init`, `racecam_load_data`, `racecam_duplicate_from`, `racecam_game_init` | `camera_add_race_camera`, `camera_remove_race_camera` (by address); `racecam_save_data` | §2a |
+| +0x00 | base | H | `racecam_ctor` (vtable `g_racecam_vt`, kind `+0x10` = `0x1c`), `racecam_game_init` (`+0x65` = 1, the `C_actor` save-exclusion byte) | the `C_actor` methods of `structs/actor.md`; `racecam_load_data` and `racecam_game_init` (`+0x68`, the actor frame), `racecam_dtor`, `racecam_init`, `racecam_game_done` | the inherited band |
+| +0x70 | race_camera | H | `racecam_init`, `racecam_load_data`, `racecam_duplicate_from`, `racecam_game_init` | `camera_add_race_camera`, `camera_remove_race_camera` (by address); `racecam_save_data`, `racecam_game_done` | §2a |
 
 ### 2a. `G_RaceCamera`
 

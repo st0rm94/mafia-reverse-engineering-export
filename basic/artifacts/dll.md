@@ -1,6 +1,6 @@
 # The Illusion DLLs — what is NOT in `Game.exe`
 
-**Created** 2026-08-14 09:10 +0200 · **Modified** 2026-12-15 13:35 +0100
+**Created** 2026-08-14 09:10 +0200 · **Modified** 2026-12-27 20:18 +0100
 
 This documents the PC build. PS2 material is confined to §6.
 
@@ -64,7 +64,7 @@ Known device-object vtable slots, all from force-feedback use sites:
 
 | Slot | Use |
 |---|---|
-| `+0x58` | called on every device at shutdown |
+| `+0x58` | `poll(1)`: polls the device and reads its state, once per frame |
 | `+0x68` | returns a capability struct — `force_feedback_manager_game_init` takes an FF-support byte from it |
 | `+0x88` | **create effect** — returns the object stored at effect `+0x30` |
 

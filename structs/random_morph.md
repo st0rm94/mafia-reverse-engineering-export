@@ -1,6 +1,6 @@
 # `C_rmorf` — the random-morph tickable module
 
-**Created** 2026-08-31 15:07 +0200 · **Modified** 2026-12-15 15:36 +0100
+**Created** 2026-08-31 15:07 +0200 · **Modified** 2026-12-27 13:24 +0100
 
 A small engine-level module with a three-slot vtable that animates **vertex-morph channels on named
 scene models at random**. The per-mission file `Missions\<mission>\rmorf.bin` lists sets of frame
@@ -26,7 +26,7 @@ PC name states the behaviour. Each loaded set is an `RMRF_S_SETREF` record (§1a
 
 ```c
 typedef struct C_rmorf {                    // 0x08 bytes
-    /* +0x00 */ void          **vtbl;       // [H] g_random_morph_vt, 3 slots
+    /* +0x00 */ C_rmorf_vtbl   *vtbl;       // [H] g_random_morph_vt, 3 slots (§1b)
     /* +0x04 */ RMRF_S_SETREF  *sets;       // [H] head of the loaded-set list, 0 when idle
 } C_rmorf;
 ```
@@ -75,6 +75,18 @@ instruction checks a model against them.
 The list is singly linked: `random_morph_set_load_raw` prepends each new record (`next` = the old
 head) and `random_morph_set_destroy` recurses on `next` rather than indexing.
 
+### 1b. `C_rmorf_vtbl` — the slot layout of `g_random_morph_vt`
+
+Every slot is called with the module in ECX; each slot's prototype is that of the function it holds (§4).
+
+```c
+typedef struct C_rmorf_vtbl {               // 3 slots, `g_random_morph_vt` @ `0x0063eaec`
+    /* +0x00 */ C_rmorf_vt_tick          *tick;          // [H] slot 0: (int frame_delta)
+    /* +0x04 */ C_rmorf_vt_mission_start *mission_start; // [H] slot 1
+    /* +0x08 */ C_rmorf_vt_mission_done  *mission_done;  // [H] slot 2
+} C_rmorf_vtbl;
+```
+
 ## 2. Field evidence
 
 Measured by body reads of every function of the unit.
@@ -102,6 +114,14 @@ Measured by body reads of every function of the unit.
 | +0x424 | period_spread_ms | H | `random_morph_set_load_raw` (1, then the file) | `random_morph_tick` | used only when above 1 |
 | +0x428 | pick_base | H | `random_morph_set_load_raw` (1, then the file) | `random_morph_tick` | a pick of 0 becomes 1; capped at `channel_count` |
 | +0x42c | pick_spread | H | `random_morph_set_load_raw` (1, then the file) | `random_morph_tick` | used only when above 1 |
+
+### 2b. `C_rmorf_vtbl`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | tick | H | `g_random_morph_vt` | `game_tick` | slot 0: `random_morph_tick` |
+| +0x04 | mission_start | H | `g_random_morph_vt` | `game_init` | slot 1: `random_morph_mission_start` |
+| +0x08 | mission_done | H | `g_random_morph_vt` | `game_done` | slot 2: `random_morph_mission_done` |
 
 ## 3. Method family
 

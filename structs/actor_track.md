@@ -1,6 +1,6 @@
 # `C_actor_track` — the base class of `C_actor`, and the `C_recorder` client interface
 
-**Created** 2026-08-04 18:07 +0200 · **Modified** 2026-12-25 03:28 +0100
+**Created** 2026-08-04 18:07 +0200 · **Modified** 2026-12-31 15:19 +0100
 
 `C_actor_track` is the 13-virtual base that every `C_actor`-family class inherits. Its
 entire purpose is to give one scene object a **keyframe track** in the `C_recorder`
@@ -98,7 +98,7 @@ typedef struct S_human_key {                // 0x38 bytes, the largest of the th
 ### 1d. `S_rigid_key` — one key of a `C_box` or `C_DropOut` track
 
 ```c
-typedef struct S_rigid_key { // 0x24 bytes
+typedef struct S_rigid_key { // : S_key_header, 0x24 bytes
     /* +0x00 */ int32_t time_ms;   // [H] the key time
     /* +0x04 */ uint32_t type;     // [H] 1
     /* +0x08 */ S_vector position; // [H] the frame position
@@ -106,6 +106,7 @@ typedef struct S_rigid_key { // 0x24 bytes
 } S_rigid_key;
 ```
 
+The first two fields are the head of every key record, `S_key_header` (`structs/recorder.md` §1s).
 `box_track_create` registers key sizes 0x28, 0x28 and 0x30: the last four bytes of a box key are not written by `box_track_record_key`.
 
 ### 1e. `S_car_key` — one key of a `C_car` track
@@ -229,10 +230,10 @@ every function for bit tests on displacement `+0x04` and keeping those whose rec
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x00 | time_ms | H | `box_track_record_key`, `dropout_track_record_key` | - | the key time |
+| +0x00 | time_ms | H | `box_track_record_key`, `dropout_track_record_key` | `folded_track_apply_rigid_pose_at_clock` | the key time |
 | +0x04 | type | H | `box_track_record_key`, `dropout_track_record_key` | - | 1 from both writers |
-| +0x08 | position | H | `box_track_record_key`, `dropout_track_record_key` | `box_track_record_key`, `dropout_track_record_key` | the frame position |
-| +0x14 | rotation | H | `box_track_record_key`, `dropout_track_record_key` | `box_track_record_key`, `dropout_track_record_key` | the frame rotation |
+| +0x08 | position | H | `box_track_record_key`, `dropout_track_record_key` | `box_track_record_key`, `dropout_track_record_key`, `folded_track_apply_rigid_pose_at_clock` | the frame position |
+| +0x14 | rotation | H | `box_track_record_key`, `dropout_track_record_key` | `box_track_record_key`, `dropout_track_record_key`, `folded_track_apply_rigid_pose_at_clock` | the frame rotation |
 
 ### 2h. `S_car_key`
 

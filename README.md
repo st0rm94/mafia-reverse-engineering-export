@@ -1,7 +1,7 @@
 # Mafia: The City of Lost Heaven (PC, 2002) — reverse-engineering export
 
 <!-- version -->
-**Export version:** `2026.12.25`
+**Export version:** `2027.01.01`
 <!-- /version -->
 
 Created 2026-09-28 18:41 +0200 · history in `CHANGELOG.md`
@@ -86,24 +86,26 @@ decompilation the same path often starts with `exe-re/`, the name of the project
 Every function carries a line `// Review: reviewed` or `// Review: not reviewed` in the decompilation, and `yes` / `no`
 in the function registry.
 
-- **Reviewed** (1,036 of 5,098): the function was read and checked in full, with its types, local names and docblock.
-  This covers the police, the actor base class, entity and AI, human and player, and the script VM.
-- **Not reviewed** (the rest): base types and engine wrappers, game core loop, vehicles and traffic, racing, the small
-  actor classes, rail and physics, HUD, camera, input, recorder, saves, menus, network, library code. Function names
-  and struct fields are the project's, but names, types and comments there can still be wrong, and 2,321 of these
-  functions still have locals with the decompiler's names (`iVar1`, `local_10`).
+- **Reviewed** (2,281 of 5,098): the function was read and checked in full, with its types, local names and docblock.
+  This covers the police, the actor base class, entity and AI, human and player, the script VM, the base types and
+  engine wrappers, the game core loop, the racing code that the race of mission 5 uses, and the small actor classes
+  (doors, bottles, grenades, bridges, detectors, dogs, petrol pumps, wagons and others).
+- **Not reviewed** (the rest): vehicles and traffic, the other racing code, rail and physics, HUD, camera, input,
+  recorder, saves, menus, network, console and crash report, library code. Function names and struct fields are the
+  project's, but names, types and comments there can still be wrong, and 1,715 of these functions still have locals
+  with the decompiler's names (`iVar1`, `local_10`).
 
 ## What changed against Ghidra's default auto-analysis of `Game.exe`
 
 <!-- stats -->
 | change | result |
 |---|---|
-| function names | 5,097 functions named, **0 `FUN_` left**; 4,947 still show Ghidra's id (`Renamed from FUN_xxxxxxxx`) |
-| review | **1,036 functions read and checked in full**, 1,013 of them among the 3,920 functions of the game code; the rest is marked `not reviewed` |
-| PS2 twins | 2,633 functions mapped to their original PS2 developer method (registry column; most of their docblocks name it too) |
+| function names | 5,097 functions named, **0 `FUN_` left**; 4,945 still show Ghidra's id (`Renamed from FUN_xxxxxxxx`) |
+| review | **2,281 functions read and checked in full**, 2,144 of them among the 3,938 functions of the game code; the rest is marked `not reviewed` |
+| PS2 twins | 2,635 functions mapped to their original PS2 developer method, each named in the registry column and in the function's own docblock |
 | docblocks | ~5,000: what it does, parameters, return value, evidence |
-| comments inside bodies | ~500 docblocks at the `case` labels of the script and AI dispatchers; ~1,100 lines of section banners and their notes; ~300 generated notes on merged record copies |
-| globals and data | ~1,000 globals named (`g_*`); raw `DAT_` names 1,253 → 14 |
+| comments inside bodies | ~500 docblocks at the `case` labels of the script and AI dispatchers; ~1,100 lines of section banners and their notes; ~400 generated notes on merged record copies |
+| globals and data | ~900 globals named (`g_*`); raw `DAT_` names 1,253 → 14 |
 | data types | arrays, vectors, tables, structs and enums typed in the Ghidra database, from which the decompilation is exported |
 | function set | missing function starts recovered (e.g. the CRT tail, callbacks); a lost jump table restored; ~300 phantom functions invented by the Aggressive Instruction Finder removed |
 | cleanup | Ghidra `WARNING` lines removed (2,688 → 0); the compiler's `Unwind_*` / `EHHandler_*` functions left out; game code in address order |

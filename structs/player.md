@@ -1,6 +1,6 @@
 # `C_player` — the player actor
 
-**Created** 2026-07-12 14:05 +0200 · **Modified** 2026-12-25 19:42 +0100
+**Created** 2026-07-12 14:05 +0200 · **Modified** 2027-01-01 12:16 +0100
 
 The player-controlled person: on-foot, driving and in-car fire control, sniper mode, control lock
 and fade, the car-damage bar and the player save record. It derives from `C_human` and adds a
@@ -240,18 +240,18 @@ The class has no accessor of its own: every member does more than one load or st
 |---|---|---|---|---|---|
 | 0x00461180 | `stub_noop_args4_00461180` | `NetDirect__8C_playerFUi` | 0x001b3910 | base-stub | slot 15; the shared `ret 4` no-op of 30 vtables (`structs/bottle.md` §9a); the PS2 body is empty |
 | 0x004c6c80 | `player_init` | `Init__8C_playerFP9I3D_frame` | 0x001ab030 | CONFIRMED | chains `human_init`, then sets `human_type` (`+0x5fc`) = 1, the player's row of `g_hit_permission_matrix` |
-| 0x004c6cb0 | `thunk_human_duplicate_from` | `DuplicateFrom__8C_playerFP7C_actor` | 0x001ab070 | CONFIRMED | slot 21, one dataref: a 5-byte `jmp` to `human_duplicate_from` |
+| 0x004c6cb0 | `player_duplicate_from` | `DuplicateFrom__8C_playerFP7C_actor` | 0x001ab070 | CONFIRMED | slot 21, one dataref: a 5-byte `jmp` to `human_duplicate_from` |
 | 0x004c6cc0 | `player_save_data` | `SaveData__8C_playerFP7C_chunk` | 0x001ab080 | CONFIRMED | forwards to `human_save_data`; the class adds nothing to the chunk stream |
 | 0x004c6ce0 | `player_load_data` | `LoadData__8C_playerFP7C_chunk` | 0x001ab0a0 | CONFIRMED | forwards to `human_load_data` |
 | 0x004c6d00 | `player_save_game_get_size` | `SaveGameGetSize__8C_playerFv` | 0x001ab0c0 | CONFIRMED | the `C_human` size + `0x22` |
 | 0x004c6d10 | `player_save_game_save` | `SaveGameSave__8C_playerFPPv` | 0x001ab0e0 | CONFIRMED | chains `human_save_game_save`; `version` 1, then `drive_primary_bits`, the three turn fields, `alpha`, `alpha_target`, `shot_accuracy_spread`, `aim_hold_ms`, `horn_held`, `walk_run_toggle`, `controls_locked` (`0x22` bytes) |
 | 0x004c6da0 | `player_save_game_load` | `SaveGameLoad__8C_playerFPPv` | 0x001ab190 | CONFIRMED | the inverse, except `alpha` and `alpha_target`, which it sets to 0 and 1.0. Only for the active player: ends the sniper mode, limits the health to its maximum, shows it on the HUD (at least 1 while alive) and sets the crosshair |
-| 0x004c6ec0 | `thunk_human_death` | `Death__8C_playerFv` | 0x001ab3a0 | CONFIRMED | slot 29, one dataref: a 5-byte `jmp` to `human_death` |
+| 0x004c6ec0 | `player_death` | `Death__8C_playerFv` | 0x001ab3a0 | CONFIRMED | slot 29, one dataref: a 5-byte `jmp` to `human_death` |
 | 0x004c6ed0 | `player_ai_walk` | `AI_walk__8C_playerFUiP17G_ConsoleControls` | 0x001ac740 | CONFIRMED | `(dt_ms, sampled_values, oneshot_values)`: the control tick on foot, in a train and on the cargo bed of a truck: use probe, side roll, aiming, movement, jump, map, inventory and weapon keys, horn, fire, sniper mode, reload, crouch (§1). A dead player gets the use probe and the throw bar only |
 | 0x004c91f0 | `player_ai_drive` | `AI_drive__8C_playerFUiP17G_ConsoleControls` | 0x001af120 | CONFIRMED | `(dt_ms, sampled_values, oneshot_values)`: the control tick at seat 0 of a car: engine start, the four driving axes (§5a), view, hand brake, gears, horn, gearbox, speed limiter, the HUD gauges, map, inventory and weapon keys, fire and aim (§1) |
 | 0x004ca570 | `player_ai_car_fire` | `AI_car_fire__8C_playerFUiP17G_ConsoleControls` | 0x001afb80 | CONFIRMED | `(dt_ms, sampled_values, oneshot_values)`: the control tick at another seat of a car: map, inventory and weapon keys, fire and aim (§1) |
 | 0x004cb1b0 | `player_ai` | `AI__8C_playerFUi` | 0x001b0590 | CONFIRMED | the player's tick: the damage bar, `human_ai`, the fade, the camera key, one of the three control ticks, the upper body's look point 10 units in front of the camera, the aim hold, the accuracy, the action button and the end of a car break-in (§1) |
-| 0x004cba50 | `thunk_human_update` | `Update__8C_playerFUi` | 0x001b38e0 | CONFIRMED | slot 14, one dataref: a 5-byte `jmp` to `human_update` |
+| 0x004cba50 | `player_update` | `Update__8C_playerFUi` | 0x001b38e0 | CONFIRMED | slot 14, one dataref: a 5-byte `jmp` to `human_update` |
 | 0x004cba60 | `player_game_init` | `GameInit__8C_playerFv` | 0x001b3920 | CONFIRMED | start values of the player's own fields (`drive_primary_bits` = `0xffff`; not `action_menu_had_choices`, `alpha_target` and `side_roll_first_dir`), `model_base_frame` from the model's child "base", then `human_game_init` |
 | 0x004cbb80 | `player_game_done` | `GameDone__8C_playerFv` | 0x001b3a60 | CONFIRMED | switches `horn_on_foot_sound` off and releases it, chains `human_game_done` |
 | 0x004cbbc0 | `player_collision` | `Collision__8C_playerFP7C_actorRC8S_vectorRC8S_vectorRC8S_vectorfP9I3D_frame` | 0x001b3ac0 | CONFIRMED | `(other, pos, velocity, normal, force, frame)`: while `controls_locked`, ignored unless `police_board_is_actor_in_pursuit`; else `human_collision` |

@@ -1,6 +1,6 @@
 # Game loop — from the CRT entry point to player interaction
 
-**Created** 2026-07-19 11:24 +0200 · **Modified** 2026-12-25 19:27 +0100
+**Created** 2026-07-19 11:24 +0200 · **Modified** 2026-12-27 20:18 +0100
 
 Two nested loops run the whole game: `engine_main`, the outer menu / mission state machine, and
 `engine_game_loop`, the inner per-frame loop a mission runs inside. Every function named below has
@@ -11,22 +11,24 @@ registry that maps it to its VA.
 
 ```
 crt_startup              entry, 0x00626f1a   CRT bootstrap
-  └─ winmain             0x00623e40          GetModuleFileNameA → crt_chdir(exe_dir) → engine_main
+  └─ winmain             0x00623e40          GetModuleFileNameA → crt_chdir(exe_dir) → engine_main(h_instance)
       └─ engine_main     0x005f99b0          OUTER menu / mission state machine
            ├─ CreateMutexA("Mafia Launcher Super Mutex Shit")   single-instance guard
            ├─ the TEV and CD checks, then the exception handlers
            ├─ reads HKLM\Software\Illusion Softworks\Mafia → "LS3D_setup" over the defaults;
            │  without a 0x3f-byte value it starts setup.exe and returns
            ├─ engine_init, then six persisted quality settings into C_mission+0x90
-           └─ do { gui_menu_execute_modal(1) → switch(result) } while (no exit code)
-                  case 0x12 → intro, then mise01
+           └─ do { gui_menu_execute_modal → switch(result) } until MENU_RESULT_QUIT
+                  MENU_RESULT_NEW_GAME → intro, then mise01
                       └─ engine_game_loop   0x005f9540   INNER per-frame loop (§3)
 ```
 
 `engine_main` pumps the front-end menu through `gui_menu_execute_modal` and launches a mission by
 calling `engine_game_loop`, which returns only when the mission ends or the ESC menu quit is taken.
-On the way out `engine_main` copies the live settings back into `g_ls3d_setup`, writes the registry
-value and calls `engine_shutdown`.
+After `MENU_RESULT_QUIT`, and when the player leaves the profile screen that `MENU_RESULT_CHANGE_PROFILE`
+opens, `engine_main` closes the mission, copies the live settings back into `g_ls3d_setup`, writes the
+registry value and calls `engine_shutdown`. A mission that cannot be opened goes straight to
+`engine_shutdown` (`0x005fa243`): the settings are not written then.
 
 When the registry key, the `LS3D_setup` value or its `0x3f`-byte size is missing, `engine_main` starts `setup.exe` through `crt_spawnlp` with mode 1 and returns. Mode 1
 does not wait (`crt_dospawn` waits only for mode 0), so the game process ends while the setup
@@ -34,24 +36,37 @@ program runs. In game, deleting the value and starting the game opens `setup.exe
 at `0x005f9aa5` reads the global, not the value, so a value's tag is not tested
 (`structs/app_bootstrap.md` §9).
 
-| menu result | what it starts |
-|---|---|
-| `0x11` | tutorial |
-| `0x12` | intro cutscene, then `mise01` |
-| `0x13` | load game |
-| `0x14` | multiplayer |
-| `0x15` | racing |
-| `0x16` | intro cutscene on its own |
-| `0x17` | credits |
-| `0x18` | leaves the menu loop |
-| `0x19` | Carcyclopedia (`autosalon`) |
-| `0x1a` | leaves the menu loop |
-| `0x1b` | extreme |
-| `0x1c` – `0x20` | the five free-ride variants, in order: `freeitaly`, `freeride`, `freeridenoc`, `freekrajina`, `freekrajinanoc` |
+The main menu and the ESC menu return an `E_menu_result`. `gui_menu_execute_modal` itself returns a plain
+number, because other screens use other numbers (a picked row, a text id).
+
+| Value | Name | What it does |
+|---|---|---|
+| `0` | `MENU_RESULT_NONE` | the start value, before the first menu |
+| `0x11` | `MENU_RESULT_TUTORIAL` | tutorial |
+| `0x12` | `MENU_RESULT_NEW_GAME` | intro cutscene, then `mise01` |
+| `0x13` | `MENU_RESULT_LOAD_SAVEGAME` | loads the savegame; the ESC menu returns it too |
+| `0x14` | `MENU_RESULT_MULTIPLAYER` | multiplayer |
+| `0x15` | `MENU_RESULT_RACING` | racing |
+| `0x16` | `MENU_RESULT_INTRO` | intro cutscene on its own |
+| `0x17` | `MENU_RESULT_CREDITS` | credits |
+| `0x18` | `MENU_RESULT_QUIT` | leaves the menu loop |
+| `0x19` | `MENU_RESULT_CARCYCLOPEDIA` | Carcyclopedia (`autosalon`) |
+| `0x1a` | `MENU_RESULT_CHANGE_PROFILE` | `loadsave_profile_change`; then the main menu again, or the end of the program when the player leaves that screen |
+| `0x1b` | `MENU_RESULT_EXTREME` | extreme |
+| `0x1c` | `MENU_RESULT_FREEITALY` | free ride `freeitaly` |
+| `0x1d` | `MENU_RESULT_FREERIDE` | free ride `freeride` |
+| `0x1e` | `MENU_RESULT_FREERIDENOC` | free ride `freeridenoc` |
+| `0x1f` | `MENU_RESULT_FREEKRAJINA` | free ride `freekrajina` |
+| `0x20` | `MENU_RESULT_FREEKRAJINANOC` | free ride `freekrajinanoc` |
+| `0x21` | `MENU_RESULT_EXIT_GAME` | ESC menu only: leaves `engine_game_loop` (§4) |
+| `0x22` | `MENU_RESULT_CONTROLS_CHANGED` | ESC menu only: the controls are read again (§4) |
+
+`mission_close` runs before each mission is opened and after its loop has returned. The multiplayer, racing
+and credits entries keep the menu scene; after every other entry the scene `00menu` is opened again.
 
 ## 2. Mission startup
 
-`engine_main` sets a story mission up in two phases. Menu result `0x12` is the worked example.
+`engine_main` sets a story mission up in two phases. `MENU_RESULT_NEW_GAME` is the worked example.
 
 **Phase 1 — the cutscene:**
 
@@ -88,115 +103,115 @@ collision wholesale. Layout in `structs/collision.md`.
 
 `engine_game_loop` returns immediately unless the `C_game` running flag
 `*(*(g_act_mission + 0x24) + 0x40)` is set, then spins as a `do { } while (true)` until that same
-flag clears. It IS the running game — every frame of gameplay happens inside it.
+flag clears, the ESC menu returns `MENU_RESULT_EXIT_GAME` or the mission end action is 1. It IS the
+running game — every frame of gameplay happens inside it.
 
 ```c
-(*g_engine + 0xec)(g_engine);                    // one-time pre-loop engine init
-if (!*(*(g_act_mission + 0x24) + 0x40)) return;
+g_engine->null_timer();                              // restarts the clock get_timer measures from
+if (!g_act_mission->game->running) return;
 
 do {
-    (*g_engine + 0x2c)(g_engine);                // begin frame: poll input, advance the timer
-    (*g_engine + 0xcc)(g_engine);                // world update: mission script, AI, player, crowd
-    (*g_engine + 0x94)(g_engine);                // physics and collision
-    mission_state = (*g_engine + 0x98)(g_engine);
-    (*g_engine + 0xf0)(g_engine, 0x10, 0x53);    // prepare render
-    for (d in g_joy_device_list) (*d + 0x58)(1); // pump every ijoy.dll device
-    input_update(0);                             // resolve every binding into the action tables
-    state_recheck = (*g_engine + 0x98)(g_engine);
-    if (state_recheck) { /* the cheat check, below */ }
-    if (running) recorder_advance_clock(&delta);
-    mission_tick(delta_ms);                      // sound mgr, renderer, display sub-objects
-    recorder_tick_tracks(delta_ms);              // C_recorder keyframe playback
-    if (g_cache_base_block_loaded) cache_base_block_tick(delta_ms);
-    /* mission-end and ESC menu — §4 */
-    /* display-state word — §5 */
-    hud_tick(delta_ms);                          // minimap, race/mission timer
-    (**(g_act_mission + 0x10) + 0x54)(...);      // present / swap buffers
-    if (*(g_act_mission + 0x78) < 1) (*g_engine + 0x3c)(g_engine);
-    else                            (*(g_act_mission + 0x78))--;
-    if (g_fade_active)    screen_fade_tick(delta_ms);
+    g_engine->process_win_messages();
+    g_engine->update_mouse_data();
+    g_engine->update_keyboard_data();
+    pressed_key = g_engine->read_key();              // scancode of the key pressed in this frame, or 0
+    delta_ms = g_engine->get_timer(0x10, 0x53);      // frame time, at least 16 and at most 83 ms
+    for (d in g_joy_device_list) d->poll(1);         // every ijoy.dll device, the last one first
+    input_update(0);                                 // resolve every binding into the action tables
+    key_code = g_engine->read_key();
+    if (key_code) { /* the cheat check, below */ }
+    if (running) recorder_advance_clock(&delta_ms);  // may change the frame time
+    mission_tick(delta_ms);                          // the world: scripts, AI, actors, sound
+    recorder_tick_tracks(delta_ms);                  // C_recorder keyframe playback
+    if (g_cache_base_block.loaded) cache_base_block_tick(delta_ms);
+    /* ESC menu and the end of a sequence — §4 */
+    /* mission_end_action — §5 */
+    hud_tick(delta_ms);                              // minimap, race/mission timer
+    g_act_mission->scene->render();                  // draws the scene
+    if (g_act_mission->frame_skip_count < 1) g_engine->present();
+    else g_act_mission->frame_skip_count--;
+    if (g_fade_active.active) screen_fade_tick(&g_fade_active, delta_ms);
     if (g_reload_pending) { g_reload_pending = 0; engine_new_mission(); }
-} while (*(*(g_act_mission + 0x24) + 0x40));
+    fldcw(0x3f);                                     // single precision, all exceptions masked
+} while (g_act_mission->game->running);
 ```
 
 ### 3a. Engine vtable calls (on `g_engine`)
 
-| offset | called when | role |
-|---|---|---|
-| `+0xec` | once before the loop | pre-loop engine init |
-| `+0x2c` | every frame | begin frame: poll input, advance the timer, set `delta_ms` |
-| `+0xcc` | every frame | world update: mission script, AI, player movement |
-| `+0x94` | every frame | physics and collision |
-| `+0x98` | twice per frame | mission state (0 running, 1 ended normally, `0x39` / `0x1c` other terminal states) |
-| `+0xf0` | every frame | prepare render, arguments `0x10` and `0x53` |
-| `+0xb8` | when `state_recheck` ≠ 0 | a flags word; its low nibble is passed to `+0xbc` |
-| `+0xbc` | when `state_recheck` ≠ 0 | the typed character, passed to `game_cheat_check` |
-| `+0x30` | inside `engine_new_mission` | engine pre-reload step |
-| `+0x3c` | end of frame | end frame; skipped while `g_act_mission+0x78` > 0 |
+| Offset | Slot | Called when | Role |
+|---|---|---|---|
+| `+0xec` | `null_timer` | once before the loop | restarts the clock that `get_timer` measures from |
+| `+0x2c` | `process_win_messages` | every frame | handles the waiting window messages |
+| `+0xcc` | `update_mouse_data` | every frame | reads the mouse |
+| `+0x94` | `update_keyboard_data` | every frame | reads the keyboard |
+| `+0x98` | `read_key` | twice per frame | the scancode (`E_dik_code`) of a key pressed in this frame, or 0 |
+| `+0xf0` | `get_timer` | every frame | the ms since the last call; the arguments `0x10` and `0x53` are the lower and the upper limit |
+| `+0xb8` | `get_shift_keys` | when the second `read_key` is not 0 | the state of the shift keys; its low nibble is passed to `+0xbc` |
+| `+0xbc` | `translate_key` | when the second `read_key` is not 0 | turns scancode and shift state into the typed character for `game_cheat_check` |
+| `+0x30` | `clear` | inside `engine_new_mission` | clears the screen before the change |
+| `+0x3c` | `present` | end of frame; once in `engine_new_mission` | shows the frame; left out while `frame_skip_count` is above 0 |
 
 ### 3b. The cheat check
 
-When `state_recheck` is non-zero the loop reads a flags word (`+0xb8`) and, with its low nibble,
-the typed character (`+0xbc`), and passes the character to `game_cheat_check` on the `C_game`
-singleton (`*(g_act_mission + 0x24)` in ECX), which accumulates keypresses and fires the dev
-hotkeys. On a match it forces `mission_state = 0` — the
-mission keeps running — then takes both per-action value tables with
-`input_get_action_values(&t, 0)` and `input_get_action_values(&t, 1)` and zeroes
-`(g_input_bindings_end − g_input_bindings_begin) / 0xc` entries in each, so a cheat's keystrokes
-cannot leave an action stuck on. Cheat vocabulary: `basic/artifacts/cheats.md`.
+When the second `read_key` returns a key, the loop turns it into a character and passes that to
+`game_cheat_check` (C_game). The function returns true as soon as two or more typed characters fit a cheat
+code, not only when a cheat runs. The loop then sets `pressed_key` to 0, so the key opens no menu, takes
+both per-action value tables with `input_get_action_values` (0 = the sampled one, 1 = the one-shot one)
+and clears one entry per binding in each, so that typing a code cannot leave an action stuck on. Cheat
+vocabulary: `basic/artifacts/cheats.md`.
 
 ### 3c. Loop locals
 
-| name | type | meaning |
+| Name | Type | Meaning |
 |---|---|---|
-| `delta_ms` | `undefined4` | elapsed milliseconds for this frame, preserved in EBX from the `+0x2c` begin-frame call |
-| `mission_state` | `char` | the first `g_engine+0x98` result — the mission running/ended state |
-| `state_recheck` | `char` | the second `g_engine+0x98` result, after the device pump and `input_update`; it gates the cheat check |
-| `key_flags` | `uint` | flags word from `g_engine+0xb8`; its low nibble is passed to `+0xbc` |
-| `typed_char` | `undefined4` | the typed character from `g_engine+0xbc`, passed to `game_cheat_check` |
-| `tmp` | `int` | scratch — device count, vtable base, menu result, display state |
-| `layer0_ptr` / `layer1_ptr` | `int` | the input manager's two per-action value tables, the sampled one and the one-shot one, from `input_get_action_values`; `structs/input.md` |
-| `esc_menu_obj` | `void *` | the `0x48`-byte ESC/pause menu allocation; the compiler reuses the slot as an SEH scope marker (value `0x3f`) |
-| `display_ptr` | `undefined *` | local copy of `g_act_mission` for the paired `+0x70` / `+0x74` write |
+| `frame_delta_ms` | `int` | the frame time in ms from `get_timer`; `recorder_advance_clock` may change it through its address; the argument of every tick |
+| `pressed_key` | `char` | the first `read_key` result; 1 is Escape, `0x39` Space, `0x1c` Enter |
+| `key_code` | `uint` | the second `read_key` result, after the device poll and `input_update`; it gates the cheat check |
+| `shift_state` | `uint` | the result of `get_shift_keys` |
+| `typed_char` | `int` | the result of `translate_key` |
+| `sampled_table` / `oneshot_table` | `float *` | the two per-action value tables of `g_input`; `structs/input.md` |
+| `menu_block` | `GM_Menu *` | the raw `0x48` bytes of the ESC menu; its stack slot holds the FPU control word `0x3f` at the end of the frame |
+| `menu_result` | `E_menu_result` | what the ESC menu returned |
+| `end_action` | `E_mission_end_action` | the mission end action of the game (§5) |
 
-## 4. Mission end and the ESC menu
+## 4. The ESC menu and the end of a sequence
 
-Three `mission_state` values leave the running case: `0x01` (ended normally), `0x39` (`'9'`) and
-`0x1c`.
+Three values of `pressed_key` have an effect here: Escape (1), Space (`0x39`) and Enter (`0x1c`).
 
-`recorder_is_sequence_running()` gates all three. It is true while `C_recorder+0xe4` is a mode other
+`recorder_is_sequence_running()` is asked for all three. It is true while `C_recorder+0xe4` is a mode other
 than 0 or 4, and during the five-frame startup hold after a `.rep` is loaded — i.e. while a recorded
 sequence is playing or recording. Every one of its consumers refuses an action while it is true.
 
-**`mission_state == 0x01`.** With no sequence running, **or** with `g_in_cutscene == 0`, the ESC
-menu opens: `game_pause_all_sounds()` → `operator_new(0x48)` + `gui_game_menu_ctor(0, 0)` →
-`gui_menu_execute_modal(1)` → `game_play_all_sounds(choice != 0x21)`.
+**Escape.** With no sequence running, **or** with `g_in_cutscene == 0`, the ESC menu opens:
+`game_pause_all_sounds()` → `operator_new(0x48)` + `gui_game_menu_ctor(0, 0)` →
+`gui_menu_execute_modal` → `game_play_all_sounds(menu_result != MENU_RESULT_EXIT_GAME)`.
 
-| menu choice | action |
+| Menu result | Action |
 |---|---|
-| `0x22` | the Controls screen's close code (`gui_options_controls_close` returns `0x22` when the screen has no parent at `+0x44`): `game_update_controls()`, which, while `C_game+0x40` is set, calls `player_update_controls` for every kind-2 actor of the mission; that re-applies `g_steering_linearity` to the car the player drives from seat 0 |
-| `0x21` | quit: with no sequence running, return from `engine_game_loop`; with one running, `recorder_stop()` + `recorder_end_sequence_and_restore_scene()`, then return |
-| `0x13` | `loadsave_savegame_load()` |
+| `MENU_RESULT_CONTROLS_CHANGED` | the Controls screen's close code (`gui_options_controls_close` returns `0x22` when the screen has no parent at `+0x44`): `game_update_controls()`, which, while `C_game+0x40` is set, calls `player_update_controls` for every kind-2 actor of the mission; that re-applies `g_steering_linearity` to the car the player drives from seat 0 |
+| `MENU_RESULT_EXIT_GAME` | quit: with no sequence running, return from `engine_game_loop`; with one running, `recorder_stop()` + `recorder_end_sequence_and_restore_scene()`, then return |
+| `MENU_RESULT_LOAD_SAVEGAME` | `loadsave_savegame_load()` |
 | anything else | fall through into the rest of the frame |
 
 With a sequence running **and** `g_in_cutscene != 0` the menu is suppressed and only
 `recorder_stop()` runs, so the cutscene finishes.
 
-**`mission_state == 0x39` or `0x1c`** take that same `recorder_stop()` shortcut, and only when a
-sequence is running.
+**Space and Enter** take that same `recorder_stop()` shortcut, and only when a sequence is running.
 
-## 5. Display state and the frame-skip counter
+## 5. The mission end action and the frame-skip counter
 
-`*(*(g_act_mission + 0x24) + 0x48)` is read once per frame, right after the ESC-menu block:
+`mission_end_action` of `C_game` (an `E_mission_end_action`, `structs/game.md` §4n) is read once per frame, right
+after the ESC-menu block:
 
-| value | effect |
+| Value | Effect |
 |---|---|
 | `0` | continue normally |
 | `1` | return from `engine_game_loop` immediately |
-| `3` | zero `g_act_mission+0x70` and `+0x74`, call `loadsave_savegame_load()`, continue |
+| `2` | none: it is not tested here |
+| `3` | zero `next_mission_number` and `mission_number`, call `loadsave_savegame_load()`, continue |
 
-`g_act_mission+0x78` is the frame-skip counter. While it is above 0 the `g_engine+0x3c`
-end-frame call is skipped and the counter is decremented instead, which gives rendering a few
+`g_act_mission+0x78` is the frame-skip counter. While it is above 0 the `present`
+call is skipped and the counter is decremented instead, which gives rendering a few
 frames to settle after a state change. Its complete writer set: `mission_open` stores 0,
 `game_init` stores 10 through `mission_set_frame_skip_count`, and four writers raise it only when
 it is lower — `recorder_stop` to 4, `recorder_end_sequence_and_restore_scene` to 2, and the script
@@ -210,19 +225,19 @@ volume on the first frame the counter is below 1 (`structs/mission.md` §5d).
 |---|---|---|---|
 | `g_in_cutscene` | `engine_main`, around a cutscene `engine_game_loop` | `engine_main`, right after it | suppresses the ESC menu while a sequence runs |
 | `g_cache_base_block_loaded` | the `cache.bin` loader | - | gates `cache_base_block_tick` |
-| `g_fade_active` | fade start | `screen_fade_tick`, at either end of the lerp | gates `screen_fade_tick` |
+| `g_fade_active.active` | - (`structs/screen_fade.md` §4) | `screen_fade_static_ctor`, `screen_fade_tick` below 0 | gates `screen_fade_tick` |
 | `g_reload_pending` | a queued mission change | `engine_game_loop`, before `engine_new_mission` | one-shot mission reload |
 | `g_recorder_startup_hold_frames` | a `.rep` load | after five frames | keeps `recorder_is_sequence_running` true |
 
-`cache_base_block_tick` retires one streaming instance per frame through a round-robin cursor and,
-every 100 ms or whenever the reference frame has moved more than 100 units, re-evaluates every
-block against the mission scene's `+0x17c` reference frame. `structs/cache_base_block.md`.
+`cache_base_block_tick` releases at most one unused streaming model per frame through a round-robin cursor and,
+every 100 ms or whenever the active camera of the mission's scene (`+0x17c`) has moved more than 100 units,
+re-evaluates every block against that camera. `structs/cache_base_block.md`.
 
 ## 7. When the player gains control
 
 **Engine code does not grant player control.** The loop runs identically every frame whether or not
-Tommy is controllable: `+0x2c` reads input every frame and `input_update` resolves the bindings
-regardless. Whether the result reaches Tommy is decided by one byte, the control lock
+Tommy is controllable: mouse, keyboard and joysticks are read every frame and `input_update` resolves the
+bindings regardless. Whether the result reaches Tommy is decided by one byte, the control lock
 `C_player+0xada`, which `player_ai` (four reads), `player_collision` and `player_hit` test.
 `player_lock_controls` writes it, and locking also aborts the action in progress.
 
@@ -237,7 +252,7 @@ The other callers of `player_lock_controls` are `entity_action_tick` (three site
 `pumper_choose_next_action`, `pumper_start_refuel`, `pumper_save_game_load` and
 `racing_end_race`; `player_save_game_load` restores the byte. A mission that opens with a
 scripted sequence locks and releases the player itself: mission `MISE01` does both in its
-`autosave` script, which runs inside the `+0xcc` world update. The script's command set and its dispatcher are documented in
+`autosave` script, which runs inside `mission_tick`. The script's command set and its dispatcher are documented in
 `basic/artifacts/script-opcode-dispatch.md` and `script-mapping/artifacts/opcode-table.md`.
 
 ## 8. Per-frame actor update and player interaction
@@ -372,8 +387,7 @@ slot-for-slot aligned with no shift**, and exactly **8** slots differ: 14, 16, 1
 ### 11a. The per-frame virtual cluster (primary vtable `0x0063bc08`)
 
 There is no single "Update": the vehicle is ticked through a cluster of virtuals dispatched
-polymorphically from the per-frame world update (`g_engine+0xcc`, and the `mission_tick` →
-`game_tick` subsystem passes). None of them has a static caller — they are reached only by vtable
+polymorphically from the per-frame world update (the `mission_tick` → `game_tick` subsystem passes). None of them has a static caller — they are reached only by vtable
 dispatch, which is why a text search of the decomp for a caller dead-ends. The cluster is the
 vtable order read out of `.rdata`.
 
@@ -404,7 +418,7 @@ turns into police offences.
 
 ## 12. Related
 
-`structs/game.md` (`C_game`, the running flag and the display word) · `structs/mission.md`
+`structs/game.md` (`C_game`, the running flag and the mission end action) · `structs/mission.md`
 (`C_mission`, `g_act_mission`) · `structs/recorder.md` (the `.rep` sequence machinery) ·
 `structs/input.md` (the two action-value tables) · `structs/cache_base_block.md` ·
 `structs/pedestrian.md` · `structs/car.md` · `structs/car_extended.md` · `structs/app_bootstrap.md`

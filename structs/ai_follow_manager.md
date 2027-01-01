@@ -1,6 +1,6 @@
 # `ai_follow_manager` / `ai_follow_group` — escort and follower behaviour
 
-**Created** 2026-08-01 20:14 +0200 · **Modified** 2026-12-24 11:58 +0100
+**Created** 2026-08-01 20:14 +0200 · **Modified** 2026-12-27 11:01 +0100
 
 How an NPC follows, escorts or is escorted by another actor, and how a group of followers gets into their leader's car.
 **`ai_follow_manager`** is a singleton holding the vector of follow groups: it enrols and removes followers, runs the per-frame state
@@ -112,7 +112,7 @@ typedef struct ai_follow_manager {
 
 ## 3. Method family
 
-16 of 18 PS2 methods have a PC function or a folded slot; the other two are the factoring of §5b.
+16 of 18 PS2 methods have a PC function; the other two are the factoring of §5b.
 
 ### 3a. Construction & destruction
 
@@ -155,7 +155,7 @@ No row.
 | 0x0043dcd0 | `ai_follow_manager_get_car_seat_for_follower` | `GetCarSeat__17ai_follow_managerFP7C_actorP7C_actor` | 0x00350470 | CONFIRMED | Counts the not-yet-aboard predecessors of a follower, then returns the Nth free seat |
 | 0x0043de20 | `ai_follow_manager_invalidate_actor` | `Invalidate__17ai_follow_managerFP7C_actor` | 0x003506b0 | CONFIRMED | Three-way scrub on `leader`, `linked_car` and the followers, zeroes the heartbeat, tail-calls the update |
 | 0x0043df40 | `ai_follow_manager_event` | `Event__17ai_follow_managerFUiP7C_actor` | 0x00350870 | CONFIRMED | The group-event dispatcher, events 2, 3, 4 (§4b) |
-| 0x0043e0a0 | `stub_retfalse_args4_0043e0a0` | `mustEnter__17ai_follow_managerFP7C_actor` | 0x00350a60 | STRUCTURAL | A COMDAT-shared `return 0` that serves as the method at its one callsite in `entity_action_tick` (§5c) |
+| 0x0043e0a0 | `ai_follow_manager_must_enter` | `mustEnter__17ai_follow_managerFP7C_actor` | 0x00350a60 | CONFIRMED | Asks whether an actor must enter; always false. Its one callsite is in `entity_action_tick`, with the manager in ECX (§5c) |
 | 0x0043e0b0 | `ai_follow_manager_must_follower_leave_vehicle` | `mustLeave__17ai_follow_managerFP7C_actor` | 0x00350a70 | CONFIRMED | State 1 answers yes; states 0, 2, 3, 4, 5 answer the `flags & 0x20` test |
 | 0x0043e150 | `ai_follow_manager_get_save_size` | `GetSize__17ai_follow_managerFv` | 0x00350c60 | CONFIRMED | `8 + sum(4 + (followers + 3) * 0x20)`: the name slots of `+3` hold the leader and the linked car, and the third pays for the destination and the five dwords |
 | 0x0043e1c0 | `ai_follow_manager_save` | `Save__17ai_follow_managerFPPv` | 0x00350ce0 | CONFIRMED | Heartbeat, group count, then per group the follower names, destination, `+0x1c`, `+0x20`, `+0x24`, `+0x28`, `+0x2c`, leader name, car name or `none` |
@@ -254,7 +254,7 @@ destination (§4).
   `pursuit_event_record_get_action_status_by_vehicle` to `ActionStatus`, `pursuit_event_remove_vehicle` to `RemoveCar`, all `__12C_sledovacka`.
 - **The mission clock:** PC `*(g_act_mission+0x24)+0x2b0c`, PS2 `*(act_mission+0x20)+0xe54`.
 - **The 2000 ms heartbeat and the 6000 ms task deadline are identical**, as are the state codes, the flag bits and the `mustLeave` truth table.
-- **`ai_follow_manager` is a singleton on the PS2 at `0x50917c`**, a sub-object of the AI root (`structs/ai_fight_manager.md` §7). The census of §1c corroborates the folded `mustEnter` stub (`0x0043e0a0` is in it) and makes §5b a
+- **`ai_follow_manager` is a singleton on the PS2 at `0x50917c`**, a sub-object of the AI root (`structs/ai_fight_manager.md` §7). The census of §1c corroborates `ai_follow_manager_must_enter` (`0x0043e0a0` is in it) and makes §5b a
   measurement: there is no further PC method to find. `0x0043e610` and `0x0043e870` are absent from it: they are `ai_fight_manager`'s `JoinParty` and `LeaveParty`.
 - **`ai_follow_group::__ct__` is out of line on the PC**, in the container-helper cluster at `0x0044xxxx`; `ai_follow_group_copy_assign` is inlined by GCC on the PS2.
 - **The twin evidence, per method:** `AddFollower`: `operator_new(0x38)` against `__nw__(0x40)`, five identical field writes in identical order with the shared 5 into `+0x24`. `AddFollower` with vector: the same state selector, `leader+0x98` against `follower+0x98` (PS2 `+0x224`).
@@ -294,14 +294,14 @@ in the same order:
 |---|---|
 | `mustLeave == 0 && CanFolloshipFollow != 0` → `NewFollowLink` | the arm above |
 | `vehicle != 0 && mustLeave != 0` → clear bit 0, unlink | `actor_get_vehicle() != 0 && ai_follow_manager_must_follower_leave_vehicle() != 0` → same |
-| `vehicle != 0 && other != vehicle && **mustEnter == 0**` → same | `actor_get_vehicle() != 0 && iVar18 != iVar20 && **stub_retfalse_args4_0043e0a0() == 0**` → same |
+| `vehicle != 0 && other != vehicle && **mustEnter == 0**` → same | `actor_get_vehicle() != 0 && iVar18 != iVar20 && **ai_follow_manager_must_enter() == 0**` → same |
 | `vehicle != 0 && other == vehicle` → clear bit 0 | the same-vehicle arm below |
 
 PS2's `param_1[0x89]` is offset `0x224` — the current-vehicle field whose PC twin `+0x98` is
 proven by `ai_follow_manager_add_follower_with_destination` — so PS2's `fVar28 != param_1[0x89]` **is** the PC `iVar18 != iVar20` test.
 
-Both `mustEnter` bodies are `return 0`, so nothing separates the symbols, and MSVC folded the PC one onto `stub_retfalse_args4_0043e0a0` with every identical `return 0`. The mapping is true at this callsite and false for the symbol, so it is recorded as an inline comment at the callsite and a note
-on the stub's docblock, and the symbol keeps its stub name.
+Both `mustEnter` bodies are `return 0`, so the body alone does not separate the symbols; the receiver and the place of the call confirm the twin. The PC function has one call, at
+`0x00414cd1` with `ecx` = `0x00655304` (this manager), no jump to it, no table entry, and no second function with its bytes.
 
 ## 6. Related
 
@@ -309,7 +309,7 @@ on the stub's docblock, and the symbol keeps its stub name.
 - `structs/ai_group.md` — `ai_group` / `ai_groups`, the neighbours in this unit; §6 hosts it.
 - `structs/ai_fight_manager.md` — the third subsystem in the unit.
 - `structs/pursuit_event.md` — `pursuit_event`, the generic vehicle-task dispatcher the update drives.
-- `structs/entity.md` §7 — `entity_action_tick`, which calls `ai_follow_manager_must_follower_leave_vehicle` and the folded `mustEnter` stub.
+- `structs/entity.md` §7 — `entity_action_tick`, which calls `ai_follow_manager_must_follower_leave_vehicle` and `ai_follow_manager_must_enter`.
 
 ## 7. Open items
 

@@ -1,6 +1,6 @@
 # How a script command becomes a `program_process_command` case
 
-**Created** 2026-09-07 22:05 +0200 Â· **Modified** 2026-12-25 17:48 +0100
+**Created** 2026-09-07 22:05 +0200 Â· **Modified** 2026-12-27 11:01 +0100
 
 This file answers the question *given a script command name, which `case 0xNN:` in
 `program_process_command` implements it?* The answer is byte-exact for all 391 commands and
@@ -252,7 +252,7 @@ The names are the validation: every row lands on the command its name predicts â
 | `0x005c8580` | 7 | `i3d_frame_get_tag_ptr` | 3 (+3 outside) | `0x1e` SETLMLEVEL, `0xb5` STREAM_CONNECT, `0x152` FRM_SETALPHA |
 | `0x005c8590` | 7 | `i3d_frame_get_mesh_object_ptr` | 1 (+1 outside) | `0xb5` STREAM_CONNECT |
 | `0x005c85a0` | 7 | `i3d_camera_get_fov_ptr` | 1 | `0x161` CAMERA_GETFOV |
-| `0x005c85b0` | 25 | `i3d_frame_get_lmap_entry_ptr` | 1 | `0x1e` SETLMLEVEL |
+| `0x005c85b0` | 25 | `i3d_lit_object_get_level_ptr` | 1 | `0x1e` SETLMLEVEL |
 | `0x005c85d0` | 16 | `i3d_frame_get_model_name` | 1 | `0xda` ACTOR_DUPLICATE |
 | `0x005c85e0` | 7 | `i3d_scene_get_active_camera_ptr` | 6 | `0x24` ENDOFMISSION, `0xd9` CAMERA_SETRANGE, `0x13e` GETACTIVECAMERA, `0x160` CAMERA_SETFOV, `0x161` CAMERA_GETFOV |
 | `0x005c85f0` | 7 | `i3d_scene_get_primary_sector_ptr` | 3 | `0x10` FRM_LINKTO, `0x56` HUMAN_UNLINKFROMHAND, `0x57` CREATEWEAPONFROMFRAME |
@@ -354,7 +354,7 @@ The names are the validation: every row lands on the command its name predicts â
 | `0x005c86b0` | `CREATEWEAPONFROMFRAME` | the `operator_new(0x38)` constructor's owner class: `using_object_record_ctor` |
 | `0x005c9060` | `SETLMLEVEL` | the `'LMAP'` frame-tree walk: `program_switch_light_map` |
 | `0x005c8fe0` | `HUMAN_RETURNFROMPANIC` | the consumer of `entity_set_ai_state_resettable` |
-| `0x005c85b0` | `SETLMLEVEL` | the consumer of `i3d_frame_get_lmap_entry_ptr` |
+| `0x005c85b0` | `SETLMLEVEL` | the consumer of `i3d_lit_object_get_level_ptr` |
 | `0x005c8740` / `0x005c8a90` | `DAN_INTERNAL_1` | `actor_set_save_excluded` and `car_set_remove_at_game_done`: the spawned Thunderbird is a temporary car, skipped by the savegame and removed by `game_done` |
 | `0x005c92d0` / `_9480` / `_90d0` / `_9290` | `GOSUB` / `RETURN` / `CALL` | the script call-stack machinery |
 | `0x005c8880`..`0x005c89e0` (7 fns) | `CARLIGHT_*` | a complete, coherent car-lighting family |

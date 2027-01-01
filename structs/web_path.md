@@ -1,6 +1,6 @@
 # `C_web_path` — the navigation web (the game's road and path graph)
 
-**Created** 2026-07-27 13:56 +0200 · **Modified** 2026-12-25 19:27 +0100
+**Created** 2026-07-27 13:56 +0200 · **Modified** 2027-01-01 00:04 +0100
 
 `C_web_path` is the **bottom layer** of the navigation stack: a flat graph of `C_web_node` positions joined by `C_web_connection`
 edges, loaded from `check.bin`, plus the route searches over it. `ai_wayfind` and `ai_path` consume it (`structs/ai_wayfind.md`,
@@ -49,7 +49,7 @@ The constructor is inlined into `mission_init` (`operator_new(0x1d)`, the vtable
 ```c
 typedef struct C_web_connection {     // 8 bytes, stored per node (structs/web_node.md +0x18, count +0x1d)
     /* +0x00 */ uint16_t neighbour_index; // [H] the neighbour's position in the node array (§2)
-    /* +0x02 */ uint16_t flags;           // [H] the bit map of §2d
+    /* +0x02 */ E_web_connection_flags flags; // [H] the kind and the marks of the connection (§2d)
     /* +0x04 */ float    cost;            // [H] the euclidean distance between the two node positions
 } C_web_connection;
 ```
@@ -107,21 +107,21 @@ Both are `__fastcall`.
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x0 | vtable | H | `mission_init`, `web_path_dtor` | `web_path_insert_node_in_connection` | its call through slot 0 adds the midpoint node (§5) |
-| +0x4 | nodes | H | `web_path_load_nodes`, `web_path_resize_node_array` | `web_path_add_node`, `web_path_clear_all_selections`, `web_path_clear_marker_bits`, `web_path_delete_node`, `web_path_dtor`, `web_path_find_nearest_node`, `web_path_find_node_id`, `web_path_find_path`, `web_path_find_path_by_roads`, `web_path_find_path_to_goal_fn`, `web_path_find_path_with_cost_fn`, `web_path_find_selected_connection`, `web_path_insert_node_in_connection`, `web_path_is_connection_legal`, `web_path_is_sorted_by_x`, `web_path_load_nodes`, `web_path_merge_nodes`, `web_path_recompute_connection_costs`, `web_path_resize_node_array`, `web_path_set_connection_one_way`, `web_path_sort_nodes_by_x`, `web_path_toggle_connection`, `web_path_validate_node_connections` | Many outside readers through `g_act_mission+0x2c` |
-| +0x8 | node_capacity | H | `web_path_load_nodes`, `web_path_resize_node_array` | `web_path_resize_node_array` | - |
-| +0xc | node_count | H | `mission_close`, `web_path_add_node`, `web_path_delete_node`, `web_path_load_nodes`, `web_path_merge_nodes` | `web_path_add_node`, `web_path_clear_all_selections`, `web_path_clear_marker_bits`, `web_path_delete_node`, `web_path_find_nearest_node`, `web_path_find_node_id`, `web_path_find_path`, `web_path_find_path_to_goal_fn`, `web_path_find_path_with_cost_fn`, `web_path_find_selected_connection`, `web_path_insert_node_in_connection`, `web_path_is_sorted_by_x`, `web_path_load_nodes`, `web_path_merge_nodes`, `web_path_resize_node_array`, `web_path_sort_nodes_by_x` | Many outside readers through `g_act_mission+0x2c` |
+| +0x0 | vtable | H | `mission_init`, `web_path_dtor` | `web_path_insert_node_in_connection`, `railway_switch_game_init`, `railway_switch_game_done`, `railway_switch_ai`, `railway_switch_save_game_load` | its call through slot 0 adds the midpoint node (§5) |
+| +0x4 | nodes | H | `web_path_load_nodes`, `web_path_resize_node_array`, `mission_init` | `web_path_add_node`, `web_path_clear_all_selections`, `web_path_clear_marker_bits`, `web_path_delete_node`, `web_path_dtor`, `web_path_find_nearest_node`, `web_path_find_node_id`, `web_path_find_path`, `web_path_find_path_by_roads`, `web_path_find_path_to_goal_fn`, `web_path_find_path_with_cost_fn`, `web_path_find_selected_connection`, `web_path_insert_node_in_connection`, `web_path_is_connection_legal`, `web_path_is_sorted_by_x`, `web_path_load_nodes`, `web_path_merge_nodes`, `web_path_recompute_connection_costs`, `web_path_resize_node_array`, `web_path_set_connection_one_way`, `web_path_sort_nodes_by_x`, `web_path_toggle_connection`, `web_path_validate_node_connections`, `circuit_load_gates_from_scene`, `circuit_load_path`, `circuit_determine_race_cams`, `airplane_pick_next_web_node`, `airplane_fly_along_route`, `airplane_start_ground_run`, `airplane_save_game_save`, `airplane_save_game_load`, `dog_game_init`, `dog_follow_path`, `dog_enter_state`, `dog_choose_next_web_node`, `dog_is_segment_blocked`, `dog_return_to_patrol`, `dog_replan_path`, `dog_save_game_save`, `dog_save_game_load`, `pumper_game_init`, `pumper_ai`, `pumper_advance_to_next_node`, `pumper_save_game_save`, `pumper_save_game_load`, `seagull_flock_game_init`, `wagon_extend_back_node_path`, `wagon_build_forward_node_path`, `wagon_node_is_stop_point`, `wagon_distance_to_next_stop`, `wagon_find_point_on_back_path`, `wagon_ai`, `wagon_get_target_node_id` | Many outside readers through `g_act_mission+0x2c` |
+| +0x8 | node_capacity | H | `web_path_load_nodes`, `web_path_resize_node_array`, `mission_init` | `web_path_resize_node_array` | - |
+| +0xc | node_count | H | `mission_close`, `web_path_add_node`, `web_path_delete_node`, `web_path_load_nodes`, `web_path_merge_nodes`, `mission_init` | `web_path_add_node`, `web_path_clear_all_selections`, `web_path_clear_marker_bits`, `web_path_delete_node`, `web_path_find_nearest_node`, `web_path_find_node_id`, `web_path_find_path`, `web_path_find_path_to_goal_fn`, `web_path_find_path_with_cost_fn`, `web_path_find_selected_connection`, `web_path_insert_node_in_connection`, `web_path_is_sorted_by_x`, `web_path_load_nodes`, `web_path_merge_nodes`, `web_path_resize_node_array`, `web_path_sort_nodes_by_x`, `airplane_save_game_load`, `dog_save_game_load`, `pumper_save_game_load` | Many outside readers through `g_act_mission+0x2c` |
 | +0x10 | grow_step | H | `mission_init` | `web_path_resize_node_array` | - |
-| +0x14 | search_scratch | H | `mission_close`, `web_path_find_path`, `web_path_find_path_to_goal_fn`, `web_path_find_path_with_cost_fn` | `mission_close`, `web_path_dtor`, `web_path_find_path`, `web_path_find_path_to_goal_fn`, `web_path_find_path_with_cost_fn` | - |
-| +0x18 | scratch_capacity | H | `mission_close`, `web_path_find_path`, `web_path_find_path_to_goal_fn`, `web_path_find_path_with_cost_fn` | `web_path_find_path`, `web_path_find_path_to_goal_fn`, `web_path_find_path_with_cost_fn` | - |
-| +0x1c | search_in_progress | H | `mission_close`, `web_path_find_path` | `web_path_find_path` | - |
+| +0x14 | search_scratch | H | `mission_close`, `web_path_find_path`, `web_path_find_path_to_goal_fn`, `web_path_find_path_with_cost_fn`, `mission_init` | `mission_close`, `web_path_dtor`, `web_path_find_path`, `web_path_find_path_to_goal_fn`, `web_path_find_path_with_cost_fn` | - |
+| +0x18 | scratch_capacity | H | `mission_close`, `web_path_find_path`, `web_path_find_path_to_goal_fn`, `web_path_find_path_with_cost_fn`, `mission_init` | `web_path_find_path`, `web_path_find_path_to_goal_fn`, `web_path_find_path_with_cost_fn` | - |
+| +0x1c | search_in_progress | H | `mission_close`, `web_path_find_path`, `mission_init` | `web_path_find_path` | - |
 
 ### 2b. `C_web_connection`
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x0 | neighbour_index | H | `web_node_add_connection`, `web_path_load_nodes`, `web_path_merge_nodes`, `web_path_sort_nodes_by_x` | `web_node_find_connection_index`, `web_path_find_path`, `airplane_fly_along_route`, `airplane_start_ground_run`, `circuit_determine_race_cams`, `dog_choose_next_web_node`, `pumper_advance_to_next_node`, `web_path_sort_nodes_by_x`, `web_path_find_path_to_goal_fn`, `entity_process_command` | the neighbour's position in the node array: every walker addresses `node_array + value * 0x1e` with no id lookup; `web_path_merge_nodes` adds the old node count to every appended connection, and `web_path_delete_node` re-points the connections to the last node at the slot it moves that node into |
-| +0x2 | flags | H | `web_path_validate_node_connections`, `web_path_set_connection_one_way`, `web_path_clear_all_selections`, `web_path_clear_marker_bits` | `web_path_find_selected_connection`, `web_path_find_path`, `airplane_fly_along_route`, `airplane_start_ground_run`, `dog_choose_next_web_node`, `entity_process_command` | §2d |
+| +0x0 | neighbour_index | H | `web_node_add_connection`, `web_path_load_nodes`, `web_path_merge_nodes`, `web_path_sort_nodes_by_x` | `web_node_find_connection_index`, `web_path_find_path`, `airplane_fly_along_route`, `airplane_start_ground_run`, `circuit_determine_race_cams`, `dog_choose_next_web_node`, `pumper_advance_to_next_node`, `web_path_sort_nodes_by_x`, `web_path_find_path_to_goal_fn`, `entity_process_command`, `circuit_load_gates_from_scene`, `circuit_load_path`, `airplane_pick_next_web_node`, `dog_follow_path`, `pumper_game_init`, `pumper_ai`, `seagull_flock_game_init`, `wagon_extend_back_node_path`, `wagon_build_forward_node_path`, `wagon_ai` | the neighbour's position in the node array: every walker addresses `node_array + value * 0x1e` with no id lookup; `web_path_merge_nodes` adds the old node count to every appended connection, and `web_path_delete_node` re-points the connections to the last node at the slot it moves that node into |
+| +0x2 | flags | H | `web_path_validate_node_connections`, `web_path_set_connection_one_way`, `web_path_clear_all_selections`, `web_path_clear_marker_bits` | `web_path_find_selected_connection`, `web_path_find_path`, `airplane_fly_along_route`, `airplane_start_ground_run`, `dog_choose_next_web_node`, `entity_process_command`, `circuit_load_gates_from_scene`, `airplane_pick_next_web_node`, `wagon_extend_back_node_path`, `wagon_build_forward_node_path`, `wagon_ai` | §2d |
 | +0x4 | cost | H | `web_path_recompute_connection_costs`, `web_path_load_nodes` | `web_path_find_path` | - |
 
 ### 2c. `S_pathfind`
@@ -131,18 +131,20 @@ Both are `__fastcall`.
 | +0x0 | predecessor | H | `web_path_find_path`, `web_path_find_path_with_cost_fn`, `web_path_find_path_to_goal_fn` | the same three | - |
 | +0x2 | path_cost | H | `web_path_find_path`, `web_path_find_path_with_cost_fn`, `web_path_find_path_to_goal_fn` | the same three | - |
 
-### 2d. `C_web_connection.flags` — the bit map
+### 2d. `C_web_connection.flags` — the bit map `E_web_connection_flags`
+
+An enum of 2 bytes. The names are this project's.
 
 | Value | Meaning | Evidence |
 |---|---|---|
-| `0x01` / `0x02` / `0x04` / `0x10` | the connection **kind**, exactly one per connection | the value `web_path_is_connection_legal` reports and `web_path_validate_node_connections` rewrites |
-| `0x40` | **selected**: the map editor's current selection | `web_path_find_selected_connection` scans for exactly this bit and returns the owning node and neighbour |
-| `0x80` | **one-way**: this direction is not traversable | `web_path_set_connection_one_way` is the only writer: it clears `0x80` on both directions, or flips which direction carries it |
+| `0x01` / `0x02` / `0x04` / `0x10` | `WEB_CONN_WALKWAY` (pedestrians, `structs/web_node.md` §2a) / `WEB_CONN_KIND_2` / `WEB_CONN_RAIL` (between railway nodes) / `WEB_CONN_KIND_10`: the connection **kind**, exactly one per connection | the value `web_path_is_connection_legal` reports and `web_path_validate_node_connections` rewrites |
+| `0x40` | `WEB_CONN_SELECTED`, **selected**: the map editor's current selection | `web_path_find_selected_connection` scans for exactly this bit and returns the owning node and neighbour |
+| `0x80` | `WEB_CONN_ONE_WAY`, **one-way**: this direction is not traversable | `web_path_set_connection_one_way` is the only writer: it clears `0x80` on both directions, or flips which direction carries it |
 
 In the 71 shipped `check.bin` files (2 405 202 connections) the word uses only these bits: kind `0x01` 435 394, `0x02` 1 875 268,
 `0x04` 92 174 and `0x10` 2 366; `0x80` on 45 376 connections and `0x40` on 26, editor selections saved with the map. The search
-markers `0x1000` / `0x4000` that `web_path_clear_marker_bits` clears never occur in a shipped file. The entity command `BLOCK_CHECKPOINT`
-sets `0x4000` on every connection that leads to its node. Every `web_path_find_*` route search takes a trailing `ushort` **filter mask**;
+markers `0x1000` (`WEB_CONN_MARKER_1000`) and `0x4000` (`WEB_CONN_BLOCKED`) that `web_path_clear_marker_bits` clears never occur in a shipped file.
+The entity command `BLOCK_CHECKPOINT` sets `0x4000` on every connection that leads to its node; the searches skip such a connection. Every `web_path_find_*` route search takes a trailing `ushort` **filter mask**;
 `web_path_find_path_jipo` takes one too and never reads it.
 
 **Do not confuse this `0x40` with the node-level bit.** There are two, on two records: this one is `C_web_connection+0x02` bit

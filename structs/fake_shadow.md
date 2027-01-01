@@ -1,6 +1,6 @@
 # The fake-shadow subsystem — `C_game`'s blob shadows
 
-**Created** 2026-09-02 16:27 +0200 · **Modified** 2026-12-23 11:55 +0100
+**Created** 2026-09-02 16:27 +0200 · **Modified** 2026-12-28 23:30 +0100
 
 A **feature of `C_game`**, not a class, built from two record types, one LS3D engine class and six PC
 functions. It has its own document because it spans three `C_game` field bands, two shipped data joins and the largest
@@ -63,8 +63,8 @@ typedef struct S_shadow_item {
 ## 2. Field evidence
 
 The records are reached through the vector begins, so these cells come from reading the named bodies, not from a census.
-`game_add_frame_for_shadow` builds the record on its stack and copies it into the vector; the decomp hides those stores, and
-they are read from the disassembly at `0x005e8f83`.
+`game_add_frame_for_shadow` builds the record on its stack (`0x005e8f83` .. `0x005e8fb7`) and copies it into the vector;
+`distance_sq` is not set there, the LOD pass writes it before it sorts.
 
 ### 2a. `S_shadow_temp`
 
@@ -102,10 +102,10 @@ The feature has no accessor.
 
 | PC VA | PC name | PS2 twin | PS2 VA | Status | Role |
 |---|---|---|---|---|---|
-| 0x005e8b70 | `game_add_fake_shadow_buffer` | `Init__6C_gameFbb` | 0x002ea0a0 | CONFIRMED | Creates a type `0xf` shadow, opens the path on it and appends it with its basename to the buffer table |
+| 0x005e8b70 | `game_add_fake_shadow_buffer` | - | - | - | Creates a type `0xf` shadow, opens the path on it and appends it with its basename to the buffer table. The open result is not tested, and a name that stands in the table goes in a second time |
 | 0x005e8da0 | `game_bind_fake_shadow_buffer` | - | - | - | Calls the shadow's `duplicate` slot (`+0x3c`) with the mesh at `buffer_index`, or with the mesh whose basename matches `name` |
 | 0x005e8e30 | `game_add_frame_for_shadow` | `AddFrameForShadow__6C_gameFP9I3D_frame13E_shadow_type13E_shadow_typeP9I3D_framePc` | 0x002f8ca0 | CONFIRMED | Refuses a bad index, a null frame and a duplicate; takes a name buffer, creates the shadow and appends the item |
-| 0x005e91d0 | `game_set_frame_for_shadow` | `SetFrameForShadow__6C_gameFP9I3D_frame13E_shadow_type13E_shadow_type` | 0x002f8ec0 | STRUCTURAL | Stores a new `buffer_index`; a live item is detached, rebound and linked again |
+| 0x005e91d0 | `game_set_frame_for_shadow` | `SetFrameForShadow__6C_gameFP9I3D_frame13E_shadow_type13E_shadow_type` | 0x002f8ec0 | STRUCTURAL | Stores a new `buffer_index`; an active item is unlinked and closed, bound again and linked again. A `name` outranks the index |
 | 0x005e9350 | `game_del_frame_for_shadow` | `DelFrameForShadow__6C_gameFP9I3D_frame13E_shadow_type` | 0x002f8ed0 | STRUCTURAL | Detaches and releases the shadow, recycles the name buffer, moves the last item over this one |
 
 ### 3d. Free helpers
@@ -121,8 +121,8 @@ The typedef and the evidence of these fields are in `structs/game.md`; this tabl
 | Offset | `C_game` field | Role |
 |---|---|---|
 | `+0x280` | `shadow_meshes` | allocator byte; begin `+0x284`, end `+0x288`, cap `+0x28c`, stride 8. Filled 43 times by `game_add_fake_shadow_buffer`, drained by `game_done_intern` |
-| `+0x290` | `shadow_items_a` | allocator byte; begin `+0x294`, stride `0x1c`. Selected when the `E_shadow_type` argument is 0 |
-| `+0x2a0` | `shadow_items_b` | allocator byte; begin `+0x2a4`, stride `0x1c`. Selected for every other value |
+| `+0x290` | `shadow_items_a` | allocator byte; begin `+0x294`, stride `0x1c`. Selected when `list_kind` is 0: people |
+| `+0x2a0` | `shadow_items_b` | allocator byte; begin `+0x2a4`, stride `0x1c`. Selected for every other value; the callers pass 1: cars |
 | `+0x2b0` | `shadow_lod_timer` | the LOD accumulator in ms; `game_tick` adds the frame time |
 | `+0x2b4` | `shadow_lod_period` | compared with the accumulator; 200 from `game_ctor`, 823 from `game_init` |
 | `+0x2b8` | `shadow_lod_toggle` | flipped each pass, so the two item vectors are serviced alternately |
@@ -138,7 +138,7 @@ gated on the heavy-init flag `C_game+0x2f9c`:
 
 * **4 generic** — `models\ShadowManHIGH.i3d`, `models\ShadowGirlHIGH.i3d`,
   `models\ShadowMan.i3d`, `models\ShadowGirl.i3d`
-* **1 default vehicle** — `models\car_shadow.i3d`
+* **1 general vehicle** — `models\car_shadow.i3d`, row 6; no code picks it when a car has no mesh of its own
 * **38 per-car** — `alfaS`, `buick_coupS`, `deliveryS`, `fordAcabS`, `fordAtudS`,
   `fordor_bigS`, `fordorS`, `fordTrunS`, `hudCoupS`, `chryslerS`, `mercedS`, `phantomS`,
   `pickupS`, `pierceS`, `truckAS`, `truckBS`, `bugattiS`, `duesenRacingS`, `milerS`,
@@ -153,7 +153,8 @@ quality variant of the human shadow.
 `game_add_frame_for_shadow(frame, 1, 4, car+0x2118, name)` where `name` comes from
 `car_database_get_shadow_model(car+0x20cc)` — i.e. from the car's `carindex.def` record.
 `game_bind_fake_shadow_buffer` then matches that string case-insensitively against the
-basenames `game_add_fake_shadow_buffer` stored. So the table, the `.def` field and the bind are one chain.
+basenames `game_add_fake_shadow_buffer` stored. So the table, the `.def` field and the bind are one chain. The index 4 only
+counts for a car without a name (not in the car database): row 4 is `alfaS`, so such a car gets the shadow of the Alfa.
 
 ## 6. Lifecycle
 
@@ -168,6 +169,17 @@ game_tick, per LOD -> recompute distance_sq
 <car despawns>     -> game_del_frame_for_shadow               (recycles the name buffer)
 game_done_intern   -> destroy every buffer, operator delete every basename
 ```
+
+| What | Made | Freed |
+|---|---|---|
+| a mesh and its basename | `game_add_fake_shadow_buffer`, 43 per loaded scene | `game_done_intern` |
+| the `I3D_shadow` of an item | `game_add_frame_for_shadow` | `game_del_frame_for_shadow`; `game_done` for the items left |
+| the name of an item | `game_add_frame_for_shadow`, or taken from `name_free_list` | `game_del_frame_for_shadow` puts it into `name_free_list`; `game_done` deletes it |
+| the blocks in `name_free_list` | - | `game_done` |
+| the buffers of the four vectors | at each growth | the old one at the next growth, the last one in `game_dtor` |
+
+The mesh table only grows until `game_done_intern` empties it. When that one is skipped, the next `game_init` appends 43 more
+rows behind the old ones, and the indexes 0 and 4 still mean the old rows.
 
 **The LOD pass.** When the accumulator exceeds the period it subtracts the period, flips the toggle and walks one vector.
 The pass adds the camera frame's forward vector scaled by 3.0 to its reference position and stores each caster's squared

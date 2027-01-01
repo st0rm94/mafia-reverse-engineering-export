@@ -1,6 +1,6 @@
 # The PC multiplayer front end — `gui_mp_*`
 
-**Created** 2026-08-24 11:05 +0200 · **Modified** 2026-12-15 01:05 +0100
+**Created** 2026-08-24 11:05 +0200 · **Modified** 2026-12-26 01:52 +0100
 
 Retail PC Mafia ships a complete DirectPlay front end: a mode menu, a session lobby with chat and an
 eight-slot participant list, a connection-settings screen with TCP/IP and serial support, and a
@@ -253,7 +253,7 @@ No accessor: every field is reached from a constructor, a tick or a child handle
 
 | PC VA | PC name | Status | Role |
 |---|---|---|---|
-| 0x00566200 | `vector_dispose_at_0x04` | - | shared STL helper: frees the vector at `+0x04`, zeroes the three pointers; 531 references, no dataref |
+| 0x00566200 | `vector_dispose_at_0x04` | - | shared STL helper: destroys a `std::vector`, frees its buffer and zeroes the three pointers; 122 calls and 390 jumps from unwind code |
 | 0x00566220 | `copy_range_stride_0x8` | - | shared STL helper: copies a range of 8-byte rows; 21 references |
 
 ## 4. What it is, and how to reach it

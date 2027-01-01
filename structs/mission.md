@@ -1,10 +1,10 @@
 # `C_mission` — the mission singleton
 
-**Created** 2026-09-03 00:36 +0200 · **Modified** 2026-12-25 17:48 +0100
+**Created** 2026-09-03 00:36 +0200 · **Modified** 2027-01-01 00:04 +0100
 
 The object every `g_act_mission` dereference in the decomp lands on: one file-scope object of
 `Main.cpp` at **`0x006f9440`** that owns the open scene, the `C_game`, the scene's actor and script
-lists, the quality settings and the caches that carry actors across a mission change. Its own
+lists, the quality settings and the caches that carry actors over a restart of the game. Its own
 translation unit `Mission.cpp` also hosts the scene-file reader, a stack-local frame-name map and
 several other classes' code (§3d, §6).
 
@@ -43,7 +43,7 @@ typedef struct C_mission {                                // 0xdc bytes @ 0x006f
     /* +0x70 */ int32_t  next_mission_number;             // [H] the pending mission number
     /* +0x74 */ int32_t  mission_number;                  // [H] the current mission number
     /* +0x78 */ int32_t  frame_skip_count;                // [H] frames left without a present
-    /* +0x7c */ uint8_t  restore_sound_volume;            // [H] restore the volume when it runs out
+    /* +0x7c */ uint8_t  restore_sound_volume;            // [H] 1 = set the effects volume again when `frame_skip_count` has run out
     /* +0x80 */ std::vector<S_t_transparent> fade_ins;    // [H] the pending fade-ins (§1c)
     /* +0x90 */ S_mission_settings settings;              // [H] the quality settings (§1a)
     /* +0xac */ std::vector<S_frame_actor_buffer> carried_frames;     // [H] §1d
@@ -74,10 +74,10 @@ typedef struct S_mission_settings {     // at C_mission+0x90
     /* +0x00 */ float details_scale;     // [H] clamped 0.4 .. 2.0
     /* +0x04 */ float draw_distance_scale; // [H] clamped 0.3 .. 1.0
     /* +0x08 */ float view_distance;     // [H] world units, default 250.0
-    /* +0x0c */ int32_t effects_quality; // [H] 0..2, the weather detail level
+    /* +0x0c */ int32_t effects_quality; // [H] 0..2, the level of the optional effects and of the weather
     /* +0x10 */ int32_t sounds_quality;  // [H] 0..2
-    /* +0x14 */ int32_t shadow_quality;  // [H] an index 0..5 into {0, 1, 3, 6, 9, 15}
-    /* +0x18 */ int32_t particles_quality; // [H] 0..2, the hydrant detail level
+    /* +0x14 */ int32_t shadow_quality;  // [H] the table value 0, 1, 3, 6, 9 or 15; the setter takes its index
+    /* +0x18 */ int32_t particles_quality; // [H] 0..2, the level of the particle effects
 } S_mission_settings;
 ```
 
@@ -86,12 +86,17 @@ census of every callsite of the seven accessors finds **38 callsites, 0 unsafe**
 receiver is `C_mission + 0x90` (`mov ecx,[0x65115c]; add ecx,0x90`, or `lea ecx,[reg+0x90]` where
 `reg` holds the mission pointer).
 
-Two of the six quality values were decoded independently of the accessors and agree: `+0x9c` is
-the **weather detail** level (it scales the weather particle count by `/0x14`, `>>3`, or unscaled)
-and `+0xa8` the **hydrant detail** level (broken hydrants spray only at level 2 or above). Both are
+Two of the six quality values were decoded independently of the accessors and agree: `+0x9c`
+(`effects_quality`) scales the weather particle count by `/0x14`, `>>3`, or unscaled, and at `+0xa8`
+(`particles_quality`) broken hydrants spray only at level 2 or above; both have other users (§2a). Both are
 confirmed in game: hydrants spray only at level 2, and at level 0 the weather shows a twentieth of
 its particles. The block is mirrored into `g_ls3d_setup + 0x27 … +0x3b` on the way out to the
 registry and restored from it on the way in (`structs/app_bootstrap.md`).
+
+`shadow_quality` holds the number of the table, not the index: the setter stores `{0, 1, 3, 6, 9,
+15}[index]` (`0x00605191`), and the getter looks the number up again and returns the index, or 2 for a
+number that is not in the table. `game_init` (`0x005dde84`) and `game_tick` (`0x005e1858`) take that
+index as the number of shadows. The mirror in `g_ls3d_setup` holds the index too.
 
 ### 1b. `S_anim_model` — one animatable model, 8 bytes
 
@@ -108,7 +113,7 @@ typedef struct S_anim_model {
 typedef struct S_t_transparent {
     /* +0x00 */ I3D_object *object;      // [H] the object being faded in, referenced
     /* +0x04 */ int16_t      elapsed_ms; // [H] time since the fade started
-    /* +0x06 */ int16_t      duration_ms; // [H] the fade's length, at least 82 ms
+    /* +0x06 */ int16_t      duration_ms; // [H] the length of the fade, at least 83 ms
 } S_t_transparent;
 ```
 
@@ -119,7 +124,7 @@ typedef struct S_frame_actor_buffer {
     /* +0x00 */ C_actor   *actor;        // [H] the parked actor, null for a bare model
     /* +0x04 */ I3D_frame *frame;        // [H] the actor's frame, or the bare model
     /* +0x08 */ char      *name;         // [H] the model file's basename, heap copy
-    /* +0x0c */ uint8_t    owns_frame;   // [H] release the frame with the actor
+    /* +0x0c */ uint8_t    owns_frame;   // [H] the row holds a reference on the frame of its actor
 } S_frame_actor_buffer;
 ```
 
@@ -159,7 +164,9 @@ typedef struct S_frame_map_pair {
 
 ### 1h. `S_frame_map_node` — one tree node, 0x18 bytes
 
-All empty links point at the one shared sentinel node `g_frame_map_nil`.
+All empty links point at the one shared sentinel node `g_frame_map_nil`; `g_frame_map_nil_refcount`
+counts the living maps, and the last one frees the node. `E_map_node_color` is `MAP_NODE_RED` 0 and
+`MAP_NODE_BLACK` 1: a new node is red, the root ends black, the head node is red, the nil node black.
 
 ```c
 typedef struct S_frame_map_node {
@@ -167,7 +174,7 @@ typedef struct S_frame_map_node {
     /* +0x04 */ S_frame_map_node *parent;    // [H] parent; the head node holds the root here
     /* +0x08 */ S_frame_map_node *right;     // [H] right child
     /* +0x0c */ S_frame_map_pair  value;     // [H] key and frame
-    /* +0x14 */ int32_t           color;     // [H] 0 red, 1 black
+    /* +0x14 */ E_map_node_color  color;     // [H] red or black
 } S_frame_map_node;
 ```
 
@@ -184,8 +191,8 @@ typedef struct S_frame_map_insert_result {
 
 `mission_open_bin` queues a frame with a heap copy of the name of the frame it belongs under and resolves
 the name through the frame map once the whole file is read (§6b). The first list links lights (frame type 2)
-and sounds (type 4) into a sector (type 5) with `add_light` / `add_sound`; the second passes sounds to the
-`delete_light` slot of a frame of type 0xe. Every name is freed after its lookup.
+and sounds (type 4) into a sector (type 5) with `add_light` / `add_sound`; the second links sounds into an area
+(type 0xe) with its `add_sound`. Every name is freed after its lookup; a name that is still unknown is dropped.
 
 ```c
 typedef struct S_frame_sector_name {                // 8 bytes
@@ -206,24 +213,24 @@ heavily used pointer fields carry a count; the functions are listed by the censu
 | +0x00 | scene_identity | H | `mission_ctor` (0), `mission_open_bin` (chunk `0xAFFF`) | `race_net_load_sync`, `net_session_post_scene_done`, `net_deactivate_actors_of_peer`, `net_session_handle_event_msg`, `net_session_remove_peer` | §6 |
 | +0x08 | next_actor_guid | H | `mission_open` (0, before the teardown), `actor_init` (pre-increment) | `actor_init` | stamps `C_actor+0x18` (`structs/actor.md` §7) |
 | +0x0c | is_open | H | `mission_ctor` (0), `mission_open` (1), `mission_close` (0) | `mission_close` | `mission_close` does nothing while it is clear |
-| +0x10 | scene | H | `mission_ctor` (0), `mission_init`, `mission_uninit` | `mission_init`, `mission_uninit`, `mission_open`, `mission_open_bin`, `mission_close`, `mission_tick`, `mission_update_settings`, `mission_restore_settings`, `folded_get_dword_0x10` (29 callsites), and 165 other functions, `player_ai_walk`, `player_ai`, `player_ai_car_fire`, `player_ai_drive`, `player_start_car_break_in`, `speech_apply_recorder_key`, `speech_channel_speak_line`, `speech_morph_frame_list_add`, `human_drop_out_items`, `human_shooting`, `using_object_save_game_load`, `program_save_game_load` | `structs/i3d_frame.md` §1a |
-| +0x14 | anim_models | H | `mission_ctor`, `mission_add_anim_model`, `mission_del_anim_model`, `mission_clear_game_anim_models`, `mission_close`, `mission_open_bin` (by address: `std_vector8_push_back` appends) | the same, `mission_tick` | §5a |
-| +0x24 | game | H | `mission_init` (`game_ctor`), `mission_uninit` | `mission_get_game` (328 callsites), `mission_init`, `mission_uninit`, `mission_open`, `mission_close`, `mission_tick`, and 255 other functions, `human_new_scream`, `game_enum_traffic_signal_frames`, `entity_load_action_man`, `entity_load_sensors`, `pedestrian_manager_save_game_load`, `program_find_actor_later`, `pumper_save_game_load`, `pursuit_event_save_game_load`, `wagon_save_game_load`, `ai_blob_log_add_blob`, `player_save_game_load`, `player_ai_walk`, `player_ai`, `player_ai_car_fire`, `player_ai_drive`, `player_hit`, `player_update_controls`, `player_add_shot_accuracy_penalty`, `player_do_action_button_in_car`, `player_do_action_button_on_foot`, `player_indicator_set_aimed`, `player_lock_controls`, `player_set_sniper_mode`, `player_start_car_break_in`, `using_object_clear_objects`, `using_object_del_object`, `human_drop_out_items`, `human_shooting`, `using_object_save_game_load`, `program_set_event` | `structs/game.md` |
+| +0x10 | scene | H | `mission_ctor` (0), `mission_init`, `mission_uninit` | `mission_init`, `mission_uninit`, `mission_open`, `mission_open_bin`, `mission_close`, `mission_tick`, `mission_update_settings`, `mission_restore_settings`, `folded_get_dword_0x10` (31 callsites), and 165 other functions, `player_ai_walk`, `player_ai`, `player_ai_car_fire`, `player_ai_drive`, `player_start_car_break_in`, `speech_apply_recorder_key`, `speech_channel_speak_line`, `speech_morph_frame_list_add`, `human_drop_out_items`, `human_shooting`, `using_object_save_game_load`, `program_save_game_load`, `folded_track_apply_rigid_pose_at_clock`, `particle_create`, `particle_manager_create_particle_from_type`, `particle_manager_create_static_particle`, `particle_manager_load_static_particles`, `cache_base_block_prepare_scene`, `cache_base_block_prepare_scene_cb`, `cache_base_block_tick`, `cache_base_block_activate_block`, `game_tick_car_sound_manager`, `game_item_blur_tick`, `mission_get_scene_bounds`, `engine_init`, `engine_new_mission`, `engine_game_loop`, `game_done`, `game_init`, `game_tick`, `game_new_shoot`, `game_tick_shoot`, `game_new_grenade`, `game_play_3d_sound_by_name`, `game_load_traffic_signals`, `game_load_city_music_areas`, `game_load_differences`, `game_clear_differences`, `game_create_track_effect`, `game_create_track_effect_with_up`, `game_lightness_tick`, `game_add_shoot_light`, `game_use_light_cache_system`, `game_recompute_light_cache`, `game_load_road_blocks`, `game_load_taxi_points`, `game_load_telephones`, `game_pause_all_sounds`, `game_scratch_add`, `game_scratch_get_free_idx`, `game_load_scream_areas`, `game_tick_scream_areas`, `game_apply_weather_detail_level`, `game_add_hydrant`, `game_set_camera_rot_repair`, `opponent_game_init`, `race_game_loop`, `airplane_create_sounds`, `airplane_destroy_sounds`, `bottle_update`, `door_set_state`, `door_game_init`, `bridge_game_init`, `cartridge_ai_tick`, `dog_spawn_severed_head`, `dog_update`, `dog_frame_notify_callback`, `dropout_init`, `grenade_ai_tick`, `spike_strip_activate`, `pumper_game_init`, `pumper_game_done`, `pumper_ai`, `seagull_flock_game_init`, `railway_switch_game_init`, `wagon_update`, `wagon_game_init` | `structs/i3d_frame.md` §1a |
+| +0x14 | anim_models | H | `mission_ctor`, `mission_add_anim_model`, `mission_del_anim_model`, `mission_clear_game_anim_models`, `mission_close`, `mission_open_bin` (by address: `std_vector8_push_back` appends), `mission_dtor` | the same, `mission_tick` | §5a |
+| +0x24 | game | H | `mission_init` (`game_ctor`), `mission_uninit` | `mission_get_game` (328 callsites), `mission_init`, `mission_uninit`, `mission_open`, `mission_close`, `mission_tick`, and 255 other functions, `human_new_scream`, `game_enum_traffic_signal_frames`, `entity_load_action_man`, `entity_load_sensors`, `pedestrian_manager_save_game_load`, `program_find_actor_later`, `pumper_save_game_load`, `pursuit_event_save_game_load`, `wagon_save_game_load`, `ai_blob_log_add_blob`, `player_save_game_load`, `player_ai_walk`, `player_ai`, `player_ai_car_fire`, `player_ai_drive`, `player_hit`, `player_update_controls`, `player_add_shot_accuracy_penalty`, `player_do_action_button_in_car`, `player_do_action_button_on_foot`, `player_indicator_set_aimed`, `player_lock_controls`, `player_set_sniper_mode`, `player_start_car_break_in`, `using_object_clear_objects`, `using_object_del_object`, `human_drop_out_items`, `human_shooting`, `using_object_save_game_load`, `program_set_event`, `sound_arena_emit_sound`, `mission_update_settings`, `mission_global_program_run`, `engine_new_mission`, `engine_game_loop`, `engine_main`, `game_create_easter_egg_detectors`, `game_cheat_check`, `game_new_explosion`, `game_new_fire`, `game_new_grenade`, `game_character_stack_pop`, `game_box_repose_dest_player`, `game_box_move_to_dest`, `game_lightness_tick`, `game_destroy_control_signal`, `racing_set_race_camera_index`, `racing_game_init`, `opponent_game_done`, `opponent_game_init`, `opponent_do_recover`, `racing_activate_racers`, `racing_tick`, `racing_spawn_winners_scene`, `racing_release_winners_scene`, `race_winners_replay_begin`, `race_winners_replay_end`, `race_game_loop`, `airplane_update`, `airplane_hit`, `door_hit`, `door_set_state`, `door_game_init`, `door_game_done`, `door_enable_using_object`, `door_save_game_load`, `cartridge_ai_tick`, `detector_program_process`, `dog_game_init`, `dog_spawn_severed_head`, `dog_hit`, `dog_death`, `dog_follow_path`, `dog_enter_state`, `dog_update`, `dog_is_segment_blocked`, `dog_place_bloody_paw_print`, `dog_acquire_player_target`, `dog_save_game_load`, `drop_in_weapon_on_act_state_changed`, `drop_in_weapon_game_init`, `dropout_on_act_state_changed`, `grenade_ai_tick`, `grenade_apply_net_event_msg`, `pumper_on_collision`, `pumper_hit`, `pumper_choose_next_action`, `pumper_start_refuel`, `pumper_end_pump_fuel`, `seagull_flock_ai`, `smoke_trail_ai_tick`, `railway_switch_game_init`, `railway_switch_game_done` | `structs/game.md` |
 | +0x28 | uv_scroll | H | `mission_ctor` (0), `mission_init`, `mission_uninit` | `mission_get_uv_scroll`, `mission_init`, `mission_uninit`, `mission_close`, `mission_tick` | `structs/uv_scroll.md` |
-| +0x2c | web_path | H | `mission_init`, `mission_uninit` | `mission_init`, `mission_uninit`, `mission_close`, and 77 other functions, `mission_open_bin` | `structs/web_path.md` |
-| +0x30 | roads | H | `mission_init`, `mission_uninit` | `mission_init`, `mission_uninit`, `mission_close`, and 19 other functions, `mission_open_bin` | `structs/roads.md` |
-| +0x34 | actors | H | `mission_ctor`, `mission_dtor`, `mission_add_actor`, `mission_unload_actor`, `mission_del_actor`, `mission_del_actors`, `mission_del_not_me_actors` | the same, `mission_is_persistent_actor`, `mission_find_actor_by_name`, `mission_get_actor_list`, and 13 other functions ¹, `recorder_load_replay_file` | dwords |
+| +0x2c | web_path | H | `mission_init`, `mission_uninit` | `mission_init`, `mission_uninit`, `mission_close`, and 77 other functions, `mission_open_bin`, `mission_open`, `game_init`, `racing_game_init`, `circuit_load_gates_from_scene`, `circuit_load_path`, `circuit_determine_race_cams`, `airplane_start_ground_run`, `airplane_save_game_save`, `airplane_save_game_load`, `airplane_pick_next_web_node`, `airplane_fly_along_route`, `dog_game_init`, `dog_follow_path`, `dog_enter_state`, `dog_choose_next_web_node`, `dog_is_segment_blocked`, `dog_return_to_patrol`, `dog_replan_path`, `dog_save_game_save`, `dog_save_game_load`, `pumper_game_init`, `pumper_ai`, `pumper_advance_to_next_node`, `pumper_save_game_save`, `pumper_save_game_load`, `seagull_flock_game_init`, `railway_switch_game_init`, `railway_switch_game_done`, `railway_switch_ai`, `railway_switch_get_web_nodes`, `railway_switch_save_game_load`, `wagon_extend_back_node_path`, `wagon_build_forward_node_path`, `wagon_node_is_stop_point`, `wagon_distance_to_next_stop`, `wagon_find_point_on_back_path`, `wagon_ai`, `wagon_get_target_node_id` | `structs/web_path.md` |
+| +0x30 | roads | H | `mission_init`, `mission_uninit` | `mission_init`, `mission_uninit`, `mission_close`, and 19 other functions, `mission_open_bin`, `mission_open`, `game_collect_road_block_node` | `structs/roads.md` |
+| +0x34 | actors | H | `mission_ctor`, `mission_dtor`, `mission_add_actor`, `mission_unload_actor`, `mission_del_actor`, `mission_del_actors`, `mission_del_not_me_actors` | the same, `mission_is_persistent_actor`, `mission_find_actor_by_name`, `mission_get_actor_list`, and 13 other functions ¹, `recorder_load_replay_file`, `engine_new_mission` | dwords |
 | +0x44 | transient_actors | H | `mission_ctor`, `mission_dtor`, `mission_add_actor`, `mission_unload_actor`, `mission_del_actor`, `mission_del_actors`, `mission_del_not_me_actors` | `mission_add_actor`, `mission_unload_actor`, `mission_del_actor`, `mission_del_not_me_actors`, `mission_is_persistent_actor` | §5a |
 | +0x54 | global_programs | H | `mission_ctor`, `mission_dtor`, `mission_open_bin` (chunk `0xAE50`) | `mission_global_program_game_init`, `mission_global_program_game_done`, `mission_global_program_run`, `mission_close` | `C_program *` |
 | +0x64 | camera_sector | H | `game_tick` | `human_hit`, `pedestrian_tick` | §1 |
 | +0x68 | mission_name | H | `mission_ctor` (0), `mission_open`, `mission_uninit` | `mission_open`, `mission_uninit`, `check_seg_clusters_load`, `gui_load_progress_ctor`, `loadsave_savegame_load`, `loadsave_savegame_save`, `particle_manager_load_static_particles`, `random_morph_mission_start` | - |
-| +0x6c | particle_manager | H | `mission_init`, `mission_uninit` | `mission_get_particle_manager`, `mission_init`, `mission_uninit`, `net_session_handle_event_msg` | not `C_game+0x6c` (`structs/particle.md` §4) |
-| +0x70 | next_mission_number | H | `mission_set_next_mission_number`, `engine_main`, `engine_game_loop`, `game_savegame_load_before`, `loadsave_freeride_setup_after`, `race_run` | `mission_commit_next_mission_number`, `game_savegame_load_before`, `loadsave_freeride_setup_after`, `race_run` | §5d |
-| +0x74 | mission_number | H | `mission_commit_next_mission_number` | `mission_get_mission_number`, `game_save_game_save` | §5d |
-| +0x78 | frame_skip_count | H | §5d | `engine_game_loop`, `race_game_loop`, `race_game_loop_net`, `mission_get_frame_skip_count`, `mission_tick`, `human_do_change_weapon`, `human_do_holster`, `race_winners_replay_begin`, `race_winners_replay_end`, `recorder_stop`, `recorder_end_sequence_and_restore_scene` | §5d |
-| +0x7c | restore_sound_volume | H | `mission_open` (1), `mission_tick` (0) | `mission_tick` | §5d |
+| +0x6c | particle_manager | H | `mission_init`, `mission_uninit` | `mission_get_particle_manager`, `mission_init`, `mission_uninit`, `net_session_handle_event_msg`, and 33 other functions that read the field directly, among them `human_hit`, `human_ai`, `game_tick`, `game_init`, `game_done`, `pumper_update`, `fire_init`, `game_new_shoot`, `game_tick_shoot`, `game_new_explosion`, `game_new_small_fires`, `game_particle_destroy_all`, `game_add_hydrant`, `game_del_all_hydrants`, `airplane_update_engine_particles`, `airplane_on_act_state_changed`, `airplane_game_done`, `grenade_ai_tick`, `pumper_game_done`, `pumper_start_refuel`, `pumper_notify_callback`, `pumper_panic`, `pumper_save_game_load` | not `C_game+0x6c` (`structs/particle.md` §4) |
+| +0x70 | next_mission_number | H | `mission_set_next_mission_number`, `engine_main`, `engine_game_loop`, `game_save_game_load_before`, `loadsave_freeride_setup_after`, `race_run`, `mission_commit_next_mission_number` | `mission_commit_next_mission_number`, `game_save_game_load_before`, `loadsave_freeride_setup_after`, `race_run` | §5d |
+| +0x74 | mission_number | H | `mission_commit_next_mission_number`, `engine_main`, `engine_game_loop`, `race_run`, `loadsave_freeride_setup_after`, `game_save_game_load_before` | `mission_get_mission_number`, `game_save_game_save` | §5d |
+| +0x78 | frame_skip_count | H | §5d, `mission_set_frame_skip_count`, `mission_open`, `engine_game_loop`, `race_winners_replay_begin`, `race_winners_replay_end`, `race_game_loop` | `engine_game_loop`, `race_game_loop`, `race_game_loop_net`, `mission_get_frame_skip_count`, `mission_tick`, `human_do_change_weapon`, `human_do_holster`, `race_winners_replay_begin`, `race_winners_replay_end`, `recorder_stop`, `recorder_end_sequence_and_restore_scene` | §5d |
+| +0x7c | restore_sound_volume | H | `mission_open` (1), `game_init` (1), `mission_tick` (0) | `mission_tick` | §5d |
 | +0x80 | fade_ins | H | `mission_ctor`, `mission_dtor`, `mission_init`, `mission_fade_in_object`, `mission_finish_object_fade_ins`, `mission_tick`, `mission_close` | the same | §5b |
-| +0x90 | settings | H | `mission_ctor` (the defaults), the setters of §3c, `mission_open_bin` (`view_distance`) | §2a, `human_shooting` | §1a |
+| +0x90 | settings | H | `mission_ctor` (the defaults), the setters of §3c, `mission_open_bin` (`view_distance`) | §2a, `human_shooting`, `mission_update_settings`, `mission_restore_settings`, `engine_main`, `game_init`, `game_tick`, `game_new_shoot`, `game_tick_shoot`, `game_new_explosion`, `game_new_small_fires`, `game_new_fire`, `game_new_cartridge`, `game_apply_weather_detail_level`, `game_add_hydrant`, `airplane_hit`, `door_set_state`, `dog_hit`, `dog_enter_state`, `dog_update`, `dog_frame_notify_callback`, `grenade_ai_tick` | §1a |
 | +0xac | carried_frames | H | `mission_ctor`, `mission_dtor`, `mission_actor_cache_store`, `mission_model_cache_store`, `mission_actor_cache_take`, `mission_model_cache_take`, `mission_carry_caches_clear` | the same | §5c |
 | +0xbc | carried_active_actors | H | `mission_ctor`, `mission_dtor`, `mission_active_actor_store`, `mission_active_actor_drop`, `mission_active_actor_take`, `mission_carry_caches_clear` | the same | §5c |
 | +0xcc | carried_actor_sounds | H | `mission_ctor`, `mission_dtor`, `mission_actor_sound_cache_store`, `mission_actor_sound_cache_take`, `mission_carry_caches_clear` | the same | §5c |
@@ -239,61 +246,61 @@ takes the vector's address.
 | +0x00 | details_scale | H | `mission_ctor` (1.0), `mission_settings_set_details_scale` | `mission_update_settings`, `engine_main`, `gui_options_audio_video_ctor` | - |
 | +0x04 | draw_distance_scale | H | `mission_ctor` (1.0), `mission_settings_set_draw_distance_scale` | `mission_update_settings`, `engine_main`, `gui_options_audio_video_ctor` | - |
 | +0x08 | view_distance | H | `mission_open_bin` (250.0, then scene chunk `0x3011`) | `mission_update_settings`, `mission_restore_settings` | handed to the active camera with `0.05f`; no accessor |
-| +0x0c | effects_quality | H | `mission_ctor` (2), `mission_settings_set_effects_quality` | 25 functions, among them `game_apply_weather_detail_level`, `game_tick`, `car_update`, `human_update`, `human_shooting` | weather detail |
-| +0x10 | sounds_quality | H | `mission_ctor` (2), `mission_settings_set_sounds_quality` | 14 functions, among them `game_new_explosion`, `game_new_fire`, `grenade_ai_tick`, `door_set_state` | - |
-| +0x14 | shadow_quality | H | `mission_ctor` (3), `mission_settings_set_shadow_quality` | `mission_settings_get_shadow_quality_idx` (called by `game_init`, `game_tick`, `engine_main` and the options screen) | - |
-| +0x18 | particles_quality | H | `mission_ctor` (2), `mission_settings_set_particles_quality` | `folded_get_dword_0x18`, and 19 functions, among them `game_add_hydrant`, `game_new_small_fires`, `crash_obj_ai`, `human_hit` | hydrant detail |
+| +0x0c | effects_quality | H | `mission_ctor` (2), `mission_settings_set_effects_quality` | 25 functions, among them `game_apply_weather_detail_level`, `game_tick`, `car_update`, `human_update`, `human_shooting`, `engine_main`, `game_tick_shoot`, `game_new_explosion`, `game_new_cartridge`, `airplane_hit`, `dog_hit`, `dog_enter_state`, `dog_update`, `dog_frame_notify_callback` | weather detail |
+| +0x10 | sounds_quality | H | `mission_ctor` (2), `mission_settings_set_sounds_quality` | 14 functions, among them `game_new_explosion`, `game_new_fire`, `grenade_ai_tick`, `door_set_state`, `engine_main`, `game_new_shoot` | - |
+| +0x14 | shadow_quality | H | `mission_ctor` (3), `mission_settings_set_shadow_quality` | `mission_settings_get_shadow_quality_idx` (called by `game_init`, `game_tick`, `engine_main` and the options screen) | the table value, not the index (§1a) |
+| +0x18 | particles_quality | H | `mission_ctor` (2), `mission_settings_set_particles_quality` | `folded_get_dword_0x18`, and 19 functions, among them `game_add_hydrant`, `game_new_small_fires`, `crash_obj_ai`, `human_hit`, `engine_main`, `game_new_shoot`, `game_tick_shoot`, `grenade_ai_tick` | hydrant detail |
 
 The setters are called by `gui_options_audio_video_tick` and `engine_main`.
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x00 | model | H | `mission_add_anim_model` | `mission_del_anim_model`, `mission_clear_game_anim_models`, `mission_tick`, `mission_close` | - |
-| +0x04 | per_game | H | `mission_add_anim_model` | `mission_clear_game_anim_models` | §5a |
+| +0x00 | model | H | `mission_add_anim_model`, `mission_open_bin` | `mission_del_anim_model`, `mission_clear_game_anim_models`, `mission_tick`, `mission_close` | - |
+| +0x04 | per_game | H | `mission_add_anim_model`, `mission_open_bin` | `mission_clear_game_anim_models` | §5a |
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
 | +0x00 | object | H | `mission_fade_in_object` | `mission_tick`, `mission_finish_object_fade_ins`, `mission_close` | released when the fade ends |
 | +0x04 | elapsed_ms | H | `mission_fade_in_object` (0), `mission_tick` | `mission_tick` | - |
-| +0x06 | duration_ms | H | `mission_fade_in_object` | `mission_tick` | the setter's floor `0x52` rejects a duration under 82 ms |
+| +0x06 | duration_ms | H | `mission_fade_in_object`, `mission_tick` | `mission_tick` | a signed compare with `0x53` (`0x00604cfa`) refuses a duration below 83 ms |
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
 | +0x00 | actor | H | `mission_actor_cache_store`, `mission_model_cache_store` (0) | `mission_actor_cache_take`, `mission_model_cache_take`, `mission_carry_caches_clear`, `mission_actor_cache_store` (duplicate test) | - |
 | +0x04 | frame | H | `mission_actor_cache_store` (`C_actor+0x68`), `mission_model_cache_store` | `mission_model_cache_take` (returned), `mission_carry_caches_clear` (released) | - |
 | +0x08 | name | H | `mission_actor_cache_store`, `mission_model_cache_store` | `mission_actor_cache_take`, `mission_model_cache_take` (`_stricmp` key), `mission_carry_caches_clear` | split out of `I3D_frame+0x154` with `strrchr('\\')` |
-| +0x0c | owns_frame | H | `mission_actor_cache_store` (its bool argument: 1 from `traffic_car_game_done`, 0 from `garage_game_done` and `police_manager_game_done`), `mission_model_cache_store` (0) | `mission_carry_caches_clear` | when set, clearing an actor record also releases `frame` |
+| +0x0c | owns_frame | H | `mission_actor_cache_store` (its bool argument: 1 from `traffic_car_game_done`, 0 from `garage_game_done` and `police_manager_game_done`), `mission_model_cache_store` (0) | `mission_carry_caches_clear` | when set, clearing an actor record also releases `frame`; a take does not hand the flag out, and a row without an actor always holds a reference (§5c) |
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
 | +0x00 | actor | H | `mission_actor_sound_cache_store` | `mission_actor_sound_cache_take` | - |
-| +0x04 | sound_id | H | `mission_actor_sound_cache_store` | `mission_actor_sound_cache_take` | the take matches actor and id |
+| +0x04 | sound_id | H | `mission_actor_sound_cache_store`, `mission_actor_sound_cache_take` | `mission_actor_sound_cache_take` | the take matches actor and id |
 | +0x08 | sound | H | `mission_actor_sound_cache_store` | `mission_actor_sound_cache_take`, `mission_carry_caches_clear` (released) | - |
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
 | +0x00 | alloc | H | `frame_map_ctor` | - | - |
 | +0x01 | key_compare | H | `frame_map_ctor` | - | `frame_map_key_less` is the comparison |
-| +0x04 | head | H | `frame_map_init` | `frame_map_erase_node`, `frame_map_insert_00607820`, `frame_map_rotate_left`, `frame_map_rotate_right`, `frame_map_begin`, `frame_map_destroy`, `frame_map_insert`, `frame_map_insert_node` | allocated with 0x18 bytes, like every node |
+| +0x04 | head | H | `frame_map_init`, `frame_map_destroy` | `frame_map_erase_node`, `frame_map_insert_00607820`, `frame_map_rotate_left`, `frame_map_rotate_right`, `frame_map_begin`, `frame_map_destroy`, `frame_map_insert`, `frame_map_insert_node` | allocated with 0x18 bytes, like every node |
 | +0x08 | multi | H | `frame_map_ctor` | `frame_map_insert`, `frame_map_insert_00607820` | - |
 | +0x0c | size | H | `frame_map_init` (0), `frame_map_insert_00607820`, `frame_map_erase_node`, `frame_map_destroy`, `frame_map_insert_node` | `frame_map_destroy`, `frame_map_insert_node` | - |
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x00 | key | H | `frame_map_pair_construct` (adds a reference), `frame_map_at_or_insert`, `frame_map_pair_copy_construct`, `scene_register_frame_by_name_cb` | `frame_map_insert`, `frame_map_at_or_insert`, `frame_map_destroy_subtree`, `frame_map_erase_node`, `mission_open_bin`, `frame_map_pair_copy_construct`, `scene_register_frame_by_name_cb` | compared with `frame_map_key_less` |
+| +0x00 | key | H | `frame_map_pair_construct` (adds a reference), `frame_map_at_or_insert`, `frame_map_pair_copy_construct`, `scene_register_frame_by_name_cb` | `frame_map_insert`, `frame_map_at_or_insert`, `frame_map_destroy_subtree`, `frame_map_erase_node`, `mission_open_bin`, `frame_map_pair_copy_construct`, `scene_register_frame_by_name_cb`, `frame_map_insert_00607820`, `frame_map_insert_node` | compared with `frame_map_key_less` |
 | +0x04 | frame | H | `frame_map_pair_construct`, `frame_map_at_or_insert`, `scene_register_frame_by_name_cb`, `frame_map_pair_copy_construct` | `mission_open_bin`, `frame_map_pair_copy_construct` | - |
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x00 | left | H | `frame_map_init`, `frame_map_rotate_left`, `frame_map_rotate_right`, `frame_map_insert_00607820`, `frame_map_erase_node` | `frame_map_iter_increment`, `frame_map_iter_decrement`, `frame_map_destroy_subtree`, `frame_map_begin`, `frame_map_destroy`, `frame_map_insert`, `frame_map_insert_node` | `g_frame_map_nil` when empty |
-| +0x04 | parent | H | `frame_map_alloc_node`, `frame_map_rotate_left`, `frame_map_rotate_right`, `frame_map_erase_node` | `frame_map_iter_increment`, `frame_map_iter_decrement`, `frame_map_insert_00607820`, `frame_map_destroy`, `frame_map_init`, `frame_map_insert`, `frame_map_insert_node` | - |
-| +0x08 | right | H | `frame_map_init`, `frame_map_rotate_left`, `frame_map_rotate_right`, `frame_map_insert_00607820`, `frame_map_erase_node` | `frame_map_iter_increment`, `frame_map_iter_decrement`, `frame_map_destroy_subtree`, `frame_map_destroy`, `frame_map_insert`, `frame_map_insert_node` | `g_frame_map_nil` when empty |
+| +0x00 | left | H | `frame_map_init`, `frame_map_rotate_left`, `frame_map_rotate_right`, `frame_map_insert_00607820`, `frame_map_erase_node`, `frame_map_destroy`, `frame_map_insert_node` | `frame_map_iter_increment`, `frame_map_iter_decrement`, `frame_map_destroy_subtree`, `frame_map_begin`, `frame_map_destroy`, `frame_map_insert`, `frame_map_insert_node` | `g_frame_map_nil` when empty |
+| +0x04 | parent | H | `frame_map_alloc_node`, `frame_map_rotate_left`, `frame_map_rotate_right`, `frame_map_erase_node`, `frame_map_destroy`, `frame_map_insert_00607820`, `frame_map_init`, `frame_map_insert_node` | `frame_map_iter_increment`, `frame_map_iter_decrement`, `frame_map_insert_00607820`, `frame_map_destroy`, `frame_map_init`, `frame_map_insert`, `frame_map_insert_node` | - |
+| +0x08 | right | H | `frame_map_init`, `frame_map_rotate_left`, `frame_map_rotate_right`, `frame_map_insert_00607820`, `frame_map_erase_node`, `frame_map_destroy`, `frame_map_insert_node` | `frame_map_iter_increment`, `frame_map_iter_decrement`, `frame_map_destroy_subtree`, `frame_map_destroy`, `frame_map_insert`, `frame_map_insert_node` | `g_frame_map_nil` when empty |
 | +0x0c | value | H | `frame_map_insert_00607820` (`frame_map_pair_copy_construct` of the key), `scene_register_frame_by_name_cb` | `mission_open_bin`, `frame_map_at_or_insert`, `frame_map_destroy_subtree`, `frame_map_erase_node`, `frame_map_insert`, `frame_map_insert_node` | - |
 | +0x14 | color | H | `frame_map_alloc_node`, `frame_map_init`, `frame_map_insert_00607820`, `frame_map_erase_node`, `frame_map_insert_node` | `frame_map_insert_00607820`, `frame_map_erase_node`, `frame_map_insert_node`, `frame_map_iter_decrement` | the rebalance after an insert or an erase |
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x00 | position | H | `frame_map_insert`, `frame_map_insert_00607820` | `mission_open_bin` | - |
+| +0x00 | position | H | `frame_map_insert`, `frame_map_insert_00607820` | `mission_open_bin`, `frame_map_at_or_insert`, `scene_register_frame_by_name_cb` | - |
 | +0x04 | inserted | H | `frame_map_insert`, `frame_map_insert_00607820` | `mission_open_bin` | - |
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
@@ -304,7 +311,8 @@ The setters are called by `gui_options_audio_video_tick` and `engine_main`.
 ### 2a. The settings readers
 
 `gui_options_audio_video_ctor` / `_tick` read every quality value; `engine_main` reads and writes
-the block around the registry mirror. The effects, sounds and particles levels are read directly
+the block around the registry mirror. `mission_update_settings` hands the scales, the view distance
+and the weather level to the engine. The effects, sounds and particles levels are read directly
 through `g_act_mission + 0x9c` / `+0xa0` / `+0xa8` by the effects code of `C_game`, `C_human`,
 `C_car`, `C_dog`, the pedestrians and the railway; the shadow level only through
 `mission_settings_get_shadow_quality_idx`.
@@ -363,35 +371,35 @@ The seven `0x005c86xx` accessors are header inlines out-lined into the `C_progra
 | 0x005fed10 | `mission_clear_game_anim_models` | `ClearGameAnimModels__9C_missionFv` | 0x0037bdc0 | CONFIRMED | purges the `per_game` ones |
 | 0x005fed70 | `mission_create_actor` | `CreateActor__9C_missionFi` | 0x0037be70 | CONFIRMED | the kind → `operator_new` → ctor factory |
 | 0x005ff400 | `mission_add_actor` | `AddActor__9C_missionFP7C_actorb` | 0x0037c300 | CONFIRMED | `(actor, transient)` (§5a) |
-| 0x005ff5e0 | `mission_unload_actor` | `UnloadActor__9C_missionFP7C_actor` | 0x0037c420 | CONFIRMED | unregisters without destroying |
-| 0x005ff690 | `mission_del_actor` | `DelActor__9C_missionFP7C_actor` | 0x0037c520 | CONFIRMED | unregisters and destroys |
-| 0x005ff7a0 | `mission_del_actors` | `DelActors__9C_missionFv` | 0x0037c690 | CONFIRMED | destroys all |
+| 0x005ff5e0 | `mission_unload_actor` | `UnloadActor__9C_missionFP7C_actor` | 0x0037c420 | CONFIRMED | takes the actor out of both lists without destroying it; true when `actors` held it |
+| 0x005ff690 | `mission_del_actor` | `DelActor__9C_missionFP7C_actor` | 0x0037c520 | CONFIRMED | empties the owner cell of its frame, releases it and takes it out of both lists; an actor that `actors` does not hold is not touched |
+| 0x005ff7a0 | `mission_del_actors` | `DelActors__9C_missionFv` | 0x0037c690 | CONFIRMED | the same for every actor; both lists keep their buffers |
 | 0x005ff860 | `mission_del_not_me_actors` | `DelNotMeActors__9C_missionFv` | 0x0037c790 | CONFIRMED | destroys the transient set; its one caller is `game_done` |
-| 0x005ff980 | `mission_is_persistent_actor` | - | - | - | survives `game_done`? PC-only; its one caller is `garage_game_done` |
-| 0x005ff9f0 | `mission_find_actor_by_name` | `FindActorByName__9C_missionFPCc` | 0x0037c8f0 | CONFIRMED | walks `actors` backwards and compares each frame's name |
-| 0x005ffa80 | `mission_global_program_game_init` | `GlobalProgramGameInit__9C_missionFv` | 0x0037c9b0 | CONFIRMED | `Init` every global script |
-| 0x005ffab0 | `mission_global_program_game_done` | `GlobalProgramGameDone__9C_missionFv` | 0x0037ca20 | CONFIRMED | `Done` every global script |
-| 0x005ffae0 | `mission_global_program_run` | `GlobalProgramRun__9C_missionFPc` | 0x0037ca90 | CONFIRMED | invokes a named subroutine |
-| 0x005ffb40 | `mission_close` | `Close__9C_missionFv` | 0x0037cb40 | CONFIRMED | closes whatever is open; calls `mission_carry_caches_clear`. A banner marks the PS2-only `ClearFramesRefBuff` rank (§8e) |
-| 0x005ffd40 | `mission_tick` | `Tick__9C_missionFi` | 0x0037cfe0 | CONFIRMED | one frame: the fade-ins, the anim models, the sound-restore latch |
-| 0x005fff30 | `mission_open` | `Open__9C_missionFPCcbUib` | 0x0037d3d0 | CONFIRMED | opens a mission by name |
+| 0x005ff980 | `mission_is_persistent_actor` | - | - | - | in `actors` and not in `transient_actors` (§5a); its one caller is `garage_game_done` |
+| 0x005ff9f0 | `mission_find_actor_by_name` | `FindActorByName__9C_missionFPCc` | 0x0037c8f0 | CONFIRMED | walks `actors` backwards and compares each frame's name (`strcmp`); of two equal names the one added last is found; the frame is not tested for NULL |
+| 0x005ffa80 | `mission_global_program_game_init` | `GlobalProgramGameInit__9C_missionFv` | 0x0037c9b0 | CONFIRMED | `program_init` for every global script, last to first |
+| 0x005ffab0 | `mission_global_program_game_done` | `GlobalProgramGameDone__9C_missionFv` | 0x0037ca20 | CONFIRMED | `program_done` for every global script, last to first |
+| 0x005ffae0 | `mission_global_program_run` | `GlobalProgramRun__9C_missionFPc` | 0x0037ca90 | CONFIRMED | runs the global script whose `program_name` equals the argument, in any letter case; a script of the difference file hides one of the scene |
+| 0x005ffb40 | `mission_close` | `Close__9C_missionFv` | 0x0037cb40 | CONFIRMED | ends the game and deletes what the scene file made; does nothing while `is_open` is clear (§5e). A banner marks the PS2-only `ClearFramesRefBuff` rank (§8e) |
+| 0x005ffd40 | `mission_tick` | `Tick__9C_missionFi` | 0x0037cfe0 | CONFIRMED | one frame, in this order: the sound latch, the UV channels, the scene, the driver, `anim_models`, `game_tick` while the game runs, the fade-ins |
+| 0x005fff30 | `mission_open` | `Open__9C_missionFPCcbUib` | 0x0037d3d0 | CONFIRMED | opens a mission by name: 0 open, 1 `mission_open_bin` failed, 4 no disc (§5e) |
 | 0x006005a0 | `mission_open_bin` | `OpenBin__9C_missionFPCcUi` | 0x0037e840 | CONFIRMED | the scene `.bin` reader, 16 KB (§6) |
 | - | - | `ReadVector3__FR7C_chunk` | 0x0037e320 | inlined | in `mission_open_bin` at chunks `0x0020`, `0x0026`, `0x002c`, `0x002d` (§8d) |
 | - | - | `ReadQuatOld__FR7C_chunk` | 0x0037e480 | inlined | in `mission_open_bin` at chunk `0x0022` |
 | - | - | `ReadBBoxOld__FR7C_chunkR8I3D_bbox` | 0x0037e600 | inlined | in `mission_open_bin` at chunk `0x4050` |
 | 0x00604ce0 | `mission_fade_in_object` | `AddTimeTransparentObject__9C_missionFP10I3D_objects` | 0x003862c0 | CONFIRMED | starts a timed fade-in (§5b) |
 | 0x00604ef0 | `mission_finish_object_fade_ins` | `FinishTimeTransparentObjects__9C_missionFv` | 0x00386370 | CONFIRMED | forces them all to completion |
-| 0x00604f70 | `mission_update_settings` | `UpdateSettings__9C_missionFv` | 0x00386410 | CONFIRMED | pushes the quality settings into the engine |
-| 0x00605010 | `mission_restore_settings` | `RestoreSettings__9C_missionFv` | 0x00386520 | CONFIRMED | puts the engine back on unscaled settings; its one caller is `game_done` |
+| 0x00604f70 | `mission_update_settings` | `UpdateSettings__9C_missionFv` | 0x00386410 | CONFIRMED | sets the range of the active camera (with a city cache scaled by `draw_distance_scale`), hands `details_scale` to the driver as state `0x14` (at least 1.0 without a city cache) and applies the weather level |
+| 0x00605010 | `mission_restore_settings` | `RestoreSettings__9C_missionFv` | 0x00386520 | CONFIRMED | puts camera range and driver state `0x14` back to the unscaled values; the weather level is not undone; its one caller is `game_done` |
 | 0x00605060 | `mission_settings_set_details_scale` | - | - | - | clamps to 0.4 .. 2.0 |
 | 0x006050a0 | `mission_settings_set_draw_distance_scale` | - | - | - | clamps to 0.3 .. 1.0 |
 | 0x006050e0 | `mission_settings_set_effects_quality` | - | - | - | 0 .. 2 |
 | 0x00605110 | `mission_settings_set_sounds_quality` | - | - | - | 0 .. 2 |
-| 0x00605140 | `mission_settings_set_shadow_quality` | - | - | - | stores the index of the value in `{0, 1, 3, 6, 9, 15}` |
-| 0x006051a0 | `mission_settings_get_shadow_quality_idx` | - | - | - | reads it back |
+| 0x00605140 | `mission_settings_set_shadow_quality` | - | - | - | takes an index, limits it to 0 .. 5 and stores `{0, 1, 3, 6, 9, 15}[index]` |
+| 0x006051a0 | `mission_settings_get_shadow_quality_idx` | - | - | - | returns the index of the stored number, 2 when it is not in the table |
 | 0x006051f0 | `mission_settings_set_particles_quality` | - | - | - | 0 .. 2 |
 | 0x00605220 | `mission_get_scene_bounds` | - | - | - | the world bounding box through `scene_accumulate_frame_bounds`; its one caller is `net_session_build_position_grid` |
-| 0x00605340 | `mission_actor_cache_store` | `FrmActBuff_StoreActor__9C_missionFP7C_actorb` | 0x00386630 | CONFIRMED | parks an actor across a scene change (§5c) |
+| 0x00605340 | `mission_actor_cache_store` | `FrmActBuff_StoreActor__9C_missionFP7C_actorb` | 0x00386630 | CONFIRMED | parks an actor from `game_done` to the next `game_init` of the same scene (§5c) |
 | 0x00605670 | `mission_model_cache_store` | `FrmActBuff_StoreModel__9C_missionFP9I3D_model` | 0x00386820 | CONFIRMED | parks a bare model |
 | 0x006058e0 | `mission_actor_cache_take` | `FrmActBuff_GetActor__9C_missionFPci` | 0x00386920 | CONFIRMED | reclaims one by name and kind, rebirths it |
 | 0x00605a30 | `mission_model_cache_take` | `FrmActBuff_GetModel__9C_missionFPc` | 0x00386ab0 | CONFIRMED | reclaims a bare model by name |
@@ -412,24 +420,24 @@ family serves only `mission_open_bin`.
 
 | PC VA | PC name | PS2 twin | PS2 VA | Status | Role |
 |---|---|---|---|---|---|
-| 0x005fe550 | `frame_map_key_less` | - | - | - | the map's case-insensitive key comparator |
+| 0x005fe550 | `frame_map_key_less` | - | - | - | the map's key comparison (`std::less`): the texts of two `C_string`, byte by byte, case-sensitive |
 | 0x005ffeb0 | `scene_load_report_progress` | `ShowProgress__FP7C_chunk` | 0x0037d2d0 | CONFIRMED | posts the load progress from the archive cursor (`dtaSeek`), scaled by the load phase; called by `mission_open_bin` and `cache_base_block_open` |
-| 0x00600540 | `scene_load_progress_callback` | `__SceneErrFnc__F21LS3D_CALLBACK_MESSAGEUiUiPv` | 0x0037d2a0 | CONFIRMED | the LS3D callback: forwards every message except `0x10` and `0x20` to `load_progress_callback` |
-| 0x00600560 | `scene_fill_sector_bits` | `cbSectorBitFill__Q29C_mission21S_hlp$4890Mission_cppFP9I3D_frame` | 0x0037e190 | CONFIRMED | a file-static frame-enumeration callback; called by `mission_open` |
-| 0x00604b20 | `scene_register_frame_by_name_cb` | - | - | - | the enumeration callback `mission_open_bin` passes by address: inserts each frame into the frame map |
-| 0x00604c20 | `frame_map_destroy` | - | - | - | destroys the map |
-| 0x00605250 | `scene_accumulate_frame_bounds` | - | - | - | grows a bounding box frame by frame; for `mission_get_scene_bounds` |
+| 0x00600540 | `scene_load_progress_callback` | `__SceneErrFnc__F21LS3D_CALLBACK_MESSAGEUiUiPv` | 0x0037d2a0 | CONFIRMED | the LS3D callback: forwards every message except `LS3D_MSG_TEXT` (`0x10`) and `0x20` (`structs/app_bootstrap.md` §6c) to `load_progress_callback` |
+| 0x00600560 | `scene_fill_sector_bits` | `cbSectorBitFill__Q29C_mission21S_hlp$4890Mission_cppFP9I3D_frame` | 0x0037e190 | CONFIRMED | for every sector of a frame tree calls its `set_group_bits(0xffffffff)`; recursive, called by `mission_open` with `primary_sector` |
+| 0x00604b20 | `scene_register_frame_by_name_cb` | - | - | - | the enumeration callback `mission_open_bin` passes by address: stores each frame in the frame map under its name; of several frames with one name the last one visited stays |
+| 0x00604c20 | `frame_map_destroy` | - | - | - | destroys the map: frees all nodes at once, then the head node |
+| 0x00605250 | `scene_accumulate_frame_bounds` | - | - | - | widens a box by the world bound of every visual of a frame tree, switched-off ones too; for `mission_get_scene_bounds`, whose box starts at the origin and so always contains it |
 | 0x00605630 | `car_clear_all_seat_owners` | `ClearCarSeats__FP5C_car` | 0x003865a0 | CONFIRMED | called by `mission_actor_cache_store` and `mission_active_actor_store` (`structs/car.md`) |
 | 0x006063a0 | `vec_dword_push_back_by_ref` | - | - | - | a generic dword `push_back`; 11 callsites, one in `mission_open_bin` |
 | 0x00606550 | `vec_count_stride_0x10` | - | - | - | a generic element count, 42 callsites across the binary |
 | 0x00606570 | `vec_count_stride_0xc` | - | - | - | the same for stride `0xc`, 31 callsites |
 | 0x006065d0 | `vec_index_addr_stride_0x8` | - | - | - | a generic 8-byte `operator[]`, 377 callsites, 13 in `mission_open_bin` (§6b) |
-| 0x006065e0 | `frame_map_at_or_insert` | - | - | - | `operator[]` |
+| 0x006065e0 | `frame_map_at_or_insert` | - | - | - | `operator[]`: a name that is not in the map is added with a NULL frame |
 | 0x00607500 | `folded_vector_pair_free_at_0x04_0x14_00607500` | - | - | - | frees two vectors; `game_dtor` and four unwind funclets (`structs/game.md`) |
 | 0x00607530 | `frame_map_insert` | - | - | - | - |
 | 0x00607640 | `frame_map_begin` | - | - | - | - |
 | 0x00607650 | `frame_map_pair_construct` | - | - | - | - |
-| 0x00607820 | `frame_map_insert_00607820` | - | - | - | the insert with rebalance |
+| 0x00607820 | `frame_map_insert_00607820` | - | - | - | the same insert with the branch for equal keys inlined; that branch never runs (`multi` is 0) |
 | 0x00607a80 | `frame_map_erase_node` | - | - | - | - |
 | 0x00607e70 | `frame_map_destroy_subtree` | - | - | - | - |
 | 0x00607ec0 | `frame_map_init` | - | - | - | - |
@@ -463,29 +471,37 @@ a registry row, exactly as for `g_input`.
 `anim_models`; the `per_game` byte marks a model registered for the lifetime of the GAME, and
 `mission_clear_game_anim_models` purges exactly those with a swap-with-last pass.
 
-`mission_add_actor(actor, transient)` appends to `actors` always and to `transient_actors` when the
-flag is set. `mission_del_not_me_actors`, whose sole caller is `game_done`, destroys everything in
+`mission_add_actor(actor, transient)` appends to `actors` and, when the flag is set, to
+`transient_actors`; an actor that `actors` holds is left alone, whatever the flag says. `mission_del_not_me_actors`, whose sole caller is `game_done`, destroys everything in
 `transient_actors`, so **`transient_actors` is the set that does NOT survive a scene change**, and
-`mission_is_persistent_actor` is the predicate for the complement. Callers that pass 1:
-`loadsave_savegame_load`, `racing_spawn_winners_scene`. Callers that pass 0:
-`engine_new_mission` (the carried-over player and car) and `loadsave_freeride_setup_scene`.
+`mission_is_persistent_actor` is true for an actor in `actors` that is not in it (an actor in neither
+list gives false). Callers that pass 1:
+`loadsave_savegame_load`, `game_load_differences`, `racing_spawn_winners_scene`. Callers that pass 0:
+`engine_new_mission` (the carried-over player and car), `loadsave_freeride_setup_scene`,
+`mission_open_bin`, and `loadsave_savegame_load` for its other actor.
 
 ### 5b. The pending fade-ins
 
 `mission_fade_in_object(obj, duration_ms)` takes a reference, sets the object's alpha to **0** and
 appends `{obj, elapsed = 0, duration}`. `mission_tick` ramps the alpha to `elapsed / duration`
 each frame and, on reaching the duration, forces 1.0, releases and swap-pops.
-`mission_finish_object_fade_ins` forces all of them at once.
+`mission_finish_object_fade_ins` sets every alpha to 1.0, gives the references back and empties the
+list. An object that is fading when it is passed again gets a second row and a second
+reference and starts again from alpha 0. `mission_close` gives the references back and leaves the
+alpha as it is.
 
 **Its sole producer is the city streamer.** `cache_base_block_walk_block_objects` calls it with the
-literal **700** for every frame of a newly activated block whose visual type is 1 and whose tag is
-`'OBJ_'`, so this is the pop-in hider: streamed-in geometry fades up over 700 ms instead of
+literal **700** for every visual (frame type 1) with the tag `'OBJ_'` in a model that has just been
+placed, small models left out, so this is the pop-in hider: streamed-in geometry fades up over 700 ms instead of
 appearing at once.
 
-### 5c. The three scene-change carry caches
+### 5c. The three carry caches
 
-Between `mission_close` and the next `mission_open`, actors and models that must survive are parked
-here. `mission_carry_caches_clear` empties all three, and `mission_close` calls it.
+Actors, models and sounds are parked here from `game_done` to the next `game_init` of the SAME scene (a
+restart, a savegame of the same mission), so that they need not be loaded again. Nothing goes from one
+scene to another: `mission_carry_caches_clear` empties all three at the end of `game_init`
+(`0x005df1b6`) and at the start of `mission_close` (`0x005ffb65`). The player and his car, which do
+change the scene, go through `g_new_mission_actors`, and both actor store functions refuse them.
 
 | Vector | Record | Store | Take |
 |---|---|---|---|
@@ -499,13 +515,27 @@ that is not a MODEL (type 9), the two carried new-mission actors and a duplicate
 car (and clears its seats) or a human, resets the placement and keys the record by the model's
 basename.
 
+No store takes a reference. What the cache owns while a row is parked, and what the clear does with it:
+
+| Row | Owned by the cache | `mission_carry_caches_clear` |
+|---|---|---|
+| `carried_frames` with an actor | the actor; the reference on its frame only with `owns_frame` | `game_done` and `release` of the actor, then `release` of the frame when `owns_frame` is set |
+| `carried_frames` without an actor | the caller's reference on the model | `release` of the model |
+| `carried_active_actors` | nothing: the actor stays in `actors` | `game_done` |
+| `carried_actor_sounds` | the caller's reference on the sound | `release` of the sound |
+
+`mission_actor_cache_take` does not hand `owns_frame` out, although `traffic_car_game_done` parks its cars with
+the flag and `garage_game_done` and `police_manager_game_done` without it; all three share the cache.
+
 ### 5d. The mission number and the frame-skip countdown
 
 `next_mission_number` and `mission_number` are the **pending** and **current** mission number,
 and the pair is superglobal: `mission_set_next_mission_number` fills `+0x70`,
 `mission_commit_next_mission_number` moves it into `+0x74` at `change_mission`, and
-`mission_get_mission_number` reads `+0x74`. The savegame chunk hook `game_savegame_load_before`
-reads and writes the same pair.
+`mission_get_mission_number` reads `+0x74`. The commit clears `+0x70`, so a mission change without a
+staged number sets the current number to 0. `race_run`, `loadsave_freeride_setup_after` and
+`game_save_game_load_before`, which takes the number from a savegame, hold the same two stores inline; `engine_main` and
+`engine_game_loop` store both fields too.
 
 `frame_skip_count` is a **frame countdown**. While it is above 0, `engine_game_loop` (and
 `race_game_loop` / `race_game_loop_net`) decrements it once per frame and skips that frame's
@@ -524,10 +554,41 @@ present call (`g_engine` slot `+0x3c`). Its writers:
 | `engine_game_loop`, `race_game_loop`, `race_game_loop_net` | minus 1 per frame | while it is above 0 |
 | `human_do_change_weapon`, `human_do_holster` | minus 1 | while it is above 0 a weapon change consumes one count and skips its change animation |
 
-`restore_sound_volume` is the sound-restore latch. `mission_open` sets the sound manager's volume
-to 0 and sets the latch; `mission_tick` restores the saved volume and clears the latch on the first
-frame the countdown is below 1. So a scene load presents no frame for ten frames, and the sound
-returns when the countdown runs out.
+`restore_sound_volume` is the sound-restore latch: `mission_tick` sets the saved volume and clears the
+latch on the first frame the countdown is below 1. Two functions silence the sound:
+
+| Function | Volume 0 | Volume back |
+|---|---|---|
+| `mission_open` | before `mission_open_bin`; it sets the latch too (`0x00600322`) | at once behind that call (`0x00600355`), also when it failed |
+| `game_init` | `0x005dc2d8`, with the latch (`0x005dc2ef`) | through the latch, when the countdown it starts at 10 has run out |
+
+So a scene load presents no frame for ten frames, and the silence of a normal load is that of
+`game_init`.
+
+### 5e. What `mission_open` makes and what `mission_close` frees
+
+`mission_open` clears `pools_built` of the game (`0x005fff59`) before it calls `mission_close`
+(`0x005fff62`), so `game_done_intern` leaves the pools of a mission that is still open.
+`race_open_menu_scene` and `race_run` open a mission without closing the one before.
+
+| Made by `mission_open` or `mission_open_bin` | `mission_close` |
+|---|---|
+| `mission_name` | kept; the next `mission_open` or `mission_uninit` frees it |
+| the loading screen | kept; `game_init` deletes it at its end |
+| the scene of `scene.i3d` and the frames of `scene2.bin` | `close` of the scene (`0x005ffd33`); the scene object stays |
+| nodes and connections of `web_path` | the node count and the search records; the node array stays for the next load |
+| crossings and nodes of `roads` | both tables emptied, the buffers stay |
+| the city cache | `cache_base_block_close` |
+| actors with their owner cells | `mission_del_actors` |
+| rows of `anim_models`, UV channels | emptied, no reference to give back |
+| models, sounds and clips in the three caches | released, the lists emptied |
+| `global_programs` | deleted, the list emptied |
+| rows of `fade_ins` | the references given back, the list emptied |
+
+When `mission_open_bin` fails, `mission_open` returns 1 with `is_open` 0 (`0x006003b0`): the files are
+closed, but what was loaded so far stays, and `mission_close` does nothing.
+
+The result of opening `scene.i3d` is not looked at, and a missing `check.bin` or `road.bin` is no error.
 
 ## 6. The scene file and the rest of the unit
 
@@ -535,7 +596,8 @@ returns when the countdown runs out.
 
 `mission_open_bin` reads `missions\<mission>\scene2.bin` through a stack `C_chunk`
 (`structs/chunk.md` §4). The *shipped* column counts occurrences in the 79 shipped files; an id the
-reader handles that no shipped file contains shows 0. Frame types are named by the type-name
+reader handles that no shipped file contains shows 0. The files of `game-sources` hold slightly other numbers (133 983
+frame records, 13 764 object definitions). Frame types are named by the type-name
 function of `LS3DF.dll` (`structs/i3d_frame.md` §5b).
 
 **The root chunk `0x4c53`:**
@@ -543,86 +605,90 @@ function of `LS3DF.dll` (`structs/i3d_frame.md` §5b).
 | Id | Shipped | Payload | What `mission_open_bin` does |
 |---|---:|---|---|
 | `0x0001` | 79 | `u16` major, `u16` minor, a text banner | the file version; every shipped file is 5.10. Later arms gate on it: `0x40a0` needs a major above 2, `0xb110` a major of at least 5, and a light's flag word gains `0x40` when `major × 100 + minor` is below 510 |
-| `0x3010` | 79 | float, radians | the active camera's vtable `+0x50`; 70° (1.2217) in 50 scenes |
-| `0x3011` | 79 | float | the view distance: the active camera's vtable `+0x58(0.05, value)` and `settings.view_distance` (§1a); 300 in 38 scenes |
-| `0x3012` | 0 | - | the active camera's vtable `+0x64(1)` |
-| `0x3013` | 0 | dword | the active camera's vtable `+0x60` |
+| `0x3010` | 79 | float, radians | the active camera's `set_fov`; 70° (1.2217) in 50 scenes |
+| `0x3011` | 79 | float | the view distance: the active camera's `set_range(0.05, value)` and `settings.view_distance` (§1a); 300 in 38 scenes |
+| `0x3012` | 0 | - | the active camera's `set_orthogonal(true)` |
+| `0x3013` | 0 | float | the active camera's `set_ortho_scale` |
 | `0x3200` | 79 | 3 floats, an RGB colour | read and discarded: the arm then stores `(0, 0, 0)` at `I3D_scene+0x220`; 7 scenes carry a non-black colour |
-| `0x3211` | 79 | 2 floats | `I3D_scene` vtable `+0xb8(a, b)`; `(1, 1000)` in 49 scenes |
+| `0x3211` | 79 | 2 floats | the scene's `set_backdrop_range(a, b)`; `(1, 1000)` in 49 scenes |
 | `0x4000` | 79 | the frame block | one `0x4010` record per frame (below) |
-| `0xAE02` | 3 | `0xAE03` records | UV-scroll channels: each `{u16 channel, float, float, u32 length, frame name}` looks the frame up and, when it is a VISUAL tagged `'LMAP'` or `'OBJ_'`, adds a channel through `uv_scroll_channel_init` and `uv_scroll_add_channel` (`structs/uv_scroll.md`) |
+| `0xAE02` | 3 | `0xAE03` records | UV-scroll channels: each `{u16 channel, float, float, u32 length, frame name}` (the name has no final 0 in the file, the loader adds it) looks the frame up and, when it is a VISUAL tagged `'LMAP'` or `'OBJ_'`, adds a channel through `uv_scroll_channel_init` and `uv_scroll_add_channel` (`structs/uv_scroll.md`) |
 | `0xAE20` | 78 | `0xAE21` records | the object definitions (below) |
 | `0xAE40` | 0 | - | `web_path_load_nodes`; the shipped graphs are in `check.bin` (`structs/web_path.md` §4) |
 | `0xAE41` | 0 | - | `roads_load_data`; the shipped data is in `road.bin` (`structs/roads.md`) |
 | `0xAE50` | 73 | `0xAE51` records | the global scripts: each builds a `C_program` (`program_ctor`, then `program_load_source_code` over the serialised form of `structs/chunk.md` §4c) and pushes it onto `global_programs` |
-| `0xAEF0` | 4 | `(u32 id, u32 value)` pairs, ids 0..13 | weather parameters, `I3D_scene` vtable `+0xe8(id, value)`; only the four MISE09 scenes |
-| `0xAEF1` | 4 | `u32` count, then `(u32 length, name)` entries | each DUMMY frame named is handed to `I3D_scene` vtable `+0xf4`; the shipped frames are named `sem_neprsi…` (roughly "no rain here") |
+| `0xAEF0` | 4 | `(u32 id, u32 value)` pairs, ids 0..13 | weather parameters, the scene's `set_weather_system_param(id, value)`; only the four MISE09 scenes |
+| `0xAEF1` | 4 | `u32` count, then `(u32 length, name)` entries | each DUMMY frame named is handed to the scene's `weather_system_add_dummy`; the shipped frames are named `sem_neprsi…` (roughly "no rain here") |
 | `0xAFFF` | 79 | 8 bytes | copied into `scene_identity` (§1) |
 
 **The frame record `0x4010`** (133 801 shipped):
 
 | Id | Shipped | Payload | What `mission_open_bin` does |
 |---|---:|---|---|
-| `0x0010` | 133 801 | name | finds the frame by name; when it does not exist, creates it through the I3D driver as the type in `0x4011` (a VISUAL through the driver's `+0x48` with the FourCC of `0x4012`, any other type through `+0x4c`) and names it |
-| `0x4011` | 97 730 | dword | the frame type |
-| `0x4012` | 0 | FourCC | the class a VISUAL is created with |
+| `0x0010` | 133 801 | name | without a type (`0x4011` missing or 0) the record belongs to the frame of that name, or to none. With a type it makes a new frame through the I3D driver (a VISUAL by `create_visual` with the FourCC of `0x4012`, any other type by `create_frame`), names it and adds it to the scene and to the frame map; when the frame map has the name, the whole record is ignored (`0x00601249`) |
+| `0x4011` | 97 730 | dword | the frame type; counts only when it stands before `0x0010` |
+| `0x4012` | 0 | FourCC | the class a VISUAL is created with; the loader's variable has no start value |
 | `0x0020` | 99 643 | vec3 | the local position |
 | `0x0022` | 98 700 | 4 floats | the rotation quaternion |
-| `0x002c` | 98 805 | vec3 | the position used instead of `0x0020` when the parent named in `0x4020` is not found |
-| `0x002d` | 99 168 | vec3 | the scale, default `(1, 1, 1)` |
+| `0x002c` | 98 805 | vec3 | the position used instead of `0x0020` when the parent named in `0x4020` is not found; it counts only in a record with `0x0020`, and only when it stands before `0x4020` (all shipped records meet both) |
+| `0x002d` | 99 168 | vec3 | the scale; without the chunk the frame keeps its own |
 | `0x4020` | 93 193 | a `0x0010` name | the parent frame |
 | `0x4033` | 713 | empty | marks the frame to be switched off (record flag `0x10000`; `structs/cache_base_block.md` §5a); ignored on a SOUND frame |
-| `0x2012` | 72 585 | name | the model file of a MODEL frame, opened through `i3d_cache_model_open` with `.i3d` appended |
+| `0x2012` | 72 585 | name | the model file of a MODEL frame, opened through `i3d_cache_model_open`; `.i3d` takes the place of an extension. Its child frames go into the frame map. An empty name deletes the frame (`0x006015f9`) |
 | `0x4040` | 9 095 | the light block | on a LIGHT frame (below) |
 | `0x4050` | 2 378 | `0x18` bytes | on a DUMMY frame, stored by `i3d_dummy_set_bound_box`: the frame's bounding box, minimum then maximum corner (`structs/i3d_frame.md` §1c) |
 | `0x4060` | 5 254 | the sound block | on a SOUND frame (below) |
-| `0x4083` | 7 188 | `u32` n, n × 12-byte vertices, `u32` m, m × 6-byte triangles | on an OCCLUDER frame, passed to the frame's vtable `+0x50` |
-| `0x4090` | 31 671 | FourCC | on a VISUAL whose tag differs, a visual of that class is created through the driver's `+0x48` and takes over the frame's name, children and place; the shipped values are `'LMAP'` 31 175, `'LENS'` 495 and `'MRPH'` 1 |
-| `0x40a0` | 31 175 | lightmap data | on an `'LMAP'` visual, streamed through the frame's vtable `+0x94` with the file's dta handle |
+| `0x4083` | 7 188 | `u32` n, n × 12-byte vertices, `u32` m, m × 6-byte triangles | on an OCCLUDER frame, passed to the frame's `build`, with the vertex size 12 behind the two lists |
+| `0x4090` | 31 671 | FourCC | on a VISUAL whose tag differs, a visual of that class is created by `create_visual` and takes over the frame's name, children and place, also in the frame map and in the frame list of the MODEL above it (without a MODEL above, in the scene); the shipped values are `'LMAP'` 31 175, `'LENS'` 495 and `'MRPH'` 1 |
+| `0x40a0` | 31 175 | lightmap data | on an `'LMAP'` visual, read by the visual's `load` from the file's dta handle |
 | `0xB100` | 0 | - | skipped |
-| `0xB110` | 495 | sub-chunks `0xB112..0xB117` | on a `'LENS'` visual, six values into its `+0x220`, `+0x21c`, `+0x228` (converted from a float; the occlusion test interval, `structs/i3d_frame.md` §1k), `+0x254`, `+0x258` and `+0x274`; `MISE11-VILA` holds 85 of the 495, the most of any mission |
-| `0xB151` | 493 | as `0x4083` | on an AREA frame, passed to the frame's vtable `+0x50` |
-| `0xB400` | 0 | `(id, dword)` sub-chunks | on a SECTOR frame, each passed to the sector's vtable `+0x60(id, value)` |
-| `0xB401` | 1 073 | sub-chunks `0x00..0x15` | on a SECTOR frame, each passed to the sector's vtable `+0x60(id, value)`; ids `0x14` and `0x15` carry a vec3, the others a dword |
+| `0xB110` | 495 | sub-chunks `0xB112..0xB117` | the values of a `'LENS'` visual, in the order of the ids: `glow_size`, `glow_brightness`, `test_interval` (converted from a float), `fade_in_rate`, `fade_out_rate`, `max_distance` (`structs/i3d_frame.md` §1k). The loader tests neither the type nor the class of the frame; all shipped records make it a `'LENS'` visual by `0x4090` first; `MISE11-VILA` holds 85 of the 495, the most of any mission |
+| `0xB151` | 493 | as `0x4083` | on an AREA frame, passed to the frame's `build` like `0x4083` |
+| `0xB400` | 0 | `(id, dword)` sub-chunks | on a SECTOR frame, each passed to the sector's `set_sound_data(id, value)`; id 0 is also stored as id `0xb` |
+| `0xB401` | 1 073 | sub-chunks `0x00..0x15` | on a SECTOR frame, each passed to the sector's `set_sound_data(id, value)`; ids `0x14` and `0x15` carry a vec3, the others a dword |
 
 **The light block `0x4040`** (on a LIGHT frame; the arm first detaches the light from every sector
 it is in):
 
 | Id | Shipped | Payload | Consumer |
 |---|---:|---|---|
-| `0x0026` | 9 095 | vec3 | the colour, the light's vtable `+0x58` |
-| `0x4041` | 9 095 | dword | the light's vtable `+0x50` |
-| `0x4042` | 9 095 | float | the light's vtable `+0x5c` |
-| `0x4043` | 9 095 | 2 floats | the light's vtable `+0x68` |
-| `0x4044` | 9 095 | 2 floats | a range pair, the light's vtable `+0x64`; a near value below 1e-8 becomes 0.1, and a far value below the near one becomes near + 0.1 |
-| `0x4045` | 9 095 | dword | the flag word, the light's vtable `+0x60` |
-| `0x4046` | 12 554 | name | a SECTOR the light is added to (sector vtable `+0x50`); deferred to the end of the file when the sector is not loaded yet |
+| `0x0026` | 9 095 | vec3 | the colour, the light's `set_diffuse_2` |
+| `0x4041` | 9 095 | dword | the light's `set_light_type` |
+| `0x4042` | 9 095 | float | the light's `set_diffuse_power` |
+| `0x4043` | 9 095 | 2 floats | the light's `set_cone` |
+| `0x4044` | 9 095 | 2 floats | a range pair, the light's `set_range`; a near value of 1e-8 or less becomes 0.1, and a far value not above the near one becomes near + 0.1 |
+| `0x4045` | 9 095 | dword | the flag word, the light's `set_mode` |
+| `0x4046` | 12 554 | name | a SECTOR the light is added to (`add_light`); deferred to the end of the file when the sector is not loaded yet |
 
-**The sound block `0x4060`** (on a SOUND frame; the arm first switches the frame off and calls the
-sound's vtable `+0x6c(0)`):
+**The sound block `0x4060`** (on a SOUND frame; the arm first switches the frame off and calls
+`set_loop(false)`, and behind the last child it switches the frame on, `0x00602eb5`):
 
 | Id | Shipped | Payload | Consumer |
 |---|---:|---|---|
-| `0x0010` | 5 254 | name | the sound file: taken from the sound cache when a cached name matches it, otherwise opened through the sound's vtable `+0x50` and cached |
-| `0x4061` | 5 254 | dword | the sound's vtable `+0x58` |
-| `0x4062` | 5 254 | dword | the sound's vtable `+0x68` |
-| `0x4063` | 5 254 | dword | the sound's vtable `+0x64` |
-| `0x4064` | 5 254 | 2 floats | the sound's vtable `+0x60(a, b)` |
-| `0x4065` | 0 | vec3 | the sound's vtable `+0x5c(x, y, z, 1.0)` |
-| `0x4066` | 3 416 | empty | the sound's vtable `+0x6c(1)` |
+| `0x0010` | 5 254 | name | the sound file: taken from the sound cache when a cached name matches it, otherwise opened through the sound's `open` and cached |
+| `0x4061` | 5 254 | dword | the sound's `set_sound_type` |
+| `0x4062` | 5 254 | float | the sound's `set_volume` |
+| `0x4063` | 5 254 | float | the sound's `set_out_vol` |
+| `0x4064` | 5 254 | 2 floats | the sound's `set_cone(a, b)` |
+| `0x4065` | 0 | vec3 | the sound's `set_range(x, y, z, 1.0)` |
+| `0x4066` | 3 416 | empty | the sound's `set_loop(true)` |
 | `0x4067` | 5 206 | empty | skipped |
-| `0x4068` | 5 254 | 4 dwords | the sound's vtable `+0x5c(a, b, c, d)`, the four-value form of `0x4065` |
-| `0xB200` | 8 091 | name | a SECTOR the sound is added to (sector vtable `+0x58`); deferred like a light's |
-| `0xB201` | 212 | name | an AREA the sound is linked to (area vtable `+0x54`); deferred likewise |
-| `0xB800` | 5 254 | dword | the sound's vtable `+0x74` |
+| `0x4068` | 5 254 | 4 floats | the sound's `set_range(a, b, c, d)`, the four-value form of `0x4065` |
+| `0xB200` | 8 091 | name | a SECTOR the sound is added to (`add_sound`); deferred like a light's |
+| `0xB201` | 212 | name | an AREA the sound is linked to (`add_sound`); deferred likewise |
+| `0xB800` | 5 254 | float | the sound's `set_frequency` |
 
 **The object definition `0xAE21`** (13 631 shipped, 78 scenes):
 
 | Id | Shipped | Payload | What `mission_open_bin` does |
 |---|---:|---|---|
-| `0xAE23` | 13 631 | name | the frame the object binds to, looked up by name |
-| `0xAE22` | 13 631 | dword | the entity kind: `mission_create_actor(kind)`, the actor's vtable `Init` with the frame, then `actor_mark_scene_placed` and `mission_add_actor` |
-| `0xAE24` | 13 631 | bytes | the kind's own data, handed to the actor's `LoadData` slot |
+| `0xAE23` | 13 631 | name | the frame the object binds to, looked up by name; an unknown frame, or one that has an actor, gets no actor (`0x00604030`) |
+| `0xAE22` | 13 631 | dword | the entity kind: `mission_create_actor(kind)`, the actor's `init` with the frame, then `actor_mark_scene_placed`, `mission_add_actor` (with `transient` false) and the actor into the frame's `owner_cell`; an actor whose `init` fails is released. It needs the frame of `0xAE23` |
+| `0xAE24` | 13 631 | bytes | the kind's own data, handed to the actor's `load_data`; needs the actor of `0xAE22` |
+
+`mission_open_bin` returns 0 when the file was read, also when its root chunk has another id and nothing was
+read; 1 when a chunk header could not be read (`0x00604438`): what was made before stays, the queued links are
+thrown away; 3 when the file did not open. A payload that is too short for its value is skipped without an error.
 
 ### 6b. The deferred frame fix-ups
 
@@ -652,7 +718,7 @@ guard copy at `0x0060b740`.
 
 ## 7. The new-mission transition
 
-A mission change requested by the script command `newmission` (`program_process_command` case
+A mission change requested by the script command `change_mission` (`program_process_command` case
 `0x33`) is not performed on the spot. The case fills a block of file-scope globals, raises
 `g_reload_pending`, and the next iteration of `engine_game_loop` clears the flag and calls
 **`engine_new_mission`** (`0x005f8700`, a `Main.cpp` free function).
@@ -664,11 +730,11 @@ A mission change requested by the script command `newmission` (`program_process_
 | `0x006f9210` | `g_new_mission_rot_dir` (`S_vector`) | the arrival FORWARD vector |
 | `0x006f921c` | `g_new_mission_rot_up` (`S_vector`) | the arrival UP vector |
 | `0x006f9228` | `g_new_mission_pos` (`S_vector`) | the arrival position |
-| `0x006f9234` | `g_new_mission_entry` | the ENTRY FRAME name in the new scene |
+| `0x006f9234` | `g_new_mission_entry` (`char[32]`) | the ENTRY FRAME name in the new scene |
 | `0x006f9254` | `g_reload_pending` | the one-shot request flag |
-| `0x006f9258` | `g_new_mission_name` | the MISSION name |
-| `0x006f9570` | `g_new_mission_actors` (`pointer[2]`) | the carried actors: the player and his car |
-| `0x006f9578` | `g_new_mission_speed_kmh` | arrival speed, **km/h** |
+| `0x006f9258` | `g_new_mission_name` (`char[32]`) | the MISSION name |
+| `0x006f9570` | `g_new_mission_actors` (`pointer[2]`) | the carried actors: slot 0 is the car the player sits in, or the player on foot; slot 1 is the player when slot 0 is a car |
+| `0x006f9578` | `g_new_mission_speed_kmh` (`float`) | arrival speed, **km/h** |
 
 The PC's `S_matrix::SetDir3(dir, up)` call splits the rotation block into its two vectors, and the
 script arm's own loop bound `< 0x6f9578` bounds the 2-slot actor array (§8c). The speed's unit is
@@ -680,12 +746,23 @@ Two paths, chosen by whether `g_new_mission_entry` is empty:
 
 * **empty** — a plain reload: `game_done`, `mission_close`, `mission_open(g_new_mission_name)`,
   `collision_load_level` on `missions\%s\tree.klz`, `game_init`.
-* **set** — the same, but the player and (if he was driving) his car are **carried over**. Both
-  are deactivated, the inventory block `C_human+0x480 .. +0x560` is saved to the stack and cleared,
-  the old scene is torn down, every kind-2 actor in the NEW scene is deleted, the two carried
-  actors are pushed back into the new `C_game`'s actor list at `+0x148`, the inventory is restored,
-  and the entry frame is resolved so the actor can be placed and the car reset to the requested
-  speed.
+* **set** — the player and the car he sits in go along, in this order:
+
+| Step | What | Address |
+|---|---|---|
+| take out | the car, or the player on foot, leaves collisions and sectors; the frame of slot 0 is unlinked | `0x005f87ea` .. `0x005f882f` |
+| inventory | the whole `G_Inventory` (`C_human+0x480 .. +0x563`) is copied to the stack, then the player's own is emptied | `0x005f88f6` .. `0x005f8ab4` |
+| change | `game_done`, `mission_close`, `mission_open`, the collision tree | `0x005f8ac2` .. `0x005f8b11` |
+| clean up | every player of the new scene is deleted; a carried car whose frame name exists there gets `_` behind its name | `0x005f8b24` .. `0x005f8c89` |
+| game | `game_init`, with the carried actors in no list yet | `0x005f8c94` |
+| put in | both actors go into `carried_actors` (`C_game+0x140`), the inventory comes back | `0x005f8c99` .. `0x005f8e43` |
+| place | position and direction of the request are turned by the world matrix of the entry frame; without that frame the actor keeps its old place | `0x005f8e8c` .. `0x005f8fe5` |
+| wake up | car: seats, sounds, lights, radar, speed limiter; player: colliders, animation machine, controls | `0x005f901c` .. `0x005f9338` |
+| register | both go into `actors` and into `active_actors` of the game; player, camera and health are set | `0x005f933f` .. `0x005f9448` |
+| speed | a car gets `car_reset` with the requested speed, at 0 it is settled as well, below 0 the step is left out | `0x005f9470` .. `0x005f94f0` |
+
+`car_reset` gets 1 as its second argument, so a carried car with a speed of 0 or more arrives with its
+damage and its shape repaired. At the end both slots of `g_new_mission_actors` are NULL.
 
 ## 8. PC vs PS2
 

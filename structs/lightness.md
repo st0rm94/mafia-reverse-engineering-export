@@ -1,9 +1,9 @@
 # The lightness subsystem — `C_game`'s per-object shading, shoot lights and light cache
 
-**Created** 2026-09-02 19:51 +0200 · **Modified** 2026-11-17 22:38 +0100
+**Created** 2026-09-02 19:51 +0200 · **Modified** 2026-12-29 19:04 +0100
 
 Not a class: three related **features of `C_game`**, built from two record types, one engine class and nine PC functions in
-`[0x005f10d0, 0x005f1b10)`, which follow `game_savegame_load_before` and precede the media family. It has its own document because
+`[0x005f10d0, 0x005f1b10)`, which follow `game_save_game_load_before` and precede the media family. It has its own document because
 it spans three `C_game` field bands. On the PS2 the object-lightness tick and the shoot-light adder are empty stubs, while the PC ships
 both; the light cache is live on both builds (§8).
 
@@ -101,9 +101,9 @@ The feature has no constructor: `game_ctor` and `game_init` set up its fields (`
 | 0x005f1460 | `game_lightness_tick` | `LightnessTick__6C_gameFUi` | 0x002ff620 | STRUCTURAL | Samples one record per frame, then eases and applies every record (§4b) |
 | 0x005f1750 | `game_lightness_apply_recursive` | - | - | - | Applies a value to a frame subtree; ECX is the frame (§5) |
 | 0x005f17c0 | `game_add_shoot_light` | `AddShootLight__6C_gameFR8S_vectorfiUs` | 0x002ff630 | STRUCTURAL | Claims the highest free pool slot, places the light, switches it on and stores lifetime and flags (§6a) |
-| 0x005f1900 | `game_use_light_cache_system` | `UseLightCacheSystem__6C_gameFv` | 0x002ff7d0 | CONFIRMED | Empties the cache, sets the countdown to -1 and walks the scene root (§7) |
+| 0x005f1900 | `game_use_light_cache_system` | `UseLightCacheSystem__6C_gameFv` | 0x002ff7d0 | CONFIRMED | Empties the cache, sets the countdown to -1 and walks the primary sector of the scene (§7) |
 | 0x005f1950 | `game_light_cache_collect_recursive` | `cbLight__Q26C_game19S_hlp$18015game_cppFP9I3D_frameRQ23std50vector<P9I3D_light,Q23std22allocator<P9I3D_light>>` | 0x002ff8c0 | CONFIRMED | Appends the light children of a frame subtree to the cache (§7) |
-| 0x005f19c0 | `game_recompute_light_cache` | `RecomputeLightCache__6C_gameFv` | 0x002ffa50 | CONFIRMED | Clears the countdown, runs one distance pass, clears it again (§7) |
+| 0x005f19c0 | `game_recompute_light_cache` | `RecomputeLightCache__6C_gameFv` | 0x002ffa50 | CONFIRMED | Sets the countdown to -1, runs one distance pass, sets it to -1 again (§7) |
 | - | - | `LightCacheTick__6C_gameFUi` | 0x002ffa90 | inlined | one of its two copies; the other is the `light_cache` block of `game_tick` (§8d) |
 
 ### 3d. Free helpers
@@ -140,12 +140,12 @@ and no shipped mission script calls the command, so in the retail game the pass 
    * flag bit 0 is clear.
 
    The sample point is `offset` plus the world position of the owner's frame (`owner+0x68`), and the sector is the first ancestor of that
-   frame with visual type 5. The body switches the owner's frame off through its vtable `+0x24`, calls the `I3D_scene` virtual `+0x68`
-   (`GetLightness`) with the point, the sector, 1 and the record's frame, stores the answer as `target`, and restores the frame's on bit.
+   frame with visual type 5. The body switches the owner's frame off through its vtable `+0x24`, calls the scene's slot `get_lightness`
+   (`+0x68`) with the point, the sector, 1 and the record's frame, stores the answer as `target`, and restores the frame's on bit.
    The timestamp is written as soon as the first two gates pass.
 2. **Fade every record.** `current` moves toward `target` by `ms * 0.004` (a full 0 to 1 swing takes 250 ms), snapping when the step would
-   overshoot and doing nothing when the gap is below `1e-08`. A changed value is applied through the frame's vtable `+0x80`
-   (`SetHRLightness`), or through `game_lightness_apply_recursive` when flag bit 0 is set.
+   overshoot and doing nothing when the gap is below `1e-08`. A changed value is applied through the visual's slot
+   `set_lightness` (`+0x80`), or through `game_lightness_apply_recursive` when flag bit 0 is set.
 
 **The cost is at most one scene query per frame in total, not per object.** With N registered objects each is considered every N frames.
 
@@ -193,8 +193,8 @@ too. It walks the children through the child count `+0x11c` and the `GetChild` v
 
 It scans the pool from slot 9 downward for the first record whose lifetime is below 1, then on that light: sets the range through vtable
 `+0x64` with `(range * 0.5, range)`; unless bit 7 of the frame's flag byte `+0xac` is set, writes the position into the frame at
-`+0x80`..`+0x88` and rewrites the frame flags `& 0xfffffedf | 0x40000000`; re-links it into the scene sector and tells a kind-5 parent through
-its vtable `+0x50`; switches it on; gives it an intensity of `rand() * 0.4 + 0.8`; and stores the caller's lifetime and flags.
+`+0x80`..`+0x88` and rewrites the frame flags `& 0xfffffedf | 0x40000000`; takes it off its parent and links it into the sector at that place, whose slot
+`add_light` (`+0x50`) takes it into the light list; switches it on; gives it an intensity of `rand() * 0.4 + 0.8`; and stores the caller's lifetime and flags.
 
 | Caller | Range | Lifetime | Flags |
 |---|---|---|---|
@@ -215,14 +215,14 @@ record at negative offsets.
 
 ## 7. The light cache
 
-`game_use_light_cache_system` empties the vector, sets the countdown to -1 and hands the scene root to
+`game_use_light_cache_system` empties the vector, sets the countdown to -1 and hands the primary sector of the scene to
 `game_light_cache_collect_recursive`, which walks the frame tree (`+0x124` first child, `+0x12c` next sibling). It appends every child of
-visual type **2** whose sub-type `+0x154` is **1 or 2**, the two `I3D_light` kinds, and it passes over a child that an actor owns: its
+frame type **2** whose `I3D_light.light_type` is **1 or 2**, and it passes over a child that an actor owns: its
 `owner_cell` (`+0x08`, `structs/i3d_frame.md`) is set and the cell holds an actor, so the lights of an actor's subtree stay out of the
 cache. The element type comes from the PS2 template argument `std::vector<P9I3D_light>`.
 
 The **distance pass** compares each cached light's squared distance to the scene camera against `(light_radius + camera_range + 15.0)²`, with
-the radius at `light+0x16c` and the range at `camera+0x148`, and enables or disables the light through its vtable `+0x24`. It exists twice:
+the radius in `I3D_light.far_range` and the range in `I3D_camera.far_range` (`structs/i3d_frame.md`), and enables or disables the light through its vtable `+0x24`. It exists twice:
 
 | Site | When it runs |
 |---|---|

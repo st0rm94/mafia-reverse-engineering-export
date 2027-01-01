@@ -1,6 +1,6 @@
 # The four global `.def` tables
 
-**Created** 2026-08-26 11:13 +0200 · **Modified** 2026-12-24 13:51 +0100
+**Created** 2026-08-26 11:13 +0200 · **Modified** 2026-12-29 11:24 +0100
 
 A translation unit, not a class. Two functions load and free the four global lookup tables the rest of the game indexes
 constantly: items, surface materials, particles and voices. Every one is a raw `.dta` read: the whole file into one heap
@@ -35,7 +35,8 @@ allocation.
 
 The reference counts are of the decomp's named uses. **The stride is the record layout's only witness in this unit**: nothing
 here reads a field, it only divides, so a claim about what a record contains comes from a consumer or from the shipped file. The
-item and material records are documented in the two `def-files-docs` files named above.
+item record is documented in `def-files-docs/predmety.md`; what the material values mean and which ids exist is in
+`def-files-docs/materialy.md`.
 
 ### 1a. `S_particle_def_record` — one `tables\particles.def` record, `0xa4` bytes
 
@@ -96,6 +97,41 @@ typedef struct S_voice_def_record {
 `line_id` is an array because the code indexes it with the human's voice; the file is `%08lu.wav` of the number. The shipped records
 fill the voices 0 to 34 only.
 
+### 1c. `S_material_def_record` — one `tables\materials.def` record, `0x170` bytes
+
+The index of a record is the surface material id. The names follow the use each consumer makes of the value; the fields of the
+vehicle block have the names of `S_VEH_MATERIAL`, into which `car_load_materials` copies them.
+
+```c
+typedef struct S_material_def_record {
+    /* +0x00 */ char name[32]; // [U] file data; no reader (class census)
+    /* +0x20 */ int32_t footstep_sound; // [H] footstep sound id
+    /* +0x24 */ int32_t impact_sound; // [H] bullet-impact sound id
+    /* +0x28 */ int32_t shell_sound; // [H] landing sound of a spent cartridge
+    /* +0x2c */ int32_t shotgun_shell_sound; // [H] landing sound of a shotgun shell
+    /* +0x30 */ int32_t strike_sound; // [H] melee strike with every other weapon
+    /* +0x34 */ int32_t strike_sound_blade; // [H] melee strike with knife, crowbar, bottle or sword
+    /* +0x38 */ int32_t strike_sound_fist; // [H] melee strike with empty hands or the knuckle-duster
+    /* +0x3c */ E_decal_texture decal_index; // [H] bullet-mark decal, 0 to 9; -1 = none
+    /* +0x40 */ int32_t hit_particle; // [H] hit-particle id; -1 = none
+    /* +0x44 */ uint8_t unread_44[196]; // [U] file data; no reader (class census)
+    /* +0x108 */ float body_friction; // [H] friction of a car body sliding on the surface
+    /* +0x10c */ float body_impulse_factor; // [H] impulse factor of a car body striking the surface
+    /* +0x110 */ float bump_gap_max; // [H] longest flat stretch between two wheel bumps
+    /* +0x114 */ float bump_gap_min; // [H] shortest flat stretch between two wheel bumps
+    /* +0x118 */ float bump_length_max; // [H] longest wheel bump
+    /* +0x11c */ float bump_length_min; // [H] shortest wheel bump
+    /* +0x120 */ float bump_height_max; // [H] largest bump height
+    /* +0x124 */ int32_t wheel_particle_moving; // [H] wheel particle of a moving car
+    /* +0x128 */ int32_t wheel_particle_skid; // [H] wheel particle of a skidding wheel
+    /* +0x12c */ int32_t body_particle; // [H] body-impact particle; negative also scatters debris
+    /* +0x130 */ int32_t contact_sound[16]; // [H] contact-sound id by the contact kind of the thing
+} S_material_def_record;
+```
+
+`unread_44` and `contact_sound` fill the gaps up to the next known field and to the end of the record; `contact_sound` is an array
+because the code indexes it with the contact kind.
+
 ## 2. Field evidence
 
 ### 2a. `S_particle_def_record`
@@ -141,6 +177,33 @@ fill the voices 0 to 34 only.
 |---|---|---|---|---|---|
 | +0x0 | `priority` | H | `data_load_def_tables` | `ai_talkman_say`, `human_new_scream` | compared with `C_human.scream_priority`; the talk manager uses it to choose the slot it gives up (`structs/ai_talkman.md` §6) |
 | +0x4 | `line_id[40]` | H | `data_load_def_tables` | `human_do_throw_occupant_from_car`, `human_new_scream`, `pedestrian_manager_play_pedestrian_scream` | indexed by the voice; 0 plays nothing |
+
+### 2c. `S_material_def_record`
+
+| Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
+|---|---|---|---|---|---|
+| +0x00 | `name[32]` | U | `data_load_def_tables` | - | `Game.exe` compares ids only |
+| +0x20 | `footstep_sound` | H | `data_load_def_tables` | `human_notify_callback` | by `C_human.ground_material` |
+| +0x24 | `impact_sound` | H | `data_load_def_tables` | `game_new_shoot`, `game_tick_shoot` | - |
+| +0x28 | `shell_sound` | H | `data_load_def_tables` | `cartridge_ai_tick` | - |
+| +0x2c | `shotgun_shell_sound` | H | `data_load_def_tables` | `cartridge_ai_tick` | - |
+| +0x30 | `strike_sound` | H | `data_load_def_tables` | `human_ai` | - |
+| +0x34 | `strike_sound_blade` | H | `data_load_def_tables` | `human_ai` | - |
+| +0x38 | `strike_sound_fist` | H | `data_load_def_tables` | `human_ai` | - |
+| +0x3c | `decal_index` | H | `data_load_def_tables` | `game_tick_shoot` | - |
+| +0x40 | `hit_particle` | H | `data_load_def_tables` | `game_tick_shoot` | - |
+| +0x44 | `unread_44[196]` | U | `data_load_def_tables` | - | - |
+| +0x108 | `body_friction` | H | `data_load_def_tables` | `car_load_materials` | clamped to 0 .. 1 |
+| +0x10c | `body_impulse_factor` | H | `data_load_def_tables` | `car_load_materials` | clamped to 1 .. 2 |
+| +0x110 | `bump_gap_max` | H | `data_load_def_tables` | `car_load_materials` | - |
+| +0x114 | `bump_gap_min` | H | `data_load_def_tables` | `car_load_materials` | at most `bump_gap_max` |
+| +0x118 | `bump_length_max` | H | `data_load_def_tables` | `car_load_materials` | - |
+| +0x11c | `bump_length_min` | H | `data_load_def_tables` | `car_load_materials` | at most `bump_length_max` |
+| +0x120 | `bump_height_max` | H | `data_load_def_tables` | `car_load_materials` | clamped to 0 .. 0.2 |
+| +0x124 | `wheel_particle_moving` | H | `data_load_def_tables` | `car_load_materials` | - |
+| +0x128 | `wheel_particle_skid` | H | `data_load_def_tables` | `car_load_materials` | - |
+| +0x12c | `body_particle` | H | `data_load_def_tables` | `car_load_materials` | - |
+| +0x130 | `contact_sound[16]` | H | `data_load_def_tables` | `grenade_ai_tick`, `physical_object_update` | the kind is `C_PhThing.impact_sound_column`; a grenade takes entry 0 |
 
 ## 3. Method family
 

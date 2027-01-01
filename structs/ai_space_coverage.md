@@ -1,6 +1,6 @@
 # `ai_space_coverage` — the 8-direction "where should I look next" scorer
 
-**Created** 2026-07-30 16:45 +0200 · **Modified** 2026-12-25 17:48 +0100
+**Created** 2026-07-30 16:45 +0200 · **Modified** 2026-12-27 11:01 +0100
 
 An `ai_space_coverage` answers one question for one AI decision: **"of the eight compass
 directions, which one should I look in?"** It combines three inputs into a per-direction score —
@@ -22,7 +22,7 @@ attractive. It is a novelty accumulator, not a pathfinder.
   ai_check_builder    (probe 8 directions for open space)     structs/ai_check.md
         |
         v
-  g_dir8_table_normalized                                     structs/ai_check.md §6
+  g_dir8_unit_xz_006550d8                                     structs/ai_check.md §6
 ```
 
 | | |
@@ -109,7 +109,7 @@ None.
 |---|---|---|---|---|---|
 | 0x00439f70 | `ai_space_coverage_compute` | `Compute__17ai_space_coverageFR8S_vector` | 0x00349260 | CONFIRMED | anchors the evaluation, runs the space probe, zeroes both arrays. Shared **10.0f** radius, **0x29a** sentinel, clock field, interleaved zeroing loop ¹ |
 | 0x00439fe0 | `ai_space_coverage_tick` | `Tick__17ai_space_coverageFR8S_vectorR8S_vector` | 0x00349330 | CONFIRMED | the per-frame drift (§5). Shared **0.5** / **0.1** / **−0.05** ×2 / **1000**; identical `&7` wraparound and trailing writes |
-| 0x0043a0d0 | `ai_space_coverage_get_look_dir` | `GetLook__17ai_space_coverageFR8S_vector` | 0x003494c0 | CONFIRMED | reads out the winner. Same scan (seed −1.0, strict `>`, lowest index wins ties) and table lookup; writes the unit vector from `g_dir8_table_normalized_006551a8` and returns the index |
+| 0x0043a0d0 | `ai_space_coverage_get_look_dir` | `GetLook__17ai_space_coverageFR8S_vector` | 0x003494c0 | CONFIRMED | reads out the winner. Same scan (seed −1.0, strict `>`, lowest index wins ties) and table lookup; writes the unit vector from `g_dir8_unit_xz_006551a8` and returns the index |
 | 0x0043a120 | `ai_space_coverage_prefer_dir` | `Preffer__17ai_space_coverageFR8S_vectorfb` | 0x00349520 | CONFIRMED | writes a bias, or adds to it when the bool is set. The `(vec3&, float, bool)` push order identifies the class ² |
 
 ¹ Size ratios for all four rows are in §6.

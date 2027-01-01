@@ -1,6 +1,6 @@
 # `C_railway` — the ambient rail-traffic system (entity kind 8)
 
-**Created** 2026-08-16 22:24 +0200 · **Modified** 2026-12-25 19:42 +0100
+**Created** 2026-08-16 22:24 +0200 · **Modified** 2027-01-01 00:04 +0100
 
 `C_railway` is the trams **and** the elevated train; the split against `C_wagon` is documented in `basic/artifacts/actor_kind.md` §3. The track
 switches are a separate class, `C_turnout` (entity kind `0x18`, PC prefix `railway_switch_`, `structs/railway_switch.md`): its AI
@@ -369,7 +369,7 @@ typedef union U_rail_dummy_or_tag {     // 0x10 bytes
 | +0x1c8 | inverse_inertia | H | `railway_game_init` | `railway_collide` | `1 / (avg_extent^2 * mass * 0.25)`; `railway_collide` scales the contact lever cross products by it (car and box arms) |
 | +0x1cc | contact_velocity | H | `railway_collide`, `railway_save_game_load` | `railway_collide`, `railway_save_game_save` | `dir * speed` stored before each impulse (the box arm stores the contact solver's output); the car-arm impulse reads it as the relative velocity; 12 bytes in the savegame |
 | +0x1d8 | is_elevated | H | `railway_game_init` | `railway_ai`, `railway_clamp_movement_against_traffic`, `railway_game_done`, `railway_game_init`, `railway_gen_entries`, `railway_get_safe_speed`, `railway_is_in_stop`, `railway_is_possible_coll`, `railway_on_act_state_changed`, `railway_remove_person`, `railway_traffic_ai`, `railway_update`, `human_use_actor`, `pedestrian_tick` | - |
-| +0x1d9 | collision_latch | H | `railway_clamp_movement_against_traffic`, `railway_collide`, `railway_ctor`, `railway_game_init`, `railway_on_collision` | `railway_clamp_movement_against_traffic` | set to 1 by `railway_on_collision` (a collider touched one of the tram's records) and by `railway_collide` (after the human, car and kind `0x13` arms); `railway_clamp_movement_against_traffic` clears it and returns blocked once, so `railway_ai` state 0 goes to state 7 (stop for traffic); `railway_game_init` clears it, the ctor copies `g_railway_suspended` (0) |
+| +0x1d9 | collision_latch | H | `railway_clamp_movement_against_traffic`, `railway_collide`, `railway_ctor`, `railway_game_init`, `railway_on_collision` | `railway_clamp_movement_against_traffic` | set to 1 by `railway_on_collision` (a collider touched one of the tram's records) and by `railway_collide` (after the human, car and kind `0x13` arms); `railway_clamp_movement_against_traffic` clears it and returns blocked once, so `railway_ai` state 0 goes to state 7 (stop for traffic); `railway_game_init` clears it, the ctor copies `g_railways_suspended` (0) |
 | +0x1dc | semaphore_phase | H | `railway_ctor`, `railway_is_semaphore_point`, `railway_save_game_load` | `railway_ai`, `railway_is_semaphore_point` | ctor 0; set to the mission object's `+0x19c` or `+0x1a0` (`g_act_mission +0x24`), by whether the heading runs more along x or z; `railway_is_semaphore_point` and `railway_ai` state 10 index `g_railway_semaphore_states` with the phase it points at and test bits 1 / 4 |
 | +0x1e0 | entries | H | `railway_enumerate_scene_frames` (0, then by address, `rail_entries_add_entry`) | `railway_add_inner_entries`, `railway_add_outer_entries`, `railway_add_person`, `railway_enumerate_scene_frames`, `railway_export_entries`, `railway_game_done`, `railway_gen_entries`, `railway_get_inner_entry_for_actor`, `railway_get_inner_entry_near`, `railway_get_outer_entry_at`, `railway_get_outer_entry_for_actor`, `railway_get_outer_entry_near`, `railway_remove_inner_entries`, `railway_remove_outer_entries`, `ai_follow_manager_get_car_seat_for_follower`, `ai_follow_manager_group_fits_leader_vehicle` | embedded |
 | +0x1e8 | doors | H | `railway_ai` (by address, `rail_doors_tick`, `rail_doors_open`, `rail_doors_close`), `railway_enumerate_scene_frames` (0, then by address, `rail_doors_init`, `rail_doors_add_leaf_frame`), `railway_update` (by address, `rail_doors_place`) | `railway_ai`, `railway_enumerate_scene_frames`, `railway_game_done`, `railway_update` | embedded, reached by `lea` |
@@ -510,8 +510,8 @@ typedef union U_rail_dummy_or_tag {     // 0x10 bytes
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x00 | position | H | `railway_fill_track_curve` | `railway_clamp_movement_against_traffic` | the first point is the front position plus 0.2 times the cached forward vector; the others are web-path node positions |
-| +0x0c | travel_fraction | H | `railway_fill_track_curve` | `railway_clamp_movement_against_traffic` | 0 at the first point, `1 / (L / (L - remaining))` at a node, L = `speed * 6 + 0.2`; the clamp interpolates between two points with it |
+| +0x00 | position | H | `railway_fill_track_curve`, `curve_sphere_vector_insert` | `railway_clamp_movement_against_traffic`, `curve_sphere_vector_insert` | the first point is the front position plus 0.2 times the cached forward vector; the others are web-path node positions |
+| +0x0c | travel_fraction | H | `railway_fill_track_curve`, `curve_sphere_vector_insert` | `railway_clamp_movement_against_traffic`, `curve_sphere_vector_insert` | 0 at the first point, `1 / (L / (L - remaining))` at a node, L = `speed * 6 + 0.2`; the clamp interpolates between two points with it |
 
 ### 2l. `rail_entry`
 
@@ -531,8 +531,8 @@ typedef union U_rail_dummy_or_tag {     // 0x10 bytes
 
 | Offset | Field | Conf | Writer(s) | Reader(s) | Notes |
 |---|---|---|---|---|---|
-| +0x00 | matrix | H | `railway_update` | `railway_update` | - |
-| +0x00 | bounds | H | `railway_update` | `railway_update` | - |
+| +0x00 | matrix | H | `railway_update`, `detector_create_colls`, `dog_game_init`, `wagon_game_init` | `railway_update`, `detector_create_colls`, `dog_game_init`, `wagon_game_init` | - |
+| +0x00 | bounds | H | `railway_update` | `railway_update`, `dog_game_init`, `wagon_game_init` | - |
 
 ### 2o. `U_rail_dummy_or_tag`
 
@@ -606,7 +606,7 @@ typedef union U_rail_dummy_or_tag {     // 0x10 bytes
 | 0x004d8440 | `railway_must_stop` | `MustStop__9C_railwayFPUi` | 0x001e4f40 | CONFIRMED | checks the node ahead for stop points, semaphores and station markers and reports the reason code together with the distance at which the stop applies |
 | 0x004d86d0 | `railway_find_back_pos` | `FindBackPos__9C_railwayFR8S_vectorfPi` | 0x001e52a0 | CONFIRMED | finds the track position a given distance behind a reference point |
 | 0x004d8c60 | `railway_spring_process` | `SpringProcess__9C_railwayFUiiR8S_vectorR8S_vectorR8S_vectorR8S_vector` | 0x001e5a30 | CONFIRMED | settles one body segment on the rails with a damped spring |
-| 0x004d9070 | `railway_ai` | `AI__9C_railwayFUi` | 0x001e5e40 | CONFIRMED | returns immediately while ambient AI is suspended; otherwise runs the traffic AI, ticks the doors, places and collides the body, computes the safe speed, plays the curve squeal, evaluates stop |
+| 0x004d9070 | `railway_ai` | `AI__9C_railwayFUi` | 0x001e5e40 | CONFIRMED | returns immediately while `g_railways_suspended` is set; otherwise runs the traffic AI, ticks the doors, places and collides the body, computes the safe speed, plays the curve squeal, evaluates stop |
 | 0x004da400 | `railway_update` | `Update__9C_railwayFUi` | 0x001e7c50 | CONFIRMED | the tram's per-frame update |
 | 0x004db2c0 | `railway_game_init` | `GameInit__9C_railwayFv` | 0x001e8820 | CONFIRMED | chains `actor_game_init`, enumerates the frame tree, builds the vagon array, the seat banks, the door leaf banks and the glass set, constructs the three sound objects at `+0x28c`..`+0x294`, allocates |
 | 0x004dded0 | `railway_game_done` | `GameDone__9C_railwayFv` | 0x001eb000 | CONFIRMED | chains `actor_game_done`, releases every vagon model into the mission cache, stores the actor sounds, removes the vehicle and vagons from the HUD radar, erases the dynamic-collision records, and |
@@ -727,7 +727,7 @@ typedef union U_rail_dummy_or_tag {     // 0x10 bytes
 | PC VA | PC name | PS2 twin | PS2 VA | Status | Role |
 |---|---|---|---|---|---|
 | 0x004e9e90 | `vec_count_stride_0x24` | - | - | - | returns 0 when begin is null, else `(end - begin) / 0x24` |
-| 0x004e9ec0 | `curve_sphere_vector_insert` | - | - | - | reallocates when the capacity at `+0xc` is exhausted, copies the existing records and appends the new one |
+| 0x004e9ec0 | `curve_sphere_vector_insert` | - | - | - | reallocates when the capacity at `+0xc` is exhausted, copies the existing records and inserts the new one in front of `insert_position` (every caller passes the end); returns the address of the inserted record |
 | 0x004ea0a0 | `vec_erase_range_stride_0x20` | - | - | - | erases a range of 0x20-byte records: moves the tail down and lowers the vector's end pointer at `+0x8` |
 | 0x004ea0f0 | `stl_fill_n_stride_0x24` | - | - | - | copies 9 dwords from the template into each of `param_2` records |
 | 0x004ea120 | `stl_fill_n_dwords` | - | - | - | std::fill_n<int*> for trivially-copyable |
@@ -766,7 +766,7 @@ A rail vehicle is an engine plus *n* trailing vagons, running a route of `C_web_
 * **Shooting a tram breaks its windows and kills passengers.** `railway_hit` breaks up to
   three windows, kills up to three passengers and panics the rest.
 * **Everything stops for a cutscene.** `railway_ai` returns immediately while
-  `g_railway_suspended` is set.
+  `g_railways_suspended` is set.
 
 ### 5a. The globals
 
@@ -922,9 +922,9 @@ arrays at `+0x30`/`+0x34` against `+0x3c`/`+0x40`.
 **Static class members.** Two of this class's globals are PS2 static members rather than
 instance fields, which is why one object serves every vehicle:
 `rain_dummy__9C_railway` (→ `g_rail_rain_dummy`) and **`salina_v_kine__9C_railway`**
-(→ `g_railway_suspended`). The latter is Brno slang for a tram at the cinema,
+(→ `g_railways_suspended`). The latter is Brno slang for a tram at the cinema,
 so the flag's origin is literally "stop the trams, a cutscene is playing".
-The PC name is kept because its consumer census is much wider than rail.
+Its only PC reader is `railway_ai`; pedestrians and traffic cars have their own switches.
 
 **Toolchain traps in this TU.** PS2 `Hit`, `Init__11S_RailSeats` and `GameInit` are
 dominated by VU intrinsics and `GetCheckpoints`, so a callee-multiset comparison cannot

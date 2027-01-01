@@ -1,6 +1,6 @@
 # `C_box` — the PC-only legacy rigid-body box
 
-**Created** 2026-08-05 17:00 +0200 · **Modified** 2026-12-17 21:16 +0100
+**Created** 2026-08-05 17:00 +0200 · **Modified** 2026-12-27 11:01 +0100
 
 A `C_actor` subclass carrying **its own complete rigid-body solver**: force accumulation,
 semi-implicit integration into a double-buffered state, an OBB-vs-OBB separating-axis test, a
@@ -215,7 +215,7 @@ its accesses; the rows below come from the bodies named in them.
 |---|---|---|---|---|---|
 | +0x00 | pos | H | `box_game_init`, `box_integrate_state` | the three solvers (every `r = point - com`), `box_ai_tick` | - |
 | +0x0c | basis | H | `box_game_init` (copied wholesale), `box_integrate_state`, `box_clamp_state_matrix` (clamped to ±1000) | `box_integrate_state`, `box_collect_contacts`, `box_resolve_contacts`, `box_write_state_to_frame` | - |
-| +0x4c | lin_vel | H | `box_apply_impulse_pair_at_point`, `box_integrate_state`, `box_solve_impulse_vs_static` | `box_on_collision`, `box_ai_tick` | - |
+| +0x4c | lin_vel | H | `box_apply_impulse_pair_at_point`, `box_integrate_state`, `box_solve_impulse_vs_static` | `box_on_collision`, `box_ai_tick`, `box_resolve_contacts`, `box_solve_impulse_vs_box`, `box_solve_impulse_vs_car` | - |
 | +0x58 | ang_momentum | H | `box_game_init`, `box_ai_tick` (= 0), `box_integrate_state`, `box_apply_impulse_pair_at_point`, the three solvers, `box_solve_impulse_vs_static` | `box_integrate_state`, the three solvers | `torque × dt` adds to it with no inertia term; times `inv_inertia_world` it gives `ang_vel_world` |
 | +0x64 | force | H | `box_accumulate_forces` | `box_integrate_state` | adds `force × inv_mass × dt` to `lin_vel` |
 | +0x70 | torque | H | `box_accumulate_forces` | `box_integrate_state` | adds `torque × dt` to `ang_momentum` |
@@ -321,13 +321,13 @@ this[0x80] × 200`, the class's own state block.
 
 | PC VA | PC name | Status | Role |
 |---|---|---|---|
-| 0x00458000 | `vec3_mul_componentwise` | - | no receiver; its only caller is `box_accumulate_forces` |
-| 0x00458030 | `matrix3_rotate_by_angular_velocity` | - | no receiver; its only caller is `box_integrate_state` |
-| 0x004580a0 | `matrix4_from_transposed_basis` | - | no receiver; callers `box_collect_contacts`, `box_resolve_contacts` |
-| 0x00458130 | `matrix3_orthonormalize` | - | no receiver; callers `box_integrate_state`, `box_game_init` |
-| 0x004592f0 | `obb_vs_obb_separating_axis_test` | - | the 15-axis SAT; its only caller is `box_generate_contacts_vs_box` |
+| 0x00458000 | `vec3_mul_componentwise` | - | `this` is the first vector; its only caller is `box_accumulate_forces` |
+| 0x00458030 | `matrix3_rotate_by_angular_velocity` | - | `this` is the box, not read; its only caller is `box_integrate_state` |
+| 0x004580a0 | `matrix4_from_transposed_basis` | - | `this` is the box, not read; callers `box_collect_contacts`, `box_resolve_contacts` |
+| 0x00458130 | `matrix3_orthonormalize` | - | `this` is the box, not read; callers `box_integrate_state`, `box_game_init` |
+| 0x004592f0 | `obb_vs_obb_separating_axis_test` | - | the 15-axis SAT; `this` is the box, not read; its only caller is `box_generate_contacts_vs_box` |
 | 0x00459cf0 | `vec3_equals` | - | 4 callsites in 3 functions: `box_generate_contacts_vs_box` ×2, `physical_object_move_wheel`, `car_net_apply_remote_state` |
-| 0x0045aea0 | `identity_thunk` | - | a shared identity thunk, 67 callsites in 14 functions |
+| 0x0045aea0 | `identity_thunk` | - | the empty constructor of several types, one body; 67 callsites in 14 functions |
 
 ## 4. Mass, inertia and the cylinder flag
 
@@ -427,7 +427,7 @@ evidence when there is no PS2 body to diff.
 Besides the `box_*` functions and the free helpers of §3d, the unit holds three I3D helpers that
 belong to `structs/i3d_frame.md`: `i3d_frame_set_position` (`0x0045f000`, 42 callsites in 8
 functions), `i3d_frame_set_orientation` (`0x0045f040`, 9 callsites in 5 functions) and
-`i3d_frame_get_scale` (`0x0045f090`, 2 callers: `box_net_apply_remote_state` and
+`i3d_frame_get_world_scale` (`0x0045f090`, 2 callers: `box_net_apply_remote_state` and
 `program_process_command`). Graded by offset first and callsite census second, each member of a
 family separately; adjacency proves nothing in either direction.
 
